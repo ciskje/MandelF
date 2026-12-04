@@ -12,7 +12,7 @@ cd linux-c/source && make && ./mandelf
 
 Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
 `c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
-`s` save PNG · `j` save JPG (needs libjpeg) · `b` benchmark dialog ·
+`s` save dialog (PNG/JPG/PPM by filter or extension) · `b` benchmark dialog ·
 `r` reset (`c` too in Julia) · `q` quit · Ctrl+O/S zones · Ctrl+J Julia ·
 Alt+Left/Right history.
 A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
@@ -34,8 +34,8 @@ needs a build with libjpeg: `sudo apt install libjpeg-dev`).
 
 ## Screenshot
 
-![MandelF linux-c v7.3.2, initial view](screenshots/main-window.png)
+![MandelF linux-c v7.3.2, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
 
-Headless render at 1280×720 (no window chrome in file output). In the app,
-`s` saves the current view as PNG (built-in writer, lossless) and `j` as
-JPG quality 90 (needs libjpeg at build time).
+Headless render at 1280×720 for comparison (no window chrome in file
+output): ![initial view](screenshots/main-window.png)
+In the app, `s` opens the Save image dialog (PNG/JPG/PPM by extension).

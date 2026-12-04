@@ -2,9 +2,11 @@
 
 ## Unreleased (no version bump: same intent set as 7.3.2)
 
-- PNG save (built-in writer, `s`) and JPG quality 90 via libjpeg (`j`,
-  optional at build time with graceful fallback); --shot picks format
-  by extension; File menu lists both.
+- PNG save (built-in writer) and JPG quality 90 via libjpeg (optional at
+  build time, graceful fallback); --shot picks format by extension.
+- Single Save image dialog (native file picker, `s` / File menu): PNG /
+  JPG / PPM filter list, format follows the chosen extension
+  (.jpg/.jpeg = JPG, .ppm/.pgm = PPM, anything else = PNG).
 - Fix: preview used the capped mi also as color divisor (wrong colors);
   the loop cap stays for speed but the mapping now uses the final mi,
   so fast pixels match the final render exactly.

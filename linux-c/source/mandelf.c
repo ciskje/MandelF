@@ -10,7 +10,7 @@
  *
  * Controls: wheel up/down zoom at cursor (x1/1.43, x0.7); left x0.5 zoom in,
  *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle; p palette;
- *  1/2/3/4 AA 1x/2x/4x/8x; s save PNG, j save JPG; b benchmark dialog;
+ *  1/2/3/4 AA 1x/2x/4x/8x; s save dialog (PNG/JPG/PPM); b benchmark dialog;
  * CLI: mandelf [--diag] [--bench [secs]] [--shot out.png|.jpg|.ppm [WxH]]
  * shortcut: blocking render (UI freezes while computing), PPM not PNG,
  *  no GPU/video/zones/favorites - upgrade when someone needs them.
@@ -476,12 +476,39 @@ static double now_s(void) {
 static char STATUS_MSG[256] = "";
 static pthread_mutex_t FMTX; /* full definition with initializer below */
 
-static void do_save_png(void) {
-    char path[128];
-    snprintf(path, sizeof path, "mandelf-%dx%d.png", VW, VH);
-    size_t n = (size_t)VW * VH * 3;
-    unsigned char *tmp = malloc(n);
-    int rc;
+/* Save dialog: asks WHERE (native file picker); the format follows the
+ * filter/extension the user picks: .jpg/.jpeg = JPG, .ppm/.pgm = PPM,
+ * anything else = PNG (extension added when missing). */
+static int zenity_file(char *out, size_t n, int save, const char *title,
+                       const char *defname, const char *filters);
+static void do_save_image(void) {
+    char path[1024], def[128];
+    size_t n;
+    unsigned char *tmp;
+    int rc, fmt;
+    const char *msg;
+    const char *ext;
+    snprintf(def, sizeof def, "mandelf-%dx%d.png", VW, VH);
+    if (!zenity_file(path, sizeof path, 1, "Save image", def,
+                     "--file-filter='PNG image | *.png' "
+                     "--file-filter='JPEG image | *.jpg *.jpeg' "
+                     "--file-filter='PPM image | *.ppm *.pgm'")) return;
+    ext = strrchr(path, '.');
+    if (ext && (!strcmp(ext, ".jpg") || !strcmp(ext, ".jpeg") ||
+                !strcmp(ext, ".JPG") || !strcmp(ext, ".JPEG")))
+        fmt = 1; /* jpeg */
+    else if (ext && (!strcmp(ext, ".ppm") || !strcmp(ext, ".pgm") ||
+                     !strcmp(ext, ".PPM") || !strcmp(ext, ".PGM")))
+        fmt = 2; /* ppm */
+    else {
+        fmt = 0; /* png (default) */
+        if (!ext || (strcmp(ext, ".png") && strcmp(ext, ".PNG"))) {
+            if (strlen(path) + 4 < sizeof path) strcat(path, ".png");
+            else return;
+        }
+    }
+    n = (size_t)VW * VH * 3;
+    tmp = malloc(n);
     if (!tmp) {
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: out of memory");
         return;
@@ -489,28 +516,9 @@ static void do_save_png(void) {
     pthread_mutex_lock(&FMTX); /* worker may be swapping a finished frame */
     memcpy(tmp, FRAME, n);
     pthread_mutex_unlock(&FMTX);
-    rc = save_png(path, tmp, VW, VH);
-    free(tmp);
-    printf("save %s (%s)\n", path, rc ? "FAILED" : "ok");
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "saved %.200s (%s)",
-             path, rc ? "FAILED" : "ok");
-}
-
-static void do_save_jpg(void) {
-    char path[128];
-    snprintf(path, sizeof path, "mandelf-%dx%d.jpg", VW, VH);
-    size_t n = (size_t)VW * VH * 3;
-    unsigned char *tmp = malloc(n);
-    int rc;
-    const char *msg;
-    if (!tmp) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: out of memory");
-        return;
-    }
-    pthread_mutex_lock(&FMTX);
-    memcpy(tmp, FRAME, n);
-    pthread_mutex_unlock(&FMTX);
-    rc = save_jpg(path, tmp, VW, VH);
+    rc = (fmt == 1) ? save_jpg(path, tmp, VW, VH) :
+         (fmt == 2) ? save_ppm(path, tmp, VW, VH) :
+                      save_png(path, tmp, VW, VH);
     free(tmp);
     msg = (rc == 0) ? "ok" :
         (rc == -2 ? "needs libjpeg-dev (rebuild with JPG)" : "FAILED");
@@ -566,7 +574,7 @@ static void print_help(void) {
     printf("MandelF linux-c v%s - menu bar + toolbar on top, status bar below.\n"
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
-           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save PNG, j save JPG |\n"
+           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save (PNG/JPG/PPM) |\n"
            "  b benchmark dialog | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+J Julia | Alt+Left/Right history\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
@@ -773,12 +781,16 @@ static int hist_go(int dir) {
 static Cursor BUSY_CUR = None;
 
 /* Native file dialog via zenity (platform tool, no custom UI). */
-static int zenity_file(char *out, size_t n, int save, const char *title) {
-    char cmd[1024];
+static int zenity_file(char *out, size_t n, int save, const char *title,
+                       const char *defname, const char *filters) {
+    char cmd[1400];
+    char fb[128] = "";
+    if (defname && *defname)
+        snprintf(fb, sizeof fb, "--filename='%s'", defname);
     snprintf(cmd, sizeof cmd,
-             "zenity --file-selection %s --title='%s' "
-             "--file-filter='Mandelbrot zone | *.json' 2>/dev/null",
-             save ? "--save --confirm-overwrite" : "", title);
+             "zenity --file-selection %s --title='%s' %s %s 2>/dev/null",
+             save ? "--save --confirm-overwrite" : "", title, fb,
+             filters ? filters : "");
     FILE *p = popen(cmd, "r");
     if (!p) return 0;
     if (!fgets(out, (int)n, p)) { pclose(p); return 0; }
@@ -790,7 +802,8 @@ static int zenity_file(char *out, size_t n, int save, const char *title) {
 
 static int do_zone_load(void) {
     char path[1024];
-    if (!zenity_file(path, sizeof path, 0, "Load zone")) return 0;
+    if (!zenity_file(path, sizeof path, 0, "Load zone", NULL,
+                     "--file-filter='Mandelbrot zone | *.json'")) return 0;
     char *js = read_file(path, NULL);
     if (!js) {
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot read %.200s", path);
@@ -811,7 +824,8 @@ static int do_zone_load(void) {
 
 static void do_zone_save(void) {
     char path[1024];
-    if (!zenity_file(path, sizeof path, 1, "Save zone")) return;
+    if (!zenity_file(path, sizeof path, 1, "Save zone", NULL,
+                     "--file-filter='Mandelbrot zone | *.json'")) return;
     char js[512];
     size_t tml = strlen(path) + 5;
     char *tm = malloc(tml);
@@ -847,7 +861,7 @@ static void do_zone_save(void) {
 /* --- minimal menu bar (raw X11, no toolkit) --- */
 static const char *MENU_TITLES[4] = {"File", "View", "Bench", "Help"};
 static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
-    "Save PNG  (s)", "Save JPG  (j)", "Quit  (q)"};
+    "Save image...  (s)", "Quit  (q)"};
 static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
     "Julia mode  (Ctrl+J)",
     "Reset  (r)", "Auto-MI toggle  (a)", "AA 1x  (1)",
@@ -857,7 +871,7 @@ static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
 static const char *M_BENCH[] = {"Run benchmark 8s  (b)", "Save shot 960x540"};
 static const char *M_HELP[] = {"Print keys to terminal", "About"};
 static const char **MENUS[4] = {M_FILE, M_VIEW, M_BENCH, M_HELP};
-static const int MENU_N[4] = {5, 16, 2, 2};
+static const int MENU_N[4] = {4, 16, 2, 2};
 static int MENU_OPEN = -1;
 static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
@@ -1158,8 +1172,7 @@ static void menu_run(int top, int idx, int *need, int *done) {
     if (top == 0) {
         if (idx == 0) { if (do_zone_load()) *need = 1; }
         else if (idx == 1) do_zone_save();
-        else if (idx == 2) do_save_png();
-        else if (idx == 3) do_save_jpg();
+        else if (idx == 2) do_save_image();
         else *done = 1;
     } else if (top == 1) {
         if (idx == 0) { if (hist_go(-1)) *need = 1; }
@@ -2527,11 +2540,7 @@ int main(int argc, char **argv) {
             else if (k == XK_3) { AA = 4; need = 1; }
             else if (k == XK_4) { AA = 8; need = 1; }
             else if (k == XK_s || k == XK_S) {
-                do_save_png();
-                need_deco = 1;
-            }
-            else if (k == XK_j || k == XK_J) {
-                do_save_jpg();
+                do_save_image();
                 need_deco = 1;
             }
             else if (k == XK_b || k == XK_B) {
