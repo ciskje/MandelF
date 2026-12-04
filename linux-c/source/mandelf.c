@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.3.2 — native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.3.2 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -13,7 +13,7 @@
  *  1/2/3 AA 1x/2x/4x; s save PPM; b benchmark 8s; r reset; q/Esc quit.
  * CLI: mandelf [--diag] [--bench [secs]] [--shot out.ppm [WxH]]
  * shortcut: blocking render (UI freezes while computing), PPM not PNG,
- *  no GPU/video/zones/favorites — upgrade when someone needs them.
+ *  no GPU/video/zones/favorites - upgrade when someone needs them.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <X11/Xlib.h>
@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #define VERSION "7.3.2"
@@ -334,11 +335,11 @@ static void zoom_at(double px, double py, double f) {
 }
 
 static void print_help(void) {
-    printf("MandelF linux-c v%s — menu bar + toolbar on top, status bar below.\n"
+    printf("MandelF linux-c v%s - menu bar + toolbar on top, status bar below.\n"
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
            "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save PPM |\n"
-           "  b benchmark | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
+           "  b benchmark dialog | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+J Julia | Alt+Left/Right history\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
            VERSION);
@@ -625,8 +626,23 @@ static int W_MI, W_PAL, W_AA, W_F32, W_W, W_H, W_AN, W_JUL;
 static double W_CX, W_CY, W_HALF, W_SX, W_SY, W_SS, W_JCX, W_JCY;
 static int W_PROG_D, W_PROG_T;
 static char W_RES[256];
+static int W_BFRAMES = 0, W_BF32 = 0;
+static double W_BSECS = 0, W_BRPS = 0;
 static Atom NOTIFY_ATOM;
 static int JOB_ACTIVE = 0; /* UI-side: bench/anim outstanding (Esc cancels) */
+static int BENCH_RUN = 0; /* UI-side: bench outstanding (dialog may show it) */
+static long BENCH_T0 = 0;
+static int PREVIEW_HAVE = 0; /* worker wrote PREVIEW_BUF (dialog paints it) */
+static Window BW = None; /* benchmark dialog window (None = closed) */
+static int HAVE_RESULT = 0;
+static int LR_FR = 0, LR_F32 = 0;
+static double LR_SECS = 0, LR_RPS = 0;
+static char LR_DEV[128] = "";
+static unsigned char *PVIMG; /* cached 480x270x4 dialog preview */
+static void paint_bench_dialog(void);
+static void open_bench_dialog(void);
+static void paint_bench_dialog(void);
+static void open_bench_dialog(void);
 static int VIEW_ACTIVE = 0; /* UI-side: view job outstanding */
 static int DRAGGING = 0, LDX = 0, LDY = 0; /* drag-pan state (no renders) */
 static long LAST_PAINT = 0, LAST_MOTION = 0, LAST_PREV = 0;
@@ -740,7 +756,7 @@ static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
 static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
     const char *lines[] = {
         "MandelF linux-c v" VERSION,
-        "Native X11 viewer — same math as generic-python.",
+        "Native X11 viewer - same math as generic-python.",
         "Menu bar on top: File / View / Bench / Help.",
         "Wheel zoom | click 2x | drag pan | s save | b bench | q quit",
         "Click or press any key to close.",
@@ -791,6 +807,7 @@ static void notify(long a, long b, long c) {
  * in-flight job aborts at the next slice boundary. */
 static void request_view(void) {
     JOB_ACTIVE = 0;
+    BENCH_RUN = 0;
     VIEW_ACTIVE = 1;
     busy_on();
     snprintf(STATUS_MSG, sizeof STATUS_MSG, "Computing %dx%d...",
@@ -812,12 +829,16 @@ static void request_view(void) {
 
 static void request_bench(void) {
     JOB_ACTIVE = 1;
+    BENCH_RUN = 1;
     VIEW_ACTIVE = 0;
+    PREVIEW_HAVE = 0;
+    BENCH_T0 = now_ms();
     busy_on();
     pthread_mutex_lock(&WMTX);
     W_GEN++;
     W_KIND = 1;
     W_PAL = PAL_I;
+    W_F32 = PREC_F32;
     W_CANCEL = 0;
     W_HAVE_JOB = 1;
     pthread_cond_signal(&WCOND);
@@ -849,6 +870,7 @@ static void request_anim(void) {
         return;
     }
     JOB_ACTIVE = 1;
+    BENCH_RUN = 0;
     VIEW_ACTIVE = 0;
     busy_on();
     pthread_mutex_lock(&WMTX);
@@ -885,7 +907,7 @@ static void menu_run(int top, int idx, int *need, int *done) {
         if (idx >= 4) *need = 1;
     } else if (top == 2) {
         if (idx == 0) {
-            request_bench();
+            open_bench_dialog();
         } else {
             int w = 960, h = 540;
             unsigned char *fb = malloc((size_t)w * h * 3);
@@ -1156,10 +1178,25 @@ static void view_job(int gen, double cx, double cy, double half,
     if (cur) notify(2, gen, ms);
 }
 
-static void bench_job(int gen, int pal) {
+#define BENCH_W 960
+#define BENCH_H 540
+/* Colored preview of the bench zone, shared with the dialog (UI paints
+ * it; written once by the worker before measuring). */
+static unsigned char *PREVIEW_BUF;
+
+static void bench_job(int gen, int pal, int f32) {
     double bcx = -0.7499302568795561, bcy = -0.015139113925433963;
     double bhalf = 5.226737155905588e-05;
-    int bmi = auto_mi(bhalf), bw = 960, bh = 540;
+    int bmi = auto_mi(bhalf), bw = BENCH_W, bh = BENCH_H;
+    /* phase 1: colored preview (Fire, AA 1x), like the dialog shows */
+    if (PREVIEW_BUF)
+        render_slice(PREVIEW_BUF, bw, bh, bcx, bcy, bhalf, bmi, 0, 1, f32,
+                     0, 0.0, 0.0, 0, bh, 0, bh);
+    pthread_mutex_lock(&WMTX);
+    int pre = (W_GEN == gen);
+    pthread_mutex_unlock(&WMTX);
+    if (!pre) return;
+    notify(8, 0, 0);
     unsigned char *tmp = malloc((size_t)bw * bh * 3);
     if (!tmp) {
         pthread_mutex_lock(&WMTX);
@@ -1168,7 +1205,7 @@ static void bench_job(int gen, int pal) {
         notify(4, 0, 0);
         return;
     }
-    render_slice(tmp, bw, bh, bcx, bcy, bhalf, 64, 0, 1, 0,
+    render_slice(tmp, bw, bh, bcx, bcy, bhalf, 64, 0, 1, f32,
                  0, 0.0, 0.0, 0, bh, 0, bh);
     double t0 = now_s();
     int fr = 0;
@@ -1178,7 +1215,7 @@ static void bench_job(int gen, int pal) {
         pthread_mutex_unlock(&WMTX);
         if (!live || now_s() - t0 >= 8.0) break;
         if (!render_job_slices(tmp, bw, bh, bcx, bcy, bhalf, bmi, pal,
-                               1, 0, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8))
+                               1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8))
             break; /* superseded/cancelled */
         fr++;
         notify(3, fr, 0);
@@ -1187,10 +1224,12 @@ static void bench_job(int gen, int pal) {
     double rps = fr * (bw * (double)bh / 1e6) / (el > 0 ? el : 1);
     pthread_mutex_lock(&WMTX);
     int cur = (W_GEN == gen);
-    if (cur)
+    if (cur) {
         snprintf(W_RES, sizeof W_RES,
                  "bench: %d frames %dx%d mi=%d in %.1fs = %.3f Mpixel/s%s",
                  fr, bw, bh, bmi, el, rps, W_CANCEL ? " (cancelled)" : "");
+        W_BFRAMES = fr; W_BSECS = el; W_BRPS = rps; W_BF32 = f32;
+    }
     pthread_mutex_unlock(&WMTX);
     printf("bench: %s\n", cur ? W_RES : "superseded");
     free(tmp);
@@ -1316,12 +1355,37 @@ static void *worker_main(void *arg) {
         pthread_mutex_unlock(&WMTX);
         if (kind == 0) view_job(gen, cx, cy, half, mi, pal, aa, f32,
                                 jul, jcx, jcy, w, h);
-        else if (kind == 1) bench_job(gen, pal);
+        else if (kind == 1) bench_job(gen, pal, f32);
         else if (kind == 2) anim_job(gen, sx, sy, ss, an, pal, f32,
                                      jul, jcx, jcy, w, h);
         else preview_job(gen, cx, cy, half, mi, pal, f32,
                          jul, jcx, jcy, w, h);
     }
+}
+
+/* Standard CPU name for results (Linux; best effort, never fails). */
+static void cpu_name(char *out, size_t n) {
+    snprintf(out, n, "CPU");
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "model name", 10)) {
+            const char *p = strchr(line, ':');
+            if (p) {
+                p++;
+                while (*p == ' ' || *p == '\t') p++;
+                size_t L = strlen(p);
+                while (L && (p[L-1] == '\n' || p[L-1] == '\r' ||
+                             p[L-1] == ' ' || p[L-1] == '\t')) L--;
+                if (L >= n) L = n - 1;
+                memcpy(out, p, L);
+                out[L] = 0;
+            }
+            break;
+        }
+    }
+    fclose(f);
 }
 
 /* UI-side notify dispatch (runs on the UI thread). */
@@ -1370,14 +1434,21 @@ static void on_notify(long code, long p1, long p2) {
                  "bench 960x540 mi=%d: frame %ld...",
                  auto_mi(5.226737155905588e-05), p1);
         if (now_ms() - LAST_PAINT >= 80) show_frame(1);
+        if (BW) paint_bench_dialog();
     } else if (code == 4) { /* bench done */
         pthread_mutex_lock(&WMTX);
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", W_RES);
+        LR_FR = W_BFRAMES; LR_SECS = W_BSECS; LR_RPS = W_BRPS;
+        LR_F32 = W_BF32;
         pthread_mutex_unlock(&WMTX);
+        cpu_name(LR_DEV, sizeof LR_DEV);
         printf("%s\n", STATUS_MSG);
         JOB_ACTIVE = 0;
+        BENCH_RUN = 0;
+        HAVE_RESULT = 1;
         busy_off();
         show_frame(1);
+        if (BW) paint_bench_dialog();
     } else if (code == 5) { /* anim frame i/N */
         snprintf(STATUS_MSG, sizeof STATUS_MSG,
                  "Back to set %ld/%ld... (Esc to stop)", p1, p2);
@@ -1392,6 +1463,23 @@ static void on_notify(long code, long p1, long p2) {
         show_frame(1);
     } else if (code == 7) { /* preview ready: front already swapped */
         show_frame(1);
+    } else if (code == 8) { /* bench colored preview ready */
+        PREVIEW_HAVE = 1;
+        if (PVIMG && PREVIEW_BUF) {
+            unsigned char *t24 = malloc(480u * 270u * 3);
+            if (t24) {
+                upscale_bilinear(t24, 480, 270, PREVIEW_BUF,
+                                 BENCH_W, BENCH_H);
+                for (int i = 0; i < 480 * 270; i++) {
+                    PVIMG[4*i+0] = t24[3*i+2];
+                    PVIMG[4*i+1] = t24[3*i+1];
+                    PVIMG[4*i+2] = t24[3*i+0];
+                    PVIMG[4*i+3] = 0;
+                }
+                free(t24);
+            }
+        }
+        if (BW) paint_bench_dialog();
     }
 }
 
@@ -1399,7 +1487,7 @@ static void tool_run(int id, int *need) {
     switch (id) {
     case T_HOME: request_anim(); break;
     case T_RESET: do_reset(); *need = 1; break;
-    case T_BENCH: request_bench(); break;
+    case T_BENCH: open_bench_dialog(); break;
     case T_MIM:
         MI_MAN -= 50;
         if (MI_MAN < MI_AUTO_MIN) MI_MAN = MI_AUTO_MIN;
@@ -1418,6 +1506,350 @@ static void tool_run(int id, int *need) {
     case T_P64: PREC_F32 = 0; *need = 1; break;
     case T_JULIA: JULIA = !JULIA; hist_push(); *need = 1; break;
     default: break;
+    }
+}
+
+/* --- benchmark dialog (SPEC §6.1): preview, progress, history chart,
+ * CSV export. Separate top-level window; runs reuse the worker. --- */
+#define BD_W 620
+#define BD_H 700
+static Pixmap BPIX = None;
+static int BPW = 0, BPH = 0;
+enum { BB_START = 101, BB_CSV, BB_CLOSE };
+static TRect BB[3];
+
+static void bench_csv_path(char *out, size_t n) {
+    const char *h = getenv("HOME");
+    if (!h || !*h) h = ".";
+    snprintf(out, n, "%s/.config/MandelF/bench.csv", h);
+}
+
+static void bench_csv_append(void) {
+    if (!HAVE_RESULT) return;
+    char path[512];
+    bench_csv_path(path, sizeof path);
+    FILE *t = fopen(path, "r");
+    int is_new = (t == NULL);
+    if (t) fclose(t);
+    FILE *f = fopen(path, "a");
+    if (!f) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        return;
+    }
+    if (is_new)
+        fputs("timestamp,engine,device,precision,run,frames,seconds,mpixel_s\n", f);
+    time_t tt = time(NULL);
+    struct tm *gm = gmtime(&tt);
+    char ts[32];
+    strftime(ts, sizeof ts, "%Y-%m-%dT%H:%M:%SZ", gm);
+    fprintf(f, "%s,CPU,%s,%s,1,%d,%.2f,%.1f\n", ts, LR_DEV,
+            LR_F32 ? "32-bit" : "64-bit", LR_FR, LR_SECS, LR_RPS);
+    fclose(f);
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, "bench row saved: %.200s", path);
+}
+
+typedef struct { char label[96]; double best; int n; } HBar;
+
+static int bench_history(HBar *out, int cap) {
+    char path[512];
+    bench_csv_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[512];
+    int n = 0;
+    if (!fgets(line, sizeof line, f)) { fclose(f); return 0; } /* header */
+    while (fgets(line, sizeof line, f)) {
+        /* timestamp,engine,device,precision,run,frames,seconds,mpixel_s */
+        strtok(line, ",");
+        char *eng = strtok(NULL, ",");
+        strtok(NULL, ","); /* device: quoted on write if needed */
+        char *prec = strtok(NULL, ",");
+        strtok(NULL, ",");
+        strtok(NULL, ",");
+        strtok(NULL, ",");
+        char *mpx = strtok(NULL, ",\n");
+        if (!eng || !prec || !mpx) continue;
+        double v = atof(mpx);
+        if (!(v > 0)) continue;
+        char key[96];
+        snprintf(key, sizeof key, "%s %s", eng, prec);
+        int i;
+        for (i = 0; i < n; i++)
+            if (!strcmp(out[i].label, key)) break;
+        if (i == n) {
+            if (n >= cap) continue;
+            snprintf(out[n].label, sizeof out[n].label, "%s", key);
+            out[n].best = 0;
+            out[n].n = 0;
+            n++;
+        }
+        if (v > out[i].best) out[i].best = v;
+        out[i].n++;
+    }
+    fclose(f);
+    return n;
+}
+
+static int bbtn(Display *d, Window win, GC gc, XFontStruct *fs,
+                int x, int y, const char *label, int disabled, int id) {
+    int tw = fs ? XTextWidth(fs, label, (int)strlen(label)) : 40;
+    int w = tw + 16;
+    BB[id - BB_START].x = x; BB[id - BB_START].y = y;
+    BB[id - BB_START].w = w; BB[id - BB_START].h = 26;
+    BB[id - BB_START].id = id;
+    XSetForeground(d, gc, disabled ? 0xC0C0C0 : 0xFFFFFF);
+    XFillRectangle(d, win, gc, x, y, (unsigned)w, 26);
+    XSetForeground(d, gc, disabled ? 0x808080 : 0x000000);
+    XDrawRectangle(d, win, gc, x, y, (unsigned)w - 1, 25);
+    if (fs)
+        XDrawString(d, win, gc, x + 8, y + 18, label,
+                    (int)strlen(label));
+    return w;
+}
+
+static void paint_bench_dialog(void) {
+    if (!BW) return;
+    Display *d = G_D;
+    GC gc = G_GC;
+    XFontStruct *fs = G_FS;
+    if (!BPIX || BPW != BD_W || BPH != BD_H) {
+        if (BPIX) XFreePixmap(d, BPIX);
+        BPIX = XCreatePixmap(d, BW, BD_W, BD_H,
+                             (unsigned)DefaultDepth(d, G_SCR));
+        BPW = BD_W; BPH = BD_H;
+    }
+    XSetForeground(d, gc, 0xFFFFFF);
+    XFillRectangle(d, BPIX, gc, 0, 0, BD_W, BD_H);
+    XSetForeground(d, gc, 0x000000);
+    if (fs) {
+        char l1[256], l2[256];
+        snprintf(l1, sizeof l1,
+                 "Standard workload: 960x540 1x AA = 518400 samples,");
+        snprintf(l2, sizeof l2,
+                 "10915 max iter, scale 1.0453474311811176e-04, CPU %s - min 8 s.",
+                 PREC_F32 ? "32-bit" : "64-bit");
+        XDrawString(d, BPIX, gc, 12, 22, "Benchmark - standard workload",
+                    29);
+        XDrawString(d, BPIX, gc, 12, 40, l1, (int)strlen(l1));
+        XDrawString(d, BPIX, gc, 12, 56, l2, (int)strlen(l2));
+    }
+    /* preview box 480x270 (quarter pixels of 960x540) */
+    XDrawRectangle(d, BPIX, gc, 70, 76, 480, 270);
+    if (PVIMG && PREVIEW_HAVE) {
+        XImage *pi = XCreateImage(d, DefaultVisual(d, G_SCR), 24, ZPixmap,
+                                  0, (char *)PVIMG, 480, 270, 32, 0);
+        if (pi) {
+            XPutImage(d, BPIX, gc, pi, 0, 0, 70, 76, 480, 270);
+            pi->data = NULL; /* owned by PVIMG cache: don't free pixels */
+            XDestroyImage(pi);
+        }
+    } else {
+        XSetForeground(d, gc, 0xD8D8D8);
+        XFillRectangle(d, BPIX, gc, 71, 77, 479, 269);
+        XSetForeground(d, gc, 0x000000);
+        if (fs) {
+            const char *w = "rendering preview...";
+            XDrawString(d, BPIX, gc, 71 + 240 - 9 * 5, 77 + 135, w,
+                        (int)strlen(w));
+        }
+    }
+    if (fs) {
+        char pg[160], rs[256];
+        if (BENCH_RUN)
+            snprintf(pg, sizeof pg, "measuring...");
+        else if (HAVE_RESULT)
+            snprintf(pg, sizeof pg, "done.");
+        else
+            snprintf(pg, sizeof pg, "ready.");
+        XDrawString(d, BPIX, gc, 12, 368, pg, (int)strlen(pg));
+        if (HAVE_RESULT) {
+            snprintf(rs, sizeof rs, "%.1f Mpixel/s - %d frames 960x540 AA1x in %.2f s on %.100s (%s)",
+                     LR_RPS, LR_FR, LR_SECS, LR_DEV,
+                     LR_F32 ? "32-bit" : "64-bit");
+            XDrawString(d, BPIX, gc, 12, 388, rs, (int)strlen(rs));
+        }
+        XDrawString(d, BPIX, gc, 12, 420, "Confronto prestazioni (MPixel/s)",
+                    32);
+    }
+    /* history chart: windows-c reference bars + local bests + current */
+    {
+        static const struct { const char *label; double v; int gpu; } refs[] = {
+            {"REF GPU 5070 Ti 32-bit", 310.7, 1},
+            {"REF GPU 4070 SUPER 32-bit", 250.1, 1},
+            {"REF GPU 5070 Ti 64-bit", 6.7, 1},
+            {"REF GPU 4070 SUPER 64-bit", 5.3, 1},
+            {"REF GPU 5070 Ti", 338.0, 1},
+            {"REF GPU 4070 SUPER", 262.4, 1},
+            {"REF GPU AMD Radeon", 5.2, 1},
+            {"REF CPU 9900X", 9.7, 0},
+            {"REF CPU 9900X float", 15.3, 0},
+        };
+        HBar bars[20];
+        int is_gpu[20];
+        int nb = 0;
+        for (int i = 0; i < 9 && nb < 20; i++) {
+            snprintf(bars[nb].label, sizeof bars[nb].label, "%s",
+                     refs[i].label);
+            bars[nb].best = refs[i].v;
+            bars[nb].n = 1;
+            is_gpu[nb] = refs[i].gpu;
+            nb++;
+        }
+        {
+            HBar loc[8];
+            int nl = bench_history(loc, 8);
+            for (int i = 0; i < nl && nb < 20; i++) {
+                bars[nb] = loc[i];
+                is_gpu[nb] = 0;
+                nb++;
+            }
+        }
+        if (HAVE_RESULT && nb < 20) {
+            snprintf(bars[nb].label, sizeof bars[nb].label,
+                     "Risultato (CPU %s)", LR_F32 ? "32-bit" : "64-bit");
+            bars[nb].best = LR_RPS;
+            bars[nb].n = 1;
+            is_gpu[nb] = 0;
+            nb++;
+        }
+        double mx = 0;
+        for (int i = 0; i < nb; i++)
+            if (bars[i].best > mx) mx = bars[i].best;
+        /* sort desc */
+        for (int i = 0; i < nb; i++)
+            for (int j = i + 1; j < nb; j++)
+                if (bars[j].best > bars[i].best) {
+                    HBar t = bars[i]; bars[i] = bars[j]; bars[j] = t;
+                    int g = is_gpu[i]; is_gpu[i] = is_gpu[j]; is_gpu[j] = g;
+                }
+        if (mx <= 0) mx = 1;
+        double sc = 360.0 / (mx * 1.15);
+        int rows = nb < 8 ? nb : 8;
+        if (HAVE_RESULT) {
+            /* current result always visible, even scaled off */
+            int k;
+            for (k = 0; k < rows; k++)
+                if (!strncmp(bars[k].label, "Risultato", 9)) break;
+            if (k == rows) {
+                snprintf(bars[rows - 1].label, sizeof bars[rows - 1].label,
+                         "Risultato (CPU %s)", LR_F32 ? "32-bit" : "64-bit");
+                bars[rows - 1].best = LR_RPS;
+                is_gpu[rows - 1] = 0;
+            }
+        }
+        for (int i = 0; i < rows; i++) {
+            int y = 434 + i * 24;
+            int bw = (int)(bars[i].best * sc);
+            if (bw < 2 && bars[i].best > 0) bw = 2; /* always visible */
+            int is_cur = !strncmp(bars[i].label, "Risultato", 9);
+            XSetForeground(d, gc, is_cur ? 0x2471A1 :
+                             (is_gpu[i] ? 0xE27E22 : 0x708090));
+            XFillRectangle(d, BPIX, gc, 210, y, (unsigned)bw, 16);
+            XSetForeground(d, gc, 0x000000);
+            if (fs) {
+                char lb[40], vb[32];
+                snprintf(lb, sizeof lb, "%.28s", bars[i].label);
+                XDrawString(d, BPIX, gc, 12, y + 13, lb, (int)strlen(lb));
+                snprintf(vb, sizeof vb, "%.1f", bars[i].best);
+                XDrawString(d, BPIX, gc, 214 + bw, y + 13, vb,
+                            (int)strlen(vb));
+            }
+        }
+        XSetForeground(d, gc, 0xC0C0C0);
+        XDrawLine(d, BPIX, gc, 210, 430, 210, 430 + rows * 24);
+        XDrawLine(d, BPIX, gc, 210 + 180, 430, 210 + 180, 430 + rows * 24);
+        XSetForeground(d, gc, 0x000000);
+    }
+    {
+        int x = 20;
+        x += bbtn(d, BPIX, gc, fs, x, 648, BENCH_RUN ? "Cancel" : "Start",
+                  0, BB_START) + 10;
+        x += bbtn(d, BPIX, gc, fs, x, 648, "Save CSV", !HAVE_RESULT,
+                  BB_CSV) + 10;
+        bbtn(d, BPIX, gc, fs, 490, 648, "Close", 0, BB_CLOSE);
+    }
+    XCopyArea(d, BPIX, BW, gc, 0, 0, BD_W, BD_H, 0, 0);
+    XFlush(d);
+}
+
+static void open_bench_dialog(void) {
+    if (BW) {
+        XRaiseWindow(G_D, BW);
+        request_bench();
+        return;
+    }
+    BW = XCreateSimpleWindow(G_D, RootWindow(G_D, G_SCR), 120, 80,
+                             BD_W, BD_H, 1,
+                             BlackPixel(G_D, G_SCR), WhitePixel(G_D, G_SCR));
+    XStoreName(G_D, BW, "Benchmark - MandelF linux-c");
+    XSelectInput(G_D, BW, ExposureMask | ButtonPressMask | KeyPressMask |
+                 StructureNotifyMask);
+    Atom wm = XInternAtom(G_D, "WM_DELETE_WINDOW", False);
+    XSetWMProtocols(G_D, BW, &wm, 1);
+    XSizeHints *sh = XAllocSizeHints();
+    sh->flags = PMinSize | PMaxSize;
+    sh->min_width = sh->max_width = BD_W;
+    sh->min_height = sh->max_height = BD_H;
+    XSetWMNormalHints(G_D, BW, sh);
+    XFree(sh);
+    XMapRaised(G_D, BW);
+    if (!PREVIEW_BUF)
+        PREVIEW_BUF = malloc((size_t)BENCH_W * BENCH_H * 3);
+    if (!PVIMG)
+        PVIMG = malloc(480u * 270u * 4);
+    request_bench();
+}
+
+static void close_bench_dialog(void) {
+    if (!BW) return;
+    if (BENCH_RUN) {
+        pthread_mutex_lock(&WMTX);
+        W_CANCEL = 1;
+        pthread_mutex_unlock(&WMTX);
+    }
+    XDestroyWindow(G_D, BW);
+    BW = None;
+    if (BPIX) { XFreePixmap(G_D, BPIX); BPIX = None; }
+}
+
+static void bench_event(XEvent *e) {
+    if (e->type == Expose) {
+        paint_bench_dialog();
+    } else if (e->type == ButtonPress) {
+        int id = -1;
+        for (int i = 0; i < 3; i++)
+            if (e->xbutton.x >= BB[i].x && e->xbutton.x < BB[i].x + BB[i].w &&
+                e->xbutton.y >= BB[i].y && e->xbutton.y < BB[i].y + BB[i].h)
+                id = BB[i].id;
+        if (id == BB_START) {
+            if (BENCH_RUN) {
+                pthread_mutex_lock(&WMTX);
+                W_CANCEL = 1;
+                pthread_mutex_unlock(&WMTX);
+            } else {
+                request_bench();
+            }
+        } else if (id == BB_CSV) {
+            bench_csv_append();
+            paint_bench_dialog();
+        } else if (id == BB_CLOSE) {
+            close_bench_dialog();
+            return;
+        }
+        paint_bench_dialog();
+    } else if (e->type == KeyPress) {
+        KeySym k = XLookupKeysym(&e->xkey, 0);
+        if (k == XK_Escape) {
+            if (BENCH_RUN) {
+                pthread_mutex_lock(&WMTX);
+                W_CANCEL = 1;
+                pthread_mutex_unlock(&WMTX);
+            } else {
+                close_bench_dialog();
+            }
+        }
+    } else if (e->type == ClientMessage) {
+        close_bench_dialog(); /* WM_DELETE_WINDOW */
     }
 }
 
@@ -1576,7 +2008,8 @@ int main(int argc, char **argv) {
         }
         XEvent e;
         XNextEvent(d, &e);
-        if (e.type == Expose) { need_deco = 1; COPY_ONLY = 1; }
+        if (BW && e.xany.window == BW) bench_event(&e);
+        else if (e.type == Expose) { need_deco = 1; COPY_ONLY = 1; }
         else if (e.type == ConfigureNotify) {
             int nw = e.xconfigure.width, nh = e.xconfigure.height;
             if (nw != VW || nh != VH) {
@@ -1751,7 +2184,7 @@ int main(int argc, char **argv) {
                 need_deco = 1;
             }
             else if (k == XK_b || k == XK_B) {
-                request_bench();
+                open_bench_dialog();
                 need_deco = 1;
             }
             else if (k == XK_Left || k == XK_Right || k == XK_Up || k == XK_Down) {

@@ -12,8 +12,8 @@ cd linux-c/source && make && ./mandelf
 
 Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
 `c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
-`s` save PPM · `b` benchmark · `r` reset (`c` too in Julia) · `q` quit ·
-Ctrl+O/S zones · Ctrl+J Julia · Alt+Left/Right history.
+`s` save PPM · `b` benchmark dialog · `r` reset (`c` too in Julia) ·
+`q` quit · Ctrl+O/S zones · Ctrl+J Julia · Alt+Left/Right history.
 A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
 with zone dialogs via the native file picker; below it a toolbar (SPEC
 §5.2) with Home/Reset/Benchmark, iterations stepper, palette and AA

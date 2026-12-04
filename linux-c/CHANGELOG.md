@@ -26,6 +26,10 @@
 - Busy cursor during worker renders, restored by the latest render.
 - Render worker thread: UI stays responsive during long renders (progressive
   display, supersede on new request, Esc cancels bench/anim).
+- Benchmark dialog (SPEC §6.1): colored preview of the standard zone,
+  live progress, history chart with windows-c reference bars + local
+  bests from bench.csv + always-visible current result, CSV export
+  (UTC timestamp); dialog text is ASCII-only (core X11 fonts).
 - Drag-pan with zero renders in flight: the current image follows the mouse
   (throttled repaints), one full render on release; rapid zooms wipe
   progressively over the old image instead of flashing.
