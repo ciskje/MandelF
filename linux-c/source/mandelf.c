@@ -10,8 +10,8 @@
  *
  * Controls: wheel up/down zoom at cursor (x1/1.43, x0.7); left x0.5 zoom in,
  *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle; p palette;
- *  1/2/3 AA 1x/2x/4x; s save PPM; b benchmark 8s; r reset; q/Esc quit.
- * CLI: mandelf [--diag] [--bench [secs]] [--shot out.ppm [WxH]]
+ *  1/2/3/4 AA 1x/2x/4x/8x; s save PNG, j save JPG; b benchmark dialog;
+ * CLI: mandelf [--diag] [--bench [secs]] [--shot out.png|.jpg|.ppm [WxH]]
  * shortcut: blocking render (UI freezes while computing), PPM not PNG,
  *  no GPU/video/zones/favorites - upgrade when someone needs them.
  */
@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -113,10 +114,10 @@ static int eff_mi(void) { return MI_AUTO_ON ? auto_mi(HALF) : MI_MAN; }
 static int VW = INIT_W, VH = INIT_H;
 static unsigned char *FRAME = NULL;
 
-typedef struct { int y0, y1, pal, mi, aa, f32, jul; double cx, cy, half, jcx, jcy; int vy0, vyh; unsigned char *fb; int w, h; } Job;
+typedef struct { int y0, y1, pal, mi, mi_map, aa, f32, jul; double cx, cy, half, jcx, jcy; int vy0, vyh; unsigned char *fb; int w, h; } Job;
 
 static void render_rows(Job *j) {
-    int w = j->w, mi = j->mi, aa = j->aa;
+    int w = j->w, mi = j->mi, mi_map = j->mi_map, aa = j->aa;
     double cx = j->cx, cy = j->cy, half = j->half;
     int vy0 = j->vy0, vyh = j->vyh;
     if (vyh < 1) vyh = 1;
@@ -172,7 +173,7 @@ static void render_rows(Job *j) {
                     if (mag > 0.0f) {
                         float nu = (float)it + 1.0f -
                                    log2f(0.5f * logf(mag));
-                        float t = nu / (float)mi;
+                        float t = nu / (float)mi_map;
                         if (t < 0.0f) t = 0.0f;
                         if (t > 1.0f) t = 1.0f;
                         t = powf(t, 0.35f);
@@ -195,7 +196,7 @@ static void render_rows(Job *j) {
                     }
                     if (mag > 0.0) {
                         double nu = (double)it + 1.0 - log2(0.5 * log(mag));
-                        double t = nu / (double)mi;
+                        double t = nu / (double)mi_map;
                         if (t < 0) t = 0;
                         if (t > 1) t = 1;
                         t = pow(t, 0.35);
@@ -228,7 +229,7 @@ static int ncpu(void) {
  * the caller, which checks the generation between slices). */
 static void render_slice(unsigned char *fb, int w, int h,
                          double cx, double cy, double half,
-                         int mi, int pal, int aa, int f32,
+                         int mi, int mi_map, int pal, int aa, int f32,
                          int jul, double jcx, double jcy,
                          int vy0, int vyh, int y0, int y1) {
     build_lut(pal);
@@ -238,9 +239,22 @@ static void render_slice(unsigned char *fb, int w, int h,
     if (n > rows) n = rows;
     pthread_t *th = malloc(sizeof(pthread_t) * (size_t)n);
     Job *jobs = malloc(sizeof(Job) * (size_t)n);
+    if (!th || !jobs) {
+        /* OOM: same work on the calling thread instead of crashing */
+        Job j;
+        free(th); free(jobs);
+        j.y0 = y0; j.y1 = y1; j.pal = pal; j.mi = mi; j.mi_map = mi_map;
+        j.aa = aa; j.f32 = f32;
+        j.jul = jul; j.jcx = jcx; j.jcy = jcy;
+        j.vy0 = vy0; j.vyh = vyh;
+        j.cx = cx; j.cy = cy; j.half = half;
+        j.fb = fb; j.w = w; j.h = h;
+        render_rows(&j);
+        return;
+    }
     for (int i = 0; i < n; i++) {
         jobs[i].y0 = y0 + rows * i / n; jobs[i].y1 = y0 + rows * (i+1) / n;
-        jobs[i].pal = pal; jobs[i].mi = mi; jobs[i].aa = aa;
+        jobs[i].pal = pal; jobs[i].mi = mi; jobs[i].mi_map = mi_map; jobs[i].aa = aa;
         jobs[i].f32 = f32;
         jobs[i].jul = jul; jobs[i].jcx = jcx; jobs[i].jcy = jcy;
         jobs[i].vy0 = vy0;
@@ -258,7 +272,7 @@ static double render_all(unsigned char *fb, int w, int h,
                          double cx, double cy, double half, int mi, int pal, int aa) {
     struct timeval t0, t1;
     gettimeofday(&t0, NULL);
-    render_slice(fb, w, h, cx, cy, half, mi, pal, aa, PREC_F32,
+    render_slice(fb, w, h, cx, cy, half, mi, mi, pal, aa, PREC_F32,
                  JULIA, JCX, JCY, 0, h, 0, h);
     gettimeofday(&t1, NULL);
     return (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6;
@@ -274,6 +288,185 @@ static int save_ppm(const char *path, unsigned char *fb, int w, int h) {
     return wr == n ? 0 : -1;
 }
 
+/* --- minimal PNG writer (no zlib/libpng needed): 8-bit RGB, filter 0,
+ * stored (uncompressed) deflate blocks, one IDAT chunk per block. --- */
+static unsigned crc_tab[256];
+static int crc_ready = 0;
+
+static void crc_init(void) {
+    unsigned n, c;
+    int k;
+    for (n = 0; n < 256; n++) {
+        c = n;
+        for (k = 0; k < 8; k++)
+            c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        crc_tab[n] = c;
+    }
+    crc_ready = 1;
+}
+
+static unsigned crc_update(unsigned c, const unsigned char *buf, size_t len) {
+    size_t i;
+    if (!crc_ready) crc_init();
+    for (i = 0; i < len; i++)
+        c = crc_tab[(c ^ buf[i]) & 0xFF] ^ (c >> 8);
+    return c;
+}
+
+static void w32be(FILE *f, unsigned v) {
+    fputc((v >> 24) & 255, f);
+    fputc((v >> 16) & 255, f);
+    fputc((v >> 8) & 255, f);
+    fputc(v & 255, f);
+}
+
+static void wchunk(FILE *f, const char *type, const unsigned char *data,
+                   size_t len) {
+    unsigned c = 0xFFFFFFFFu;
+    w32be(f, (unsigned)len);
+    fwrite(type, 1, 4, f);
+    if (len) fwrite(data, 1, len, f);
+    c = crc_update(c, (const unsigned char *)type, 4);
+    if (len) c = crc_update(c, data, len);
+    w32be(f, c ^ 0xFFFFFFFFu);
+}
+
+static unsigned adler32(const unsigned char *buf, size_t len) {
+    unsigned s1 = 1, s2 = 0;
+    size_t i;
+    for (i = 0; i < len; i++) {
+        s1 = (s1 + buf[i]) % 65521u;
+        s2 = (s2 + s1) % 65521u;
+    }
+    return (s2 << 16) | s1;
+}
+
+/* Write-then-rename so a crash never leaves a corrupt file behind. */
+static FILE *wfopen_tmp(const char *path, char *tmp, size_t n) {
+    snprintf(tmp, n, "%s.tmp", path);
+    return fopen(tmp, "wb");
+}
+
+static int wcommit(const char *tmp, const char *path) {
+    if (rename(tmp, path) != 0) { remove(tmp); return -1; }
+    return 0;
+}
+
+static int save_png(const char *path, unsigned char *fb, int w, int h) {
+    size_t tml = strlen(path) + 5;
+    char *tm = malloc(tml);
+    FILE *f = NULL;
+    unsigned char *raw = NULL;
+    unsigned char pay[2 + 5 + 65535 + 4];
+    size_t stride, rawlen, off;
+    unsigned ad;
+    int y, first, rc = -1;
+    static const unsigned char sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+    unsigned char ihdr[13];
+    if (!tm) return -1;
+    f = wfopen_tmp(path, tm, tml);
+    if (!f) { free(tm); return -1; }
+    stride = (size_t)w * 3 + 1;
+    raw = malloc(stride * (size_t)h);
+    if (!raw) { fclose(f); remove(tm); free(tm); return -1; }
+    for (y = 0; y < h; y++) {
+        raw[(size_t)y * stride] = 0; /* filter type 0: none */
+        memcpy(raw + (size_t)y * stride + 1, fb + (size_t)y * (size_t)w * 3,
+               (size_t)w * 3);
+    }
+    rawlen = stride * (size_t)h;
+    ad = adler32(raw, rawlen);
+    if (fwrite(sig, 1, 8, f) != 8) goto done;
+    ihdr[0] = (w >> 24) & 255; ihdr[1] = (w >> 16) & 255;
+    ihdr[2] = (w >> 8) & 255; ihdr[3] = w & 255;
+    ihdr[4] = (h >> 24) & 255; ihdr[5] = (h >> 16) & 255;
+    ihdr[6] = (h >> 8) & 255; ihdr[7] = h & 255;
+    ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = ihdr[11] = ihdr[12] = 0;
+    wchunk(f, "IHDR", ihdr, 13);
+    /* zlib stream split across IDATs: 0x78 0x01 + stored blocks + adler */
+    off = 0;
+    first = 1;
+    while (off < rawlen) {
+        size_t n = rawlen - off;
+        size_t pl = 0;
+        int last;
+        if (n > 65535) n = 65535;
+        last = (off + n == rawlen);
+        if (first) { pay[pl++] = 0x78; pay[pl++] = 0x01; first = 0; }
+        pay[pl++] = last ? 1 : 0; /* BFINAL, BTYPE=00 (stored) */
+        pay[pl++] = n & 255; pay[pl++] = (n >> 8) & 255;
+        pay[pl++] = (~n) & 255; pay[pl++] = ((~n) >> 8) & 255;
+        memcpy(pay + pl, raw + off, n);
+        pl += n;
+        if (last) {
+            pay[pl++] = (ad >> 24) & 255; pay[pl++] = (ad >> 16) & 255;
+            pay[pl++] = (ad >> 8) & 255; pay[pl++] = ad & 255;
+        }
+        wchunk(f, "IDAT", pay, pl);
+        off += n;
+    }
+    wchunk(f, "IEND", NULL, 0);
+    rc = 0;
+done:
+    free(raw);
+    if (f) {
+        if (fflush(f) != 0) rc = -1;
+        if (ferror(f)) rc = -1;
+        fclose(f);
+    }
+    if (rc == 0) rc = wcommit(tm, path);
+    else remove(tm);
+    free(tm);
+    return rc;
+}
+
+#ifdef HAVE_JPEG
+#include <jpeglib.h>
+#endif
+
+/* JPEG via libjpeg (needs libjpeg-dev at build time; quality 90).
+ * Returns -2 when built without it. */
+static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
+#ifdef HAVE_JPEG
+    size_t tml = strlen(path) + 5;
+    char *tm = malloc(tml);
+    FILE *f = NULL;
+    struct jpeg_compress_struct cinfo;
+    struct jpeg_error_mgr jerr;
+    JSAMPROW row[1];
+    int rc = -1;
+    if (!tm) return -1;
+    f = wfopen_tmp(path, tm, tml);
+    if (!f) { free(tm); return -1; }
+    cinfo.err = jpeg_std_error(&jerr);
+    jpeg_create_compress(&cinfo);
+    jpeg_stdio_dest(&cinfo, f);
+    cinfo.image_width = (JDIMENSION)w;
+    cinfo.image_height = (JDIMENSION)h;
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_set_quality(&cinfo, 90, TRUE);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+        row[0] = fb + (size_t)cinfo.next_scanline * (size_t)w * 3;
+        jpeg_write_scanlines(&cinfo, row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    jpeg_destroy_compress(&cinfo);
+    if (fflush(f) != 0 || ferror(f)) rc = -1;
+    fclose(f);
+    f = NULL;
+    if (rc == 0) rc = wcommit(tm, path);
+    else remove(tm);
+    free(tm);
+    return rc;
+#else
+    (void)path; (void)fb; (void)w; (void)h;
+    return -2; /* built without libjpeg: sudo apt install libjpeg-dev */
+#endif
+}
+
 static double now_s(void) {
     struct timeval t; gettimeofday(&t, NULL);
     return t.tv_sec + t.tv_usec / 1e6;
@@ -281,13 +474,48 @@ static double now_s(void) {
 
 /* --- status bar (bottom overlay, SPEC §5.2 status strip) --- */
 static char STATUS_MSG[256] = "";
+static pthread_mutex_t FMTX; /* full definition with initializer below */
 
-static void do_save_ppm(void) {    char path[128];
-    snprintf(path, sizeof path, "mandelf-%dx%d.ppm", VW, VH);
-    int rc = save_ppm(path, FRAME, VW, VH);
+static void do_save_png(void) {
+    char path[128];
+    snprintf(path, sizeof path, "mandelf-%dx%d.png", VW, VH);
+    size_t n = (size_t)VW * VH * 3;
+    unsigned char *tmp = malloc(n);
+    int rc;
+    if (!tmp) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: out of memory");
+        return;
+    }
+    pthread_mutex_lock(&FMTX); /* worker may be swapping a finished frame */
+    memcpy(tmp, FRAME, n);
+    pthread_mutex_unlock(&FMTX);
+    rc = save_png(path, tmp, VW, VH);
+    free(tmp);
     printf("save %s (%s)\n", path, rc ? "FAILED" : "ok");
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "saved %s (%s)",
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, "saved %.200s (%s)",
              path, rc ? "FAILED" : "ok");
+}
+
+static void do_save_jpg(void) {
+    char path[128];
+    snprintf(path, sizeof path, "mandelf-%dx%d.jpg", VW, VH);
+    size_t n = (size_t)VW * VH * 3;
+    unsigned char *tmp = malloc(n);
+    int rc;
+    const char *msg;
+    if (!tmp) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: out of memory");
+        return;
+    }
+    pthread_mutex_lock(&FMTX);
+    memcpy(tmp, FRAME, n);
+    pthread_mutex_unlock(&FMTX);
+    rc = save_jpg(path, tmp, VW, VH);
+    free(tmp);
+    msg = (rc == 0) ? "ok" :
+        (rc == -2 ? "needs libjpeg-dev (rebuild with JPG)" : "FAILED");
+    printf("save %s (%s)\n", path, msg);
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, "saved %.200s (%s)", path, msg);
 }
 
 /* Half-width so the whole set fits the visible area with margin:
@@ -338,7 +566,7 @@ static void print_help(void) {
     printf("MandelF linux-c v%s - menu bar + toolbar on top, status bar below.\n"
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
-           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save PPM |\n"
+           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save PNG, j save JPG |\n"
            "  b benchmark dialog | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+J Julia | Alt+Left/Right history\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
@@ -401,21 +629,37 @@ static void settings_path(char *out, size_t n) {
     snprintf(out, n, "%s/.config/MandelF/settings.json", h);
 }
 
+/* mkdir -p without a shell (no quoting pitfalls with odd $HOME). */
+static void mkpath(const char *path) {
+    char tmp[512];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') { *p = 0; mkdir(tmp, 0755); *p = '/'; }
+    }
+    mkdir(tmp, 0755);
+}
+
 static void save_settings(int wx, int wy) {
     char path[512];
     settings_path(path, sizeof path);
-    FILE *f = fopen(path, "w");
+    size_t tml = strlen(path) + 5;
+    char *tm = malloc(tml);
+    FILE *f;
+    int aai;
+    if (!tm) return;
+    snprintf(tm, tml, "%s.tmp", path);
+    f = fopen(tm, "w");
     if (!f) { /* try creating the dir once */
-        char cmd[600], home[480];
         const char *h = getenv("HOME");
-        if (!h || !*h) return;
-        snprintf(home, sizeof home, "%s", h);
-        snprintf(cmd, sizeof cmd, "mkdir -p '%s/.config/MandelF'", home);
-        if (system(cmd) != 0) return;
-        f = fopen(path, "w");
-        if (!f) return;
+        if (h && *h) {
+            char dir[512];
+            snprintf(dir, sizeof dir, "%s/.config/MandelF", h);
+            mkpath(dir);
+            f = fopen(tm, "w");
+        }
+        if (!f) { free(tm); return; }
     }
-    int aai = (AA == 1) ? 0 : (AA == 2) ? 1 : (AA == 4) ? 2 : 3;
+    aai = (AA == 1) ? 0 : (AA == 2) ? 1 : (AA == 4) ? 2 : 3;
     fprintf(f, "{\n  \"IterAuto\": %s,\n  \"MaxIter\": %d,\n"
                "  \"Palette\": %d,\n  \"AaIndex\": %d,\n"
                "  \"Engine\": \"Cpu\",\n  \"Gpu\": \"\",\n"
@@ -427,7 +671,18 @@ static void save_settings(int wx, int wy) {
             PAL_I, aai,
             PREC_F32 ? "true" : "false",
             JULIA ? "true" : "false", JCX, JCY, wx, wy, VW, VH);
+    if (fflush(f) != 0 || ferror(f)) {
+        fclose(f);
+        remove(tm);
+        free(tm);
+        return;
+    }
     fclose(f);
+    /* crash-safe replace (a missing file falls back to defaults) */
+    /* crash-safe replace (a missing file falls back to defaults) */
+    if (wcommit(tm, path) != 0)
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "settings: cannot save");
+    free(tm);
 }
 
 static void load_settings(int *wx, int *wy) {
@@ -558,23 +813,41 @@ static void do_zone_save(void) {
     char path[1024];
     if (!zenity_file(path, sizeof path, 1, "Save zone")) return;
     char js[512];
+    size_t tml = strlen(path) + 5;
+    char *tm = malloc(tml);
+    FILE *f;
+    int rc = -1;
     zone_to_json(js, sizeof js);
-    FILE *f = fopen(path, "w");
+    if (!tm) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone: out of memory");
+        return;
+    }
+    snprintf(tm, tml, "%s.tmp", path);
+    f = fopen(tm, "w");
     if (!f) {
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
         printf("zone: cannot write %s\n", path);
+        free(tm);
         return;
     }
-    fputs(js, f);
+    if (fputs(js, f) < 0 || fflush(f) != 0 || ferror(f)) rc = -1;
     fclose(f);
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone saved: %.200s", path);
-    printf("zone saved: %s\n", path);
+    if (rc == 0) rc = wcommit(tm, path);
+    if (rc != 0) remove(tm);
+    free(tm);
+    if (rc == 0) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone saved: %.200s", path);
+        printf("zone saved: %s\n", path);
+    } else {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        printf("zone: cannot write %s\n", path);
+    }
 }
 
 /* --- minimal menu bar (raw X11, no toolkit) --- */
 static const char *MENU_TITLES[4] = {"File", "View", "Bench", "Help"};
 static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
-    "Save PPM  (s)", "Quit  (q)"};
+    "Save PNG  (s)", "Save JPG  (j)", "Quit  (q)"};
 static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
     "Julia mode  (Ctrl+J)",
     "Reset  (r)", "Auto-MI toggle  (a)", "AA 1x  (1)",
@@ -584,7 +857,7 @@ static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
 static const char *M_BENCH[] = {"Run benchmark 8s  (b)", "Save shot 960x540"};
 static const char *M_HELP[] = {"Print keys to terminal", "About"};
 static const char **MENUS[4] = {M_FILE, M_VIEW, M_BENCH, M_HELP};
-static const int MENU_N[4] = {4, 16, 2, 2};
+static const int MENU_N[4] = {5, 16, 2, 2};
 static int MENU_OPEN = -1;
 static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
@@ -641,9 +914,6 @@ static char LR_DEV[128] = "";
 static unsigned char *PVIMG; /* cached 480x270x4 dialog preview */
 static void paint_bench_dialog(void);
 static void open_bench_dialog(void);
-static void paint_bench_dialog(void);
-static void open_bench_dialog(void);
-static int VIEW_ACTIVE = 0; /* UI-side: view job outstanding */
 static int DRAGGING = 0, LDX = 0, LDY = 0; /* drag-pan state (no renders) */
 static long LAST_PAINT = 0, LAST_MOTION = 0, LAST_PREV = 0;
 static int FULL_SENT = 0; /* full render already requested for current view */
@@ -659,7 +929,6 @@ static void abort_worker(void) {
     pthread_mutex_lock(&WMTX);
     W_GEN++;
     pthread_mutex_unlock(&WMTX);
-    VIEW_ACTIVE = 0;
     JOB_ACTIVE = 0;
 }
 
@@ -736,21 +1005,24 @@ static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
         x += TITLE_W[i];
     }
     XDrawLine(d, win, gc, 0, MENU_H - 1, VW, MENU_H - 1);
-    if (MENU_OPEN >= 0 && fs) {
-        int n = MENU_N[MENU_OPEN];
-        int dx, dw;
-        menu_dd_geom(fs, MENU_OPEN, &dx, &dw);
-        XSetForeground(d, gc, 0xFFFFFF);
-        XFillRectangle(d, win, gc, dx, MENU_H,
-                       (unsigned)dw, (unsigned)(n * MENU_LH + 4));
-        XSetForeground(d, gc, 0x000000);
-        XDrawRectangle(d, win, gc, dx, MENU_H,
-                       (unsigned)dw - 1, (unsigned)(n * MENU_LH + 3));
-        for (int i = 0; i < n; i++)
-            XDrawString(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
-                        MENUS[MENU_OPEN][i],
-                        (int)strlen(MENUS[MENU_OPEN][i]));
-    }
+}
+
+/* Open menu dropdown, painted AFTER the toolbar so it stays on top. */
+static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
+    if (MENU_OPEN < 0 || !fs) return;
+    int n = MENU_N[MENU_OPEN];
+    int dx, dw;
+    menu_dd_geom(fs, MENU_OPEN, &dx, &dw);
+    XSetForeground(d, gc, 0xFFFFFF);
+    XFillRectangle(d, win, gc, dx, MENU_H,
+                   (unsigned)dw, (unsigned)(n * MENU_LH + 4));
+    XSetForeground(d, gc, 0x000000);
+    XDrawRectangle(d, win, gc, dx, MENU_H,
+                   (unsigned)dw - 1, (unsigned)(n * MENU_LH + 3));
+    for (int i = 0; i < n; i++)
+        XDrawString(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
+                    MENUS[MENU_OPEN][i],
+                    (int)strlen(MENUS[MENU_OPEN][i]));
 }
 
 static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
@@ -808,7 +1080,6 @@ static void notify(long a, long b, long c) {
 static void request_view(void) {
     JOB_ACTIVE = 0;
     BENCH_RUN = 0;
-    VIEW_ACTIVE = 1;
     busy_on();
     snprintf(STATUS_MSG, sizeof STATUS_MSG, "Computing %dx%d...",
              VW, VH);
@@ -830,7 +1101,6 @@ static void request_view(void) {
 static void request_bench(void) {
     JOB_ACTIVE = 1;
     BENCH_RUN = 1;
-    VIEW_ACTIVE = 0;
     PREVIEW_HAVE = 0;
     BENCH_T0 = now_ms();
     busy_on();
@@ -871,7 +1141,6 @@ static void request_anim(void) {
     }
     JOB_ACTIVE = 1;
     BENCH_RUN = 0;
-    VIEW_ACTIVE = 0;
     busy_on();
     pthread_mutex_lock(&WMTX);
     W_GEN++;
@@ -889,7 +1158,8 @@ static void menu_run(int top, int idx, int *need, int *done) {
     if (top == 0) {
         if (idx == 0) { if (do_zone_load()) *need = 1; }
         else if (idx == 1) do_zone_save();
-        else if (idx == 2) do_save_ppm();
+        else if (idx == 2) do_save_png();
+        else if (idx == 3) do_save_jpg();
         else *done = 1;
     } else if (top == 1) {
         if (idx == 0) { if (hist_go(-1)) *need = 1; }
@@ -1104,6 +1374,7 @@ static void show_frame(int fresh) {
     if (!BACKING) return;
     draw_menu(G_D, BACKING, G_GC, G_FS);
     draw_toolbar(G_D, BACKING, G_GC, G_FS);
+    draw_menu_drop(G_D, BACKING, G_GC, G_FS);
     draw_pop(G_D, BACKING, G_GC, G_FS);
     draw_status(G_D, BACKING, G_GC, G_FS);
     if (SHOW_ABOUT) draw_about(G_D, BACKING, G_GC, G_FS);
@@ -1114,11 +1385,13 @@ static void show_frame(int fresh) {
 
 /* Back-to-set animation (SPEC §5.11, reduced: 60 frames, AA 1x during,
  * slice granularity; the worker never touches UI state, only snapshots. */
+static void upscale_bilinear(unsigned char *dst, int dw, int dh,
+                             unsigned char *src, int sw, int sh);
 typedef void (*slice_cb)(int y0, int y1, void *ctx);
 
 static int render_job_slices(unsigned char *priv, int w, int h,
                              double cx, double cy, double half,
-                             int mi, int pal, int aa, int f32,
+                             int mi, int mi_map, int pal, int aa, int f32,
                              int jul, double jcx, double jcy,
                              int vy0, int vyh,
                              slice_cb cb, void *ctx, int gen, int s_tot) {
@@ -1127,27 +1400,25 @@ static int render_job_slices(unsigned char *priv, int w, int h,
         int live = (W_GEN == gen && !W_CANCEL);
         pthread_mutex_unlock(&WMTX);
         if (!live) return 0;
-        render_slice(priv, w, h, cx, cy, half, mi, pal, aa, f32,
+        render_slice(priv, w, h, cx, cy, half, mi, mi_map, pal, aa, f32,
                      jul, jcx, jcy, vy0, vyh, h * s / s_tot, h * (s + 1) / s_tot);
         if (cb) cb(h * s / s_tot, h * (s + 1) / s_tot, ctx);
     }
     return 1;
 }
 
-typedef struct { unsigned char *priv; int w, gen, done, tot; } VCtx;
+typedef struct { int gen, done, tot; } VCtx;
 
-/* Copy a finished view slice to the front buffer (UI repaints on notify). */
+/* Slice finished: progress only (no pixels to front yet — the full frame
+ * swaps in at once when complete, so no row-by-row build-up). */
 static void view_slice_done(int y0, int y1, void *ctx) {
+    (void)y0; (void)y1;
     VCtx *c = (VCtx *)ctx;
     pthread_mutex_lock(&WMTX);
     if (W_GEN != c->gen) { pthread_mutex_unlock(&WMTX); return; }
-    pthread_mutex_lock(&FMTX);
-    memcpy(FRAME + (size_t)y0 * c->w * 3, c->priv + (size_t)y0 * c->w * 3,
-           (size_t)(y1 - y0) * c->w * 3);
     c->done++;
     W_PROG_D = c->done;
     W_PROG_T = c->tot;
-    pthread_mutex_unlock(&FMTX);
     pthread_mutex_unlock(&WMTX);
     notify(1, 0, 0);
 }
@@ -1157,25 +1428,66 @@ static void view_job(int gen, double cx, double cy, double half,
                      int jul, double jcx, double jcy, int w, int h) {
     struct timeval t0;
     gettimeofday(&t0, NULL);
+    /* Phase 0: instant preview (1/2 per side = 1 px in 4, AA 1x,
+     * FULL mi) so every click/zoom shows something fast with honest
+     * colors; the full off-screen render below then swaps in at once. */
+    {
+        int pw = w / 2, ph = h / 2;
+        if (pw < 16) pw = 16;
+        if (ph < 16) ph = 16;
+        unsigned char *pp = malloc((size_t)pw * ph * 3);
+        if (pp) {
+            int pok = render_job_slices(pp, pw, ph, cx, cy, half,
+                                        mi, mi, pal, 1, f32, jul, jcx, jcy,
+                                        CHROME_TOP / 2,
+                                        ph - CHROME_TOP / 2 - STATUS_H / 2,
+                                        NULL, NULL, gen, 4);
+            pthread_mutex_lock(&WMTX);
+            int cur = (W_GEN == gen);
+            if (cur && pok) {
+                pthread_mutex_lock(&FMTX);
+                upscale_bilinear(FRAME, w, h, pp, pw, ph);
+                pthread_mutex_unlock(&FMTX);
+            }
+            pthread_mutex_unlock(&WMTX);
+            free(pp);
+            if (!pok) return; /* superseded: newer job notifies */
+            pthread_mutex_lock(&WMTX);
+            cur = (W_GEN == gen);
+            pthread_mutex_unlock(&WMTX);
+            if (!cur) return;
+            notify(7, 0, 0);
+        }
+    }
     unsigned char *priv = malloc((size_t)w * h * 3);
     if (!priv) return;
-    int s_tot = h >= 512 ? 16 : 8;
+    int s_tot = mi / 500; /* Esc/supersede latency stays a fraction of
+                             the frame even at deep zoom (was: fixed 16/8) */
+    if (s_tot < 4) s_tot = 4;
+    if (s_tot > 64) s_tot = 64;
     if (s_tot > h) s_tot = h;
     if (s_tot < 1) s_tot = 1;
-    VCtx ctx = {priv, w, gen, 0, s_tot};
-    int ok = render_job_slices(priv, w, h, cx, cy, half, mi, pal, aa, f32,
+    VCtx ctx = {gen, 0, s_tot};
+    int ok = render_job_slices(priv, w, h, cx, cy, half, mi, mi, pal, aa, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
                                view_slice_done, &ctx, gen, s_tot);
+    if (!ok) { free(priv); return; } /* superseded: the newer job notifies */
+    pthread_mutex_lock(&WMTX);
+    int cur = (W_GEN == gen);
+    if (cur) {
+        /* single off-screen present: whole frame at once */
+        pthread_mutex_lock(&FMTX);
+        memcpy(FRAME, priv, (size_t)w * h * 3);
+        pthread_mutex_unlock(&FMTX);
+    }
+    pthread_mutex_unlock(&WMTX);
     free(priv);
-    if (!ok) return; /* superseded: the newer job notifies */
+    if (!cur) return; /* superseded between copy and here: newer job notifies */
     struct timeval t1;
     gettimeofday(&t1, NULL);
     long ms = (t1.tv_sec - t0.tv_sec) * 1000L +
               (t1.tv_usec - t0.tv_usec) / 1000L;
-    pthread_mutex_lock(&WMTX);
-    int cur = (W_GEN == gen);
-    pthread_mutex_unlock(&WMTX);
-    if (cur) notify(2, gen, ms);
+    notify(2, gen, ms);
 }
 
 #define BENCH_W 960
@@ -1190,7 +1502,7 @@ static void bench_job(int gen, int pal, int f32) {
     int bmi = auto_mi(bhalf), bw = BENCH_W, bh = BENCH_H;
     /* phase 1: colored preview (Fire, AA 1x), like the dialog shows */
     if (PREVIEW_BUF)
-        render_slice(PREVIEW_BUF, bw, bh, bcx, bcy, bhalf, bmi, 0, 1, f32,
+        render_slice(PREVIEW_BUF, bw, bh, bcx, bcy, bhalf, bmi, bmi, 0, 1, f32,
                      0, 0.0, 0.0, 0, bh, 0, bh);
     pthread_mutex_lock(&WMTX);
     int pre = (W_GEN == gen);
@@ -1205,7 +1517,7 @@ static void bench_job(int gen, int pal, int f32) {
         notify(4, 0, 0);
         return;
     }
-    render_slice(tmp, bw, bh, bcx, bcy, bhalf, 64, 0, 1, f32,
+    render_slice(tmp, bw, bh, bcx, bcy, bhalf, 64, 64, 0, 1, f32,
                  0, 0.0, 0.0, 0, bh, 0, bh);
     double t0 = now_s();
     int fr = 0;
@@ -1214,7 +1526,7 @@ static void bench_job(int gen, int pal, int f32) {
         int live = (W_GEN == gen && !W_CANCEL);
         pthread_mutex_unlock(&WMTX);
         if (!live || now_s() - t0 >= 8.0) break;
-        if (!render_job_slices(tmp, bw, bh, bcx, bcy, bhalf, bmi, pal,
+        if (!render_job_slices(tmp, bw, bh, bcx, bcy, bhalf, bmi, bmi, pal,
                                1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8))
             break; /* superseded/cancelled */
         fr++;
@@ -1255,7 +1567,7 @@ static void anim_job(int gen, double sx, double sy, double ss, int n,
         double ccx = sx + (CX0 - sx) * te;
         double ccy = sy + (CY0 - sy) * te;
         int mi = auto_mi(hh);
-        if (!render_job_slices(priv, w, h, ccx, ccy, hh, mi, pal, 1, f32,
+        if (!render_job_slices(priv, w, h, ccx, ccy, hh, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
                                NULL, NULL, gen, 4))
             { alive = 0; break; }
@@ -1311,16 +1623,15 @@ static void upscale_bilinear(unsigned char *dst, int dw, int dh,
 static void preview_job(int gen, double cx, double cy, double half,
                         int mi, int pal, int f32,
                         int jul, double jcx, double jcy, int w, int h) {
-    /* Preview is approximate by design: cap iterations so it stays
-     * interactive on slow CPUs (full mi can cost seconds per frame
-     * at deep zoom; shortcut: colors/detail differ from final). */
-    if (mi > 2000) mi = 2000;
+    /* Preview trades pixels for speed: 1/2 per side (1 px in 4) with
+     * the FULL iteration budget and mapping, so colors and interior
+     * match the final and only sharpness fills in later. */
     int pw = w / 2, ph = h / 2;
     if (pw < 16) pw = 16;
     if (ph < 16) ph = 16;
     unsigned char *priv = malloc((size_t)pw * ph * 3);
     if (!priv) return;
-    int ok = render_job_slices(priv, pw, ph, cx, cy, half, mi, pal, 1, f32,
+    int ok = render_job_slices(priv, pw, ph, cx, cy, half, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP / 2, ph - CHROME_TOP / 2 - STATUS_H / 2,
                                NULL, NULL, gen, 4);
     if (ok) {
@@ -1404,7 +1715,6 @@ static void on_notify(long code, long p1, long p2) {
         cur = (W_GEN == (int)p1);
         pthread_mutex_unlock(&WMTX);
         if (!cur) return;
-        VIEW_ACTIVE = 0;
         busy_off();
         int mi = eff_mi();
         char aas[16] = "";
@@ -1948,11 +2258,23 @@ int main(int argc, char **argv) {
         if (w > 7680) w = 7680;
         if (h > 4320) h = 4320;
         unsigned char *fb = malloc((size_t)w*h*3);
+        if (!fb) { fprintf(stderr, "shot: out of memory\n"); return 1; }
         int mi = eff_mi();
         double s = render_all(fb, w, h, CX, CY, HALF, mi, PAL_I, AA);
-        int rc = save_ppm(argv[2], fb, w, h);
+        const char *ext = strrchr(argv[2], '.');
+        int rc;
+        if (ext && (!strcmp(ext, ".png") || !strcmp(ext, ".PNG")))
+            rc = save_png(argv[2], fb, w, h);
+        else if (ext && (!strcmp(ext, ".jpg") || !strcmp(ext, ".jpeg") ||
+                         !strcmp(ext, ".JPG")))
+            rc = save_jpg(argv[2], fb, w, h);
+        else
+            rc = save_ppm(argv[2], fb, w, h);
+        if (rc == -2)
+            printf("shot: JPG needs libjpeg-dev (rebuild with JPG)\n");
         printf("shot: %dx%d mi=%d pal=%s aa=%dx in %.2fs -> %s (%s)\n",
-               w, h, mi, PAL_NAMES[PAL_I], AA, s, argv[2], rc ? "WRITE FAILED" : "ok");
+               w, h, mi, PAL_NAMES[PAL_I], AA, s, argv[2],
+               rc ? "WRITE FAILED" : "ok");
         free(fb);
         return rc ? 1 : 0;
     }
@@ -2015,12 +2337,33 @@ int main(int argc, char **argv) {
             if (nw != VW || nh != VH) {
                 if (nw < 64) nw = 64;
                 if (nh < 64) nh = 64;
+                if (nw > 7680) nw = 7680; /* same cap as headless --shot */
+                if (nh > 4320) nh = 4320;
+                int oldw = VW, oldh = VH;
                 VW = nw; VH = nh;
-                request_view(); /* bumps gen BEFORE realloc below */
-                FULL_SENT = 1;
+                /* Bump the generation and swap the buffer atomically w.r.t.
+                 * worker copies (lock order WMTX -> FMTX everywhere): a copy
+                 * either happens before (matching sizes) or sees the new
+                 * generation and skips. */
+                int ok = 1;
+                pthread_mutex_lock(&WMTX);
+                W_GEN++;
                 pthread_mutex_lock(&FMTX);
-                FRAME = realloc(FRAME, (size_t)VW*VH*3);
+                {
+                    unsigned char *nf = realloc(FRAME, (size_t)VW * VH * 3);
+                    if (nf) FRAME = nf;
+                    else { VW = oldw; VH = oldh; ok = 0; }
+                }
                 pthread_mutex_unlock(&FMTX);
+                pthread_mutex_unlock(&WMTX);
+                request_view(); /* snapshots the (possibly restored) size */
+                FULL_SENT = 1;
+                if (!ok) {
+                    snprintf(STATUS_MSG, sizeof STATUS_MSG,
+                             "resize failed: out of memory");
+                    printf("resize: out of memory, kept %dx%d\n",
+                           oldw, oldh);
+                }
             } else {
                 need_deco = 1;
             }
@@ -2078,6 +2421,10 @@ int main(int argc, char **argv) {
             } else if (e.xbutton.y >= VH - STATUS_H) {
                 /* status bar: ignore */
             } else if (e.xbutton.button == Button4 || e.xbutton.button == Button5) {
+                if (down) { /* zoom mid-drag: rebase pan origin, no jump */
+                    dx0 = e.xbutton.x; dy0 = e.xbutton.y;
+                    pcx0 = CX; pcy0 = CY;
+                }
                 double px, py; win2c(e.xbutton.x, e.xbutton.y, &px, &py);
                 zoom_at(px, py, e.xbutton.button == Button4 ? 0.7 : 1.43);
                 hist_push();
@@ -2180,7 +2527,11 @@ int main(int argc, char **argv) {
             else if (k == XK_3) { AA = 4; need = 1; }
             else if (k == XK_4) { AA = 8; need = 1; }
             else if (k == XK_s || k == XK_S) {
-                do_save_ppm();
+                do_save_png();
+                need_deco = 1;
+            }
+            else if (k == XK_j || k == XK_J) {
+                do_save_jpg();
                 need_deco = 1;
             }
             else if (k == XK_b || k == XK_B) {

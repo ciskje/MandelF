@@ -12,8 +12,9 @@ cd linux-c/source && make && ./mandelf
 
 Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
 `c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
-`s` save PPM · `b` benchmark dialog · `r` reset (`c` too in Julia) ·
-`q` quit · Ctrl+O/S zones · Ctrl+J Julia · Alt+Left/Right history.
+`s` save PNG · `j` save JPG (needs libjpeg) · `b` benchmark dialog ·
+`r` reset (`c` too in Julia) · `q` quit · Ctrl+O/S zones · Ctrl+J Julia ·
+Alt+Left/Right history.
 A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
 with zone dialogs via the native file picker; below it a toolbar (SPEC
 §5.2) with Home/Reset/Benchmark, iterations stepper, palette and AA
@@ -28,12 +29,13 @@ the in-flight render. Dragging pans the current image with the mouse
 release).
 
 Headless: `./mandelf --diag`, `./mandelf --bench 8`,
-`./mandelf --shot out.ppm 960x540`.
+`./mandelf --shot out.png|.jpg|.ppm 960x540` (format by extension; JPG
+needs a build with libjpeg: `sudo apt install libjpeg-dev`).
 
 ## Screenshot
 
 ![MandelF linux-c v7.3.2, initial view](screenshots/main-window.png)
 
-Headless render at 1280×720 (no window chrome in file output; `s` in the
-app saves the current view as PPM — convert with
-`python3 -c "from PIL import Image; Image.open('x.ppm').save('x.png')"`).
+Headless render at 1280×720 (no window chrome in file output). In the app,
+`s` saves the current view as PNG (built-in writer, lossless) and `j` as
+JPG quality 90 (needs libjpeg at build time).

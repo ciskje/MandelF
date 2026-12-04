@@ -78,8 +78,9 @@ code does not have).
 
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
-- Current: `7.3.1` on all environments
-  (`macos-avalonia` intent parity pending verification, see TODO.md).
+- Current: mixed — `7.3.2` on generic-python + linux-c, `7.3.1` on
+  windows-c, macos-avalonia, macos-swift (a lagging env's release waits,
+  per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.

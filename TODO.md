@@ -18,6 +18,7 @@ in that environment.
 ## Pending
 
 - [x] `linux-c`: new env (native C11/X11/pthreads, v7.3.2): build clean on Linux/X11 (`gcc libx11-dev`), screenshots in `screenshots/`, tag `linux-c-v7.3.2`.
+- [x] `linux-c`: click/zoom sempre preview 1/4 + definitivo (half-res AA1x mi-capped in `view_job`, poi bande full; generico da specchiare).
 - [ ] `macos-avalonia`: fresh screenshots (main window + benchmark; no
   `screenshots/` in the repo) + manual visual checks (tooltip, chart,
   video MP4 — `ffmpeg` present at `~/.local/bin/ffmpeg`). Requires a GUI session.

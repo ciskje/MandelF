@@ -9,8 +9,8 @@ python's edge grid — invisible).
 ## Build / run (Linux, X11)
 
 ```sh
-# one-time system deps (Ubuntu):
-sudo apt install gcc libx11-dev
+# one-time system deps (Ubuntu; libjpeg-dev only needed for JPG save):
+sudo apt install gcc libx11-dev libjpeg-dev
 # build + run:
 cd linux-c/source && make && ./mandelf
 # or simply (builds if needed, args pass through):

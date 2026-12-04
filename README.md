@@ -66,8 +66,8 @@ swift run --scratch-path "$SCRATCH" MandelF # viewer window
 ```
 
 ```sh
-# linux-c (Linux, gcc + libX11-dev)
-sudo apt install gcc libx11-dev
+# linux-c (Linux, gcc + libX11-dev; libjpeg-dev optional, for JPG save)
+sudo apt install gcc libx11-dev libjpeg-dev
 ./linux-c/run.sh                        # builds if needed, runs the viewer
 ./linux-c/run.sh --diag                 # headless self-checks
 ./linux-c/packaging/build.sh <version>  # tarball in dist/

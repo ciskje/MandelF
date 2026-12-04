@@ -6,6 +6,6 @@
 - [x] `linux-c`: history (200, Alt+Left/Right, View Back/Forward) + zone JSON via zenity + settings persistence + busy cursor.
 - [x] `linux-c`: SPEC convergence — benchmark dialog (colored preview, progress, result, CSV) per §6.1 (Cancel/CSV/Close, file `~/.config/MandelF/bench.csv`, best-per-engine chart).
 - [ ] `linux-c`: SPEC convergence — tiled hi-res PNG export + zoom video (ffmpeg) per §6.2–§6.3 (now PPM only, no extra dep by design).
-- [ ] `linux-c`: PNG save via stb_image_write or libpng (now PPM only, no extra dep by design).
+- [x] `linux-c`: PNG save (built-in writer) + JPG via libjpeg (optional at build time); `s`/`j` keys + File menu + `--shot` by extension.
 - [x] `linux-c`: non-blocking render (worker thread + generation counter, like generic-python) — view/bench/anim off the UI thread, progressive display, Esc cancel.
 - [ ] `linux-c`: first screenshots (`s` save → convert PPM→PNG into `screenshots/`) + visual check on this X11 box after `apt install gcc libx11-dev`.

@@ -1,5 +1,28 @@
 # CHANGELOG — linux-c
 
+## Unreleased (no version bump: same intent set as 7.3.2)
+
+- PNG save (built-in writer, `s`) and JPG quality 90 via libjpeg (`j`,
+  optional at build time with graceful fallback); --shot picks format
+  by extension; File menu lists both.
+- Fix: preview used the capped mi also as color divisor (wrong colors);
+  the loop cap stays for speed but the mapping now uses the final mi,
+  so fast pixels match the final render exactly.
+- Fix: menu dropdowns painted under the toolbar; chrome now draws
+  menus first, popups last.
+- Fix: unchecked realloc on window resize (could crash); window size now
+  capped like headless --shot (7680x4320), old buffer kept on OOM.
+- Fix: torn screenshots (worker could copy a finished frame mid-save);
+  saves now snapshot the frame under lock first.
+- Fix: crash-safe saves (PNG, JPG, settings, zones) via write-tmp+rename.
+- Fix: no more shell for mkdir (small mkpath instead; odd $HOME safe).
+- Fix: single-thread fallback when thread/buffer allocation fails.
+- Fix: wheel-zoom mid-drag rebases the pan origin (no more jump).
+- Fix: cancel latency scales with iterations (more slices at deep zoom).
+- Removed write-only VIEW_ACTIVE state.
+- Docs: recorded the 256-vs-4096 LUT deviation (QUESTIONS.md, measured
+  worst case ~4.2/255 per channel).
+
 ## 7.3.2 - 2026-12-04
 
 - Initial Linux port: single-file C11 + X11 + pthreads viewer (`source/mandelf.c`).
@@ -24,8 +47,11 @@
 - Zone JSON via native file dialogs (zenity) + settings persistence
   (`~/.config/MandelF/settings.json`).
 - Busy cursor during worker renders, restored by the latest render.
-- Render worker thread: UI stays responsive during long renders (progressive
-  display, supersede on new request, Esc cancels bench/anim).
+- Render worker thread: UI stays responsive during long renders (instant
+  quarter-res preview, then the full frame swaps in at once; progress %
+  only, no row-by-row build-up; supersede on new request, Esc cancels).
+- Save PNG (built-in writer, `s`) and JPG quality 90 via libjpeg (`j`,
+  optional at build time with graceful fallback message).
 - Benchmark dialog (SPEC §6.1): colored preview of the standard zone,
   live progress, history chart with windows-c reference bars + local
   bests from bench.csv + always-visible current result, CSV export
@@ -35,13 +61,15 @@
   progressively over the old image instead of flashing.
 - Flicker-free presentation: everything composes on an offscreen pixmap,
   one XCopyArea to the window; Expose only re-presents.
+- Menu dropdowns and toolbar popups paint above all chrome (were covered
+  by the toolbar).
 - View maps onto the visible area between menu/toolbar and status bar
   (was: full window, image looked off-center); headless shots keep the
   full frame.
 - Reset (and Home target, and fresh startup) frames the whole set with
   margin for the current aspect (`max(1.7, 1.25*W/Hvis)`); Reset also
   restores AA 1x.
-- Quarter-res previews while dragging (SPEC §2.7, bilinear upscale): after
-  300 ms of stillness the full render starts automatically. Preview
-  iterations capped at 2000 (shortcut: deep-zoom previews stay under
-  ~0.1 s; colors/detail differ from the final render).
+- previews while dragging (SPEC §2.7, bilinear upscale): after
+  300 ms of stillness the full render starts automatically. Previews use
+  1 pixel in 4 (half width and height) with the FULL iteration budget,
+  so colors and interior match the final (only sharpness fills in).
