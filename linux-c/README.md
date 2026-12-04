@@ -1,0 +1,39 @@
+# MandelF linux-c — v7.3.2
+
+Native Linux/X11 Mandelbrot viewer in a single C file. Same math as the
+Python viewer, multi-core CPU rendering, no Python/NumPy/GPU needed.
+
+## Run
+
+```sh
+sudo apt install gcc libx11-dev
+cd linux-c/source && make && ./mandelf
+```
+
+Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
+`c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
+`s` save PPM · `b` benchmark · `r` reset (`c` too in Julia) · `q` quit ·
+Ctrl+O/S zones · Ctrl+J Julia · Alt+Left/Right history.
+A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
+with zone dialogs via the native file picker; below it a toolbar (SPEC
+§5.2) with Home/Reset/Benchmark, iterations stepper, palette and AA
+dropdowns, engine/precision radios, Julia toggle; a status bar at the bottom
+shows SPEC §5.4 text (incl. Julia state). Settings persist in
+`~/.config/MandelF/settings.json`; history keeps the last 200 views.
+Benchmark runs the standard 960×540 zone with live progress (Esc cancels,
+view preserved). Long renders run on a worker thread: the UI stays
+responsive, the image appears progressively, and any new action supersedes
+the in-flight render. Dragging pans the current image with the mouse
+(quarter-res previews while moving, full render after 300 ms still or on
+release).
+
+Headless: `./mandelf --diag`, `./mandelf --bench 8`,
+`./mandelf --shot out.ppm 960x540`.
+
+## Screenshot
+
+![MandelF linux-c v7.3.2, initial view](screenshots/main-window.png)
+
+Headless render at 1280×720 (no window chrome in file output; `s` in the
+app saves the current view as PPM — convert with
+`python3 -c "from PIL import Image; Image.open('x.ppm').save('x.png')"`).

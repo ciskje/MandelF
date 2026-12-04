@@ -12,6 +12,7 @@ platform and environment**, all implementing the same app.
 | `macos-swift/` | native SwiftUI / Swift 6 | macOS 14+, Apple Silicon |
 | `generic-python/` + `windows-python/` | Python / Tkinter, CPU+CUDA+Vulkan | Windows 64-bit |
 | `generic-python/` + `macos-python/` | Python / Tkinter, CPU+Metal | macOS arm64 |
+| `linux-c/` | C11 / X11 + pthreads, CPU f64+f32 | Linux x86-64 |
 
 What is shared: the math, the behavior and the constants — the full
 normative contract lives in `AGENTS.md` §1–§8 (rendering model, CPU/GPU
@@ -36,7 +37,7 @@ Rules: build only for the local platform (`windows-c` builds on Windows,
 `macos-*` on Mac); build outputs (`bin/`, `obj/`, `.build/`, `published/`,
 `dist/`) are gitignored and regenerated; tags carry the env prefix
 (`windows-c-vX.Y.Z`, `macos-avalonia-vX.Y.Z`, `macos-swift-vX.Y.Z`,
-`windows-python-vX.Y.Z`, `macos-python-vX.Y.Z`);
+`windows-python-vX.Y.Z`, `macos-python-vX.Y.Z`, `linux-c-vX.Y.Z`);
 release notes in English. Details in `AGENTS.md`.
 
 ## Build
@@ -64,6 +65,14 @@ swift run --scratch-path "$SCRATCH" MandelF # viewer window
 ./packaging/make-app-dmg.sh <version>   # .app + DMG in dist/
 ```
 
+```sh
+# linux-c (Linux, gcc + libX11-dev)
+sudo apt install gcc libx11-dev
+./linux-c/run.sh                        # builds if needed, runs the viewer
+./linux-c/run.sh --diag                 # headless self-checks
+./linux-c/packaging/build.sh <version>  # tarball in dist/
+```
+
 ## Releases
 
 One channel per environment (see `AGENTS.md` Tags & releases); keep the
@@ -74,6 +83,7 @@ last 2 per environment:
 - `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg`
 - `windows-python-vX.Y.Z` + `MandelF-python-X.Y.Z-win64.zip`
 - `macos-python-vX.Y.Z` + `MandelF-python-X.Y.Z-arm64.dmg`
+- `linux-c-vX.Y.Z` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`
 
 ## License
 

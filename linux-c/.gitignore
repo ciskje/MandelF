@@ -1,0 +1,3 @@
+# linux-c: regenerable outputs (never commit)
+source/mandelf
+*.ppm
