@@ -1,7 +1,12 @@
 # CHANGELOG — linux-c
 
-## Unreleased (no version bump: same intent set as 7.3.2)
+## 7.3.3 - 2026-12-04
 
+- Rendering speed optimizations (~2.5x on AVX): sqrt-free polynomial
+  cardioid test, 256-bit SIMD escape cores (4-lane f64 / 8-lane f32 with
+  `_mm256_testz` early-exit and periodic lane masking, bit-identical to
+  scalar verified in `--diag`), dynamic atomic 4-row work-stealing across
+  threads, and thread cap raised from 16 to 256.
 - PNG save (built-in writer) and JPG quality 90 via libjpeg (optional at
   build time, graceful fallback); --shot picks format by extension.
 - Single Save image dialog (native file picker, `s` / File menu): PNG /

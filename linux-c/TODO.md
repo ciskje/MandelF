@@ -1,5 +1,6 @@
 # TODO — linux-c
 
+- [x] `linux-c`: rendering speed optimizations (sqrt-free cardioid, SIMD vector escape loop for f64/f32, dynamic atomic row work-stealing, thread cap lifted).
 - [x] `linux-c`: status bar + benchmark feedback (standard 960x540 zone, live progress, Esc cancel, view preserved) + SPEC §5.4 status text.
 - [x] `linux-c`: SPEC convergence — toolbar row (Home/Reset/Benchmark buttons + iterations/palette/AA controls) per §5.2 (+AA 8x, Home back-to-set animation).
 - [x] `linux-c`: Julia mode (render f32+f64, click sets c, R resets c, status, toolbar, View menu, zone round-trip).

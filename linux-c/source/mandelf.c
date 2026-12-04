@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.3.2 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.3.3 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -20,6 +20,9 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 #include <X11/cursorfont.h>
+#ifdef __AVX__
+#include <immintrin.h>
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -31,7 +34,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.3.2"
+#define VERSION "7.3.3"
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
@@ -114,7 +117,200 @@ static int eff_mi(void) { return MI_AUTO_ON ? auto_mi(HALF) : MI_MAN; }
 static int VW = INIT_W, VH = INIT_H;
 static unsigned char *FRAME = NULL;
 
-typedef struct { int y0, y1, pal, mi, mi_map, aa, f32, jul; double cx, cy, half, jcx, jcy; int vy0, vyh; unsigned char *fb; int w, h; } Job;
+typedef double v4df __attribute__((vector_size(32)));
+typedef long long v4di __attribute__((vector_size(32)));
+typedef float v8sf __attribute__((vector_size(32)));
+typedef int v8si __attribute__((vector_size(32)));
+
+static inline int vec256_all_zero_pd(v4di v) {
+#ifdef __AVX__
+    return _mm256_testz_pd((__m256d)v, (__m256d)v);
+#else
+    return !(v[0] | v[1] | v[2] | v[3]);
+#endif
+}
+
+static inline int vec256_all_zero_ps(v8si v) {
+#ifdef __AVX__
+    return _mm256_testz_ps((__m256)v, (__m256)v);
+#else
+    return !(v[0] | v[1] | v[2] | v[3] | v[4] | v[5] | v[6] | v[7]);
+#endif
+}
+
+typedef struct {
+    int y0, y1, next_y, pal, mi, mi_map, aa, f32, jul, scalar;
+    double cx, cy, half, jcx, jcy;
+    int vy0, vyh;
+    unsigned char *fb;
+    int w, h;
+} Job;
+
+static inline int is_interior(double px, double py) {
+    double q = (px - 0.25) * (px - 0.25) + py * py;
+    if (q * (q + (px - 0.25)) <= 0.25 * py * py) return 1;
+    double dx = px + 1.0;
+    return (dx * dx + py * py <= 0.0625);
+}
+
+static inline void color_f64(double mag, int it, double inv_mi,
+                             unsigned char (*lut)[3],
+                             unsigned char *r, unsigned char *g, unsigned char *bl) {
+    if (mag > 0.0) {
+        double nu = (double)it + 1.0 - log2(0.5 * log(mag));
+        double t = nu * inv_mi;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+        t = pow(t, 0.35);
+        int idx = (int)(t * 255.0);
+        if (idx < 0) idx = 0;
+        if (idx > 255) idx = 255;
+        *r = lut[idx][0]; *g = lut[idx][1]; *bl = lut[idx][2];
+    } else {
+        *r = *g = *bl = 0;
+    }
+}
+
+static inline void color_f32(float mag, int it, float inv_mi,
+                             unsigned char (*lut)[3],
+                             unsigned char *r, unsigned char *g, unsigned char *bl) {
+    if (mag > 0.0f) {
+        float nu = (float)it + 1.0f - log2f(0.5f * logf(mag));
+        float t = nu * inv_mi;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        t = powf(t, 0.35f);
+        int idx = (int)(t * 255.0f);
+        if (idx < 0) idx = 0;
+        if (idx > 255) idx = 255;
+        *r = lut[idx][0]; *g = lut[idx][1]; *bl = lut[idx][2];
+    } else {
+        *r = *g = *bl = 0;
+    }
+}
+
+static inline void escape_block_f64(const double px[4], double py,
+                                    int jul, double jcx, double jcy, int mi,
+                                    int it_out[4], double mag_out[4]) {
+    long long al_arr[4];
+    int any = 0;
+    for (int i = 0; i < 4; i++) {
+        if (!jul && is_interior(px[i], py)) {
+            al_arr[i] = 0;
+        } else {
+            al_arr[i] = -1;
+            any = 1;
+        }
+        it_out[i] = 0;
+        mag_out[i] = 0.0;
+    }
+    if (!any) return;
+    v4df vpx = {px[0], px[1], px[2], px[3]};
+    v4df vpy = {py, py, py, py};
+    v4df fcx = jul ? (v4df){jcx, jcx, jcx, jcx} : vpx;
+    v4df fcy = jul ? (v4df){jcy, jcy, jcy, jcy} : vpy;
+    v4df zr = jul ? vpx : (v4df){0.0, 0.0, 0.0, 0.0};
+    v4df zi = jul ? vpy : (v4df){0.0, 0.0, 0.0, 0.0};
+    v4di alive = {al_arr[0], al_arr[1], al_arr[2], al_arr[3]};
+    v4di vit = {0, 0, 0, 0};
+    v4df vmag = {0.0, 0.0, 0.0, 0.0};
+    v4df vfour = {4.0, 4.0, 4.0, 4.0};
+    v4df vtwo = {2.0, 2.0, 2.0, 2.0};
+    v4df zr2 = zr * zr;
+    v4df zi2 = zi * zi;
+    for (int k = 0; k < mi; k++) {
+        v4df nzr = zr2 - zi2 + fcx;
+        v4df nzi = vtwo * zr * zi + fcy;
+        zr = nzr;
+        zi = nzi;
+        zr2 = zr * zr;
+        zi2 = zi * zi;
+        v4df m2 = zr2 + zi2;
+        v4di esc = (m2 > vfour) & alive;
+        if (!vec256_all_zero_pd(esc)) {
+            long long k1 = k + 1;
+            v4di vk1 = {k1, k1, k1, k1};
+            vit |= (esc & vk1);
+            vmag = (v4df)(((v4di)vmag & ~esc) | ((v4di)m2 & esc));
+            alive &= ~esc;
+            if (vec256_all_zero_pd(alive)) break;
+        }
+        if ((k & 15) == 15) {
+            /* Mask out escaped lanes periodically so they never overflow to NaN */
+            zr = (v4df)((v4di)zr & alive);
+            zi = (v4df)((v4di)zi & alive);
+            zr2 = (v4df)((v4di)zr2 & alive);
+            zi2 = (v4df)((v4di)zi2 & alive);
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        it_out[i] = (int)vit[i];
+        mag_out[i] = vmag[i];
+    }
+}
+
+static inline void escape_block_f32(const double px[8], double py,
+                                    int jul, double jcx, double jcy, int mi,
+                                    int it_out[8], float mag_out[8]) {
+    int al_arr[8];
+    float fpx[8];
+    int any = 0;
+    for (int i = 0; i < 8; i++) {
+        fpx[i] = (float)px[i];
+        if (!jul && is_interior(px[i], py)) {
+            al_arr[i] = 0;
+        } else {
+            al_arr[i] = -1;
+            any = 1;
+        }
+        it_out[i] = 0;
+        mag_out[i] = 0.0f;
+    }
+    if (!any) return;
+    float fy = (float)py, fjx = (float)jcx, fjy = (float)jcy;
+    v8sf vpx = {fpx[0], fpx[1], fpx[2], fpx[3], fpx[4], fpx[5], fpx[6], fpx[7]};
+    v8sf vpy = {fy, fy, fy, fy, fy, fy, fy, fy};
+    v8sf fcx = jul ? (v8sf){fjx, fjx, fjx, fjx, fjx, fjx, fjx, fjx} : vpx;
+    v8sf fcy = jul ? (v8sf){fjy, fjy, fjy, fjy, fjy, fjy, fjy, fjy} : vpy;
+    v8sf zr = jul ? vpx : (v8sf){0, 0, 0, 0, 0, 0, 0, 0};
+    v8sf zi = jul ? vpy : (v8sf){0, 0, 0, 0, 0, 0, 0, 0};
+    v8si alive = {al_arr[0], al_arr[1], al_arr[2], al_arr[3],
+                  al_arr[4], al_arr[5], al_arr[6], al_arr[7]};
+    v8si vit = {0, 0, 0, 0, 0, 0, 0, 0};
+    v8sf vmag = {0, 0, 0, 0, 0, 0, 0, 0};
+    v8sf vfour = {4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f, 4.0f};
+    v8sf vtwo = {2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    v8sf zr2 = zr * zr;
+    v8sf zi2 = zi * zi;
+    for (int k = 0; k < mi; k++) {
+        v8sf nzr = zr2 - zi2 + fcx;
+        v8sf nzi = vtwo * zr * zi + fcy;
+        zr = nzr;
+        zi = nzi;
+        zr2 = zr * zr;
+        zi2 = zi * zi;
+        v8sf m2 = zr2 + zi2;
+        v8si esc = (m2 > vfour) & alive;
+        if (!vec256_all_zero_ps(esc)) {
+            int k1 = k + 1;
+            v8si vk1 = {k1, k1, k1, k1, k1, k1, k1, k1};
+            vit |= (esc & vk1);
+            vmag = (v8sf)(((v8si)vmag & ~esc) | ((v8si)m2 & esc));
+            alive &= ~esc;
+            if (vec256_all_zero_ps(alive)) break;
+        }
+        if ((k & 15) == 15) {
+            zr = (v8sf)((v8si)zr & alive);
+            zi = (v8sf)((v8si)zi & alive);
+            zr2 = (v8sf)((v8si)zr2 & alive);
+            zi2 = (v8sf)((v8si)zi2 & alive);
+        }
+    }
+    for (int i = 0; i < 8; i++) {
+        it_out[i] = vit[i];
+        mag_out[i] = vmag[i];
+    }
+}
 
 static void render_rows(Job *j) {
     int w = j->w, mi = j->mi, mi_map = j->mi_map, aa = j->aa;
@@ -126,92 +322,130 @@ static void render_rows(Job *j) {
     double hwx = half, hwy = half * (double)vyh / (double)w;
     double hw2 = (double)w / 2.0;
     double vcy = (double)vy0 + (double)vyh / 2.0, vhh = (double)vyh / 2.0;
+    double inv_mi = 1.0 / (double)mi_map;
+    float finv_mi = 1.0f / (float)mi_map;
     unsigned char (*lut)[3] = LUT[j->pal];
-    for (int row = j->y0; row < j->y1; row++) {
-        int vis = (row >= vy0 && row < vy0 + vyh);
-        /* subsample accumulation for SSAA */
-        for (int col = 0; col < w; col++) {
-            unsigned char *dst = j->fb + ((size_t)row * w + col) * 3;
-            if (!vis) { dst[0] = dst[1] = dst[2] = 0; continue; }
-            long acc[3] = {0,0,0};
-            for (int sy = 0; sy < aa; sy++) for (int sx = 0; sx < aa; sx++) {
-                double gx = (double)col + (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
-                double gy = (double)row + (aa == 1 ? 0.5 : ((double)sy + 0.5) / aa);
-                /* pixel-centered grid on the visible area */
-                double px = cx + hwx * (gx - hw2) / hw2;
-                double py = cy + hwy * (gy - vcy) / vhh;
-                /* interior: cardioid + period-2 bulb (Mandelbrot only) */
-                int inside = 0;
-                if (!j->jul) {
-                    double a = 1.0 - 4.0 * px, b = -4.0 * py;
-                    double R = sqrt(a*a + b*b);
-                    inside = (R < 2.0 * sqrt(0.5 * (R + a)));
-                    if (!inside) {
-                        double dx = px + 1.0;
-                        inside = (dx*dx + py*py <= 0.0625);
-                    }
-                }
-                unsigned char r = 0, g = 0, bl = 0;
-                if (!inside && j->f32) {
-                    /* 32-bit path: mapping + interior stay double, escape
-                     * loop in float (SPEC §2.5–§2.6). Julia seeds z(0)
-                     * with the pixel and uses the fixed constant. */
-                    float fx = (float)px, fy = (float)py;
-                    float fcx = j->jul ? (float)j->jcx : fx;
-                    float fcy = j->jul ? (float)j->jcy : fy;
-                    float zr = j->jul ? fx : 0.0f;
-                    float zi = j->jul ? fy : 0.0f;
-                    int it = 0;
-                    float mag = 0.0f;
-                    for (int k = 0; k < mi; k++) {
-                        float nzr = zr * zr - zi * zi + fcx;
-                        float nzi = 2.0f * zr * zi + fcy;
-                        zr = nzr; zi = nzi;
-                        float m2 = zr * zr + zi * zi;
-                        if (m2 > 4.0f) { it = k + 1; mag = m2; break; }
-                    }
-                    if (mag > 0.0f) {
-                        float nu = (float)it + 1.0f -
-                                   log2f(0.5f * logf(mag));
-                        float t = nu / (float)mi_map;
-                        if (t < 0.0f) t = 0.0f;
-                        if (t > 1.0f) t = 1.0f;
-                        t = powf(t, 0.35f);
-                        int idx = (int)(t * 255.0f);
-                        if (idx < 0) idx = 0;
-                        if (idx > 255) idx = 255;
-                        r = lut[idx][0]; g = lut[idx][1]; bl = lut[idx][2];
-                    }
-                } else if (!inside) {
-                    double ccx = j->jul ? j->jcx : px;
-                    double ccy = j->jul ? j->jcy : py;
-                    double zr = j->jul ? px : 0, zi = j->jul ? py : 0;
-                    int it = 0; double mag = 0;
-                    for (int k = 0; k < mi; k++) {
-                        double nzr = zr*zr - zi*zi + ccx;
-                        double nzi = 2.0*zr*zi + ccy;
-                        zr = nzr; zi = nzi;
-                        double m2 = zr*zr + zi*zi;
-                        if (m2 > 4.0) { it = k + 1; mag = m2; break; }
-                    }
-                    if (mag > 0.0) {
-                        double nu = (double)it + 1.0 - log2(0.5 * log(mag));
-                        double t = nu / (double)mi_map;
-                        if (t < 0) t = 0;
-                        if (t > 1) t = 1;
-                        t = pow(t, 0.35);
-                        int idx = (int)(t * 255.0);
-                        if (idx < 0) idx = 0;
-                        if (idx > 255) idx = 255;
-                        r = lut[idx][0]; g = lut[idx][1]; bl = lut[idx][2];
-                    }
-                }
-                acc[0] += r; acc[1] += g; acc[2] += bl;
+    int n_aa = aa * aa;
+    for (;;) {
+        int r0 = __atomic_fetch_add(&j->next_y, 4, __ATOMIC_RELAXED);
+        if (r0 >= j->y1) break;
+        int r1 = r0 + 4;
+        if (r1 > j->y1) r1 = j->y1;
+        for (int row = r0; row < r1; row++) {
+            int vis = (row >= vy0 && row < vy0 + vyh);
+            if (!vis) {
+                memset(j->fb + (size_t)row * w * 3, 0, (size_t)w * 3);
+                continue;
             }
-            int n = aa * aa;
-            dst[0] = (unsigned char)(acc[0] / n);
-            dst[1] = (unsigned char)(acc[1] / n);
-            dst[2] = (unsigned char)(acc[2] / n);
+            int col = 0;
+            if (!j->scalar && j->f32) {
+                for (; col + 8 <= w; col += 8) {
+                    long acc[8][3] = {{0}};
+                    for (int sy = 0; sy < aa; sy++) {
+                        double gy = (double)row + (aa == 1 ? 0.5 : ((double)sy + 0.5) / aa);
+                        double py = cy + hwy * (gy - vcy) / vhh;
+                        for (int sx = 0; sx < aa; sx++) {
+                            double subx = (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
+                            double px[8];
+                            for (int i = 0; i < 8; i++) {
+                                double gx = (double)(col + i) + subx;
+                                px[i] = cx + hwx * (gx - hw2) / hw2;
+                            }
+                            int it[8];
+                            float mag[8];
+                            escape_block_f32(px, py, j->jul, j->jcx, j->jcy, mi, it, mag);
+                            for (int i = 0; i < 8; i++) {
+                                unsigned char r, g, bl;
+                                color_f32(mag[i], it[i], finv_mi, lut, &r, &g, &bl);
+                                acc[i][0] += r; acc[i][1] += g; acc[i][2] += bl;
+                            }
+                        }
+                    }
+                    unsigned char *dst = j->fb + ((size_t)row * w + col) * 3;
+                    for (int i = 0; i < 8; i++) {
+                        dst[3*i+0] = (unsigned char)(acc[i][0] / n_aa);
+                        dst[3*i+1] = (unsigned char)(acc[i][1] / n_aa);
+                        dst[3*i+2] = (unsigned char)(acc[i][2] / n_aa);
+                    }
+                }
+            } else if (!j->scalar) {
+                for (; col + 4 <= w; col += 4) {
+                    long acc[4][3] = {{0}};
+                    for (int sy = 0; sy < aa; sy++) {
+                        double gy = (double)row + (aa == 1 ? 0.5 : ((double)sy + 0.5) / aa);
+                        double py = cy + hwy * (gy - vcy) / vhh;
+                        for (int sx = 0; sx < aa; sx++) {
+                            double subx = (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
+                            double px[4];
+                            for (int i = 0; i < 4; i++) {
+                                double gx = (double)(col + i) + subx;
+                                px[i] = cx + hwx * (gx - hw2) / hw2;
+                            }
+                            int it[4];
+                            double mag[4];
+                            escape_block_f64(px, py, j->jul, j->jcx, j->jcy, mi, it, mag);
+                            for (int i = 0; i < 4; i++) {
+                                unsigned char r, g, bl;
+                                color_f64(mag[i], it[i], inv_mi, lut, &r, &g, &bl);
+                                acc[i][0] += r; acc[i][1] += g; acc[i][2] += bl;
+                            }
+                        }
+                    }
+                    unsigned char *dst = j->fb + ((size_t)row * w + col) * 3;
+                    for (int i = 0; i < 4; i++) {
+                        dst[3*i+0] = (unsigned char)(acc[i][0] / n_aa);
+                        dst[3*i+1] = (unsigned char)(acc[i][1] / n_aa);
+                        dst[3*i+2] = (unsigned char)(acc[i][2] / n_aa);
+                    }
+                }
+            }
+            /* Scalar tail for remaining columns */
+            for (; col < w; col++) {
+                unsigned char *dst = j->fb + ((size_t)row * w + col) * 3;
+                long acc[3] = {0,0,0};
+                for (int sy = 0; sy < aa; sy++) for (int sx = 0; sx < aa; sx++) {
+                    double gx = (double)col + (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
+                    double gy = (double)row + (aa == 1 ? 0.5 : ((double)sy + 0.5) / aa);
+                    double px = cx + hwx * (gx - hw2) / hw2;
+                    double py = cy + hwy * (gy - vcy) / vhh;
+                    int inside = (!j->jul && is_interior(px, py));
+                    unsigned char r = 0, g = 0, bl = 0;
+                    if (!inside && j->f32) {
+                        float fx = (float)px, fy = (float)py;
+                        float fcx = j->jul ? (float)j->jcx : fx;
+                        float fcy = j->jul ? (float)j->jcy : fy;
+                        float zr = j->jul ? fx : 0.0f;
+                        float zi = j->jul ? fy : 0.0f;
+                        int it = 0;
+                        float mag = 0.0f;
+                        for (int k = 0; k < mi; k++) {
+                            float nzr = zr * zr - zi * zi + fcx;
+                            float nzi = 2.0f * zr * zi + fcy;
+                            zr = nzr; zi = nzi;
+                            float m2 = zr * zr + zi * zi;
+                            if (m2 > 4.0f) { it = k + 1; mag = m2; break; }
+                        }
+                        color_f32(mag, it, finv_mi, lut, &r, &g, &bl);
+                    } else if (!inside) {
+                        double ccx = j->jul ? j->jcx : px;
+                        double ccy = j->jul ? j->jcy : py;
+                        double zr = j->jul ? px : 0, zi = j->jul ? py : 0;
+                        int it = 0; double mag = 0;
+                        for (int k = 0; k < mi; k++) {
+                            double nzr = zr*zr - zi*zi + ccx;
+                            double nzi = 2.0*zr*zi + ccy;
+                            zr = nzr; zi = nzi;
+                            double m2 = zr*zr + zi*zi;
+                            if (m2 > 4.0) { it = k + 1; mag = m2; break; }
+                        }
+                        color_f64(mag, it, inv_mi, lut, &r, &g, &bl);
+                    }
+                    acc[0] += r; acc[1] += g; acc[2] += bl;
+                }
+                dst[0] = (unsigned char)(acc[0] / n_aa);
+                dst[1] = (unsigned char)(acc[1] / n_aa);
+                dst[2] = (unsigned char)(acc[2] / n_aa);
+            }
         }
     }
 }
@@ -221,12 +455,12 @@ static void *worker(void *a) { render_rows((Job*)a); return NULL; }
 static int ncpu(void) {
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     if (n < 1) n = 1;
-    if (n > 16) n = 16;
+    if (n > 256) n = 256;
     return (int)n;
 }
 
-/* Render rows [y0,y1) with N threads (abortable at slice granularity by
- * the caller, which checks the generation between slices). */
+/* Render rows [y0,y1) with N threads sharing a dynamic atomic row counter
+ * (work-stealing in 4-row chunks balances heavy interior rows across cores). */
 static void render_slice(unsigned char *fb, int w, int h,
                          double cx, double cy, double half,
                          int mi, int mi_map, int pal, int aa, int f32,
@@ -237,34 +471,24 @@ static void render_slice(unsigned char *fb, int w, int h,
     if (rows < 1) return;
     int n = ncpu();
     if (n > rows) n = rows;
-    pthread_t *th = malloc(sizeof(pthread_t) * (size_t)n);
-    Job *jobs = malloc(sizeof(Job) * (size_t)n);
-    if (!th || !jobs) {
-        /* OOM: same work on the calling thread instead of crashing */
-        Job j;
-        free(th); free(jobs);
-        j.y0 = y0; j.y1 = y1; j.pal = pal; j.mi = mi; j.mi_map = mi_map;
-        j.aa = aa; j.f32 = f32;
-        j.jul = jul; j.jcx = jcx; j.jcy = jcy;
-        j.vy0 = vy0; j.vyh = vyh;
-        j.cx = cx; j.cy = cy; j.half = half;
-        j.fb = fb; j.w = w; j.h = h;
-        render_rows(&j);
+    Job shared = {
+        .y0 = y0, .y1 = y1, .next_y = y0,
+        .pal = pal, .mi = mi, .mi_map = mi_map, .aa = aa, .f32 = f32,
+        .jul = jul, .cx = cx, .cy = cy, .half = half, .jcx = jcx, .jcy = jcy,
+        .vy0 = vy0, .vyh = vyh < 1 ? 1 : vyh, .fb = fb, .w = w, .h = h
+    };
+    if (n <= 1) {
+        render_rows(&shared);
         return;
     }
+    pthread_t th[256];
+    int spawned = 0;
     for (int i = 0; i < n; i++) {
-        jobs[i].y0 = y0 + rows * i / n; jobs[i].y1 = y0 + rows * (i+1) / n;
-        jobs[i].pal = pal; jobs[i].mi = mi; jobs[i].mi_map = mi_map; jobs[i].aa = aa;
-        jobs[i].f32 = f32;
-        jobs[i].jul = jul; jobs[i].jcx = jcx; jobs[i].jcy = jcy;
-        jobs[i].vy0 = vy0;
-        jobs[i].vyh = vyh < 1 ? 1 : vyh;
-        jobs[i].cx = cx; jobs[i].cy = cy; jobs[i].half = half;
-        jobs[i].fb = fb; jobs[i].w = w; jobs[i].h = h;
-        pthread_create(&th[i], NULL, worker, &jobs[i]);
+        if (pthread_create(&th[spawned], NULL, worker, &shared) == 0)
+            spawned++;
     }
-    for (int i = 0; i < n; i++) pthread_join(th[i], NULL);
-    free(th); free(jobs);
+    if (spawned == 0) render_rows(&shared);
+    for (int i = 0; i < spawned; i++) pthread_join(th[i], NULL);
 }
 
 /* Render whole frame with N threads; returns seconds. */
@@ -2192,6 +2416,22 @@ int main(int argc, char **argv) {
                LUT[0][127][0], LUT[0][127][1], LUT[0][127][2]);
         printf("diag: auto_mi(1.5)=%d (expect 2000) auto_mi(5.226737155905588e-05)=%d (expect 10915)\n",
                auto_mi(1.5), auto_mi(5.226737155905588e-05));
+        /* SIMD vs scalar bit-identity check (f64 and f32) */
+        {
+            unsigned char *sc64 = malloc(96*54*3), *sc32 = malloc(96*54*3), *v32 = malloc(96*54*3);
+            Job j64 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=0,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc64,.w=96,.h=54};
+            render_rows(&j64);
+            PREC_F32 = 1;
+            render_all(v32, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+            PREC_F32 = 0;
+            Job j32 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=1,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc32,.w=96,.h=54};
+            render_rows(&j32);
+            int d64 = memcmp(fb, sc64, 96*54*3), d32 = memcmp(v32, sc32, 96*54*3);
+            printf("diag: simd-vs-scalar bit-identity f64=%s f32=%s\n",
+                   d64 == 0 ? "PASS" : "FAIL", d32 == 0 ? "PASS" : "FAIL");
+            free(sc64); free(sc32); free(v32);
+            if (d64 != 0 || d32 != 0) { free(fb); return 1; }
+        }
         /* f32 path check: same zone must be near-identical (FMA-free build) */
         {
             unsigned char *f32 = malloc(96*54*3);
