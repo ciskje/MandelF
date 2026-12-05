@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.5.0 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.6.0 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -39,7 +39,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.5.0"
+#define VERSION "7.6.0"
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
@@ -170,6 +170,20 @@ static inline int is_interior(double px, double py) {
     return (dx * dx + py * py <= 0.0625);
 }
 
+/* t^0.35 without pow(): log2/exp2 pair is cheaper than pow's range
+ * handling and agrees on the LUT index (diag checks max |didx| <= 1). */
+static inline double pow035(double t) {
+    if (t <= 0.0) return 0.0;
+    if (t >= 1.0) return 1.0;
+    return exp2(0.35 * log2(t));
+}
+
+static inline float pow035f(float t) {
+    if (t <= 0.0f) return 0.0f;
+    if (t >= 1.0f) return 1.0f;
+    return exp2f(0.35f * log2f(t));
+}
+
 static inline void color_f64(double mag, int it, double inv_mi,
                              unsigned char (*lut)[3],
                              unsigned char *r, unsigned char *g, unsigned char *bl) {
@@ -178,7 +192,7 @@ static inline void color_f64(double mag, int it, double inv_mi,
         double t = nu * inv_mi;
         if (t < 0.0) t = 0.0;
         if (t > 1.0) t = 1.0;
-        t = pow(t, 0.35);
+        t = pow035(t);
         int idx = (int)(t * 255.0);
         if (idx < 0) idx = 0;
         if (idx > 255) idx = 255;
@@ -196,7 +210,7 @@ static inline void color_f32(float mag, int it, float inv_mi,
         float t = nu * inv_mi;
         if (t < 0.0f) t = 0.0f;
         if (t > 1.0f) t = 1.0f;
-        t = powf(t, 0.35f);
+        t = pow035f(t);
         int idx = (int)(t * 255.0f);
         if (idx < 0) idx = 0;
         if (idx > 255) idx = 255;
@@ -508,16 +522,12 @@ static void render_slice(unsigned char *fb, int w, int h,
     for (int i = 0; i < spawned; i++) pthread_join(th[i], NULL);
 }
 
-/* Render whole frame with N threads; returns seconds. */
+/* Whole-frame render (headless shots/diag + menu shot); defined after
+ * render_job_slices. */
 static double render_all(unsigned char *fb, int w, int h,
-                         double cx, double cy, double half, int mi, int pal, int aa) {
-    struct timeval t0, t1;
-    gettimeofday(&t0, NULL);
-    render_slice(fb, w, h, cx, cy, half, mi, mi, pal, aa, PREC_F32,
-                 JULIA, JCX, JCY, 0, h, 0, h);
-    gettimeofday(&t1, NULL);
-    return (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6;
-}
+                         double cx, double cy, double half, int mi, int pal, int aa,
+                         int mirror);
+static int sym_view(double cy, int jul, double jcy);
 
 static int save_ppm(const char *path, unsigned char *fb, int w, int h) {
     FILE *f = fopen(path, "wb");
@@ -1995,7 +2005,8 @@ static void menu_run(int top, int idx, int *need, int *done) {
             int w = 960, h = 540;
             unsigned char *fb = malloc((size_t)w * h * 3);
             if (fb) {
-                render_all(fb, w, h, CX, CY, HALF, eff_mi(), PAL_I, AA);
+                render_all(fb, w, h, CX, CY, HALF, eff_mi(), PAL_I, AA,
+                         sym_view(CY, JULIA, JCY));
                 int rc = save_ppm("mandelf-shot.ppm", fb, w, h);
                 printf("shot mandelf-shot.ppm (%s)\n", rc ? "FAILED" : "ok");
                 snprintf(STATUS_MSG, sizeof STATUS_MSG,
@@ -2216,20 +2227,43 @@ static void upscale_bilinear(unsigned char *dst, int dw, int dh,
                              unsigned char *src, int sw, int sh);
 typedef void (*slice_cb)(int y0, int y1, void *ctx);
 
+/* Horizontal-axis symmetry: the set is symmetric about the real axis, so
+ * row H-1-r is the exact conjugate of row r when the view is centered on
+ * it (Mandelbrot: cy==0; Julia: also needs real c). Then only the top
+ * half renders and the bottom half is a memcpy. Verified bit-identical
+ * by --diag (symmetric render == direct render); the copy itself cannot
+ * differ, and the conjugacy is exact in reals. */
+static int sym_view(double cy, int jul, double jcy) {
+    return cy == 0.0 && (!jul || jcy == 0.0);
+}
+
 static int render_job_slices(unsigned char *priv, int w, int h,
                              double cx, double cy, double half,
                              int mi, int mi_map, int pal, int aa, int f32,
                              int jul, double jcx, double jcy,
                              int vy0, int vyh,
-                             slice_cb cb, void *ctx, int gen, int s_tot) {
+                             slice_cb cb, void *ctx, int gen, int s_tot,
+                             int mirror) {
+    /* Mirror only full-frame renders: with chrome strips the visible
+     * center is not the image center, so row H-1-r is NOT the conjugate
+     * of row r (mirroring would smear black chrome over the fractal). */
+    int do_mirror = mirror && h > 1 && vy0 == 0 && vyh == h;
+    int hh = h;
+    if (do_mirror) hh = h - h / 2; /* ceil: top half renders */
     for (int s = 0; s < s_tot; s++) {
         pthread_mutex_lock(&WMTX);
         int live = (W_GEN == gen && !W_CANCEL);
         pthread_mutex_unlock(&WMTX);
         if (!live) return 0;
         render_slice(priv, w, h, cx, cy, half, mi, mi_map, pal, aa, f32,
-                     jul, jcx, jcy, vy0, vyh, h * s / s_tot, h * (s + 1) / s_tot);
-        if (cb) cb(h * s / s_tot, h * (s + 1) / s_tot, ctx);
+                     jul, jcx, jcy, vy0, vyh, hh * s / s_tot, hh * (s + 1) / s_tot);
+        if (cb) cb(hh * s / s_tot, hh * (s + 1) / s_tot, ctx);
+    }
+    if (do_mirror) {
+        /* bottom half = exact conjugate rows */
+        for (int r = 0; r < h / 2; r++)
+            memcpy(priv + (size_t)(h - 1 - r) * w * 3,
+                   priv + (size_t)r * w * 3, (size_t)w * 3);
     }
     return 1;
 }
@@ -2268,7 +2302,8 @@ static void view_job(int gen, double cx, double cy, double half,
                                         mi, mi, pal, 1, f32, jul, jcx, jcy,
                                         CHROME_TOP / 2,
                                         ph - CHROME_TOP / 2 - STATUS_H / 2,
-                                        NULL, NULL, gen, 4);
+                                        NULL, NULL, gen, 4,
+                                        sym_view(cy, jul, jcy));
             pthread_mutex_lock(&WMTX);
             int cur = (W_GEN == gen);
             if (cur && pok) {
@@ -2297,7 +2332,8 @@ static void view_job(int gen, double cx, double cy, double half,
     VCtx ctx = {gen, 0, s_tot};
     int ok = render_job_slices(priv, w, h, cx, cy, half, mi, mi, pal, aa, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
-                               view_slice_done, &ctx, gen, s_tot);
+                               view_slice_done, &ctx, gen, s_tot,
+                               sym_view(cy, jul, jcy));
     if (!ok) { free(priv); return; } /* superseded: the newer job notifies */
     pthread_mutex_lock(&WMTX);
     int cur = (W_GEN == gen);
@@ -2354,7 +2390,7 @@ static void bench_job(int gen, int pal, int f32) {
         pthread_mutex_unlock(&WMTX);
         if (!live || now_s() - t0 >= 8.0) break;
         if (!render_job_slices(tmp, bw, bh, bcx, bcy, bhalf, bmi, bmi, pal,
-                               1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8))
+                               1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8, 0))
             break; /* superseded/cancelled */
         fr++;
         notify(3, fr, 0);
@@ -2411,7 +2447,8 @@ static void save_job(int gen, double cx, double cy, double half,
     VCtx ctx = {gen, 0, s_tot};
     int ok = render_job_slices(priv, sw, sh, cx, cy, half, mi, mi, pal, saa,
                                f32, jul, jcx, jcy, 0, sh,
-                               save_slice_done, &ctx, gen, s_tot);
+                               save_slice_done, &ctx, gen, s_tot,
+                               sym_view(cy, jul, jcy));
     int cur, cancelled;
     pthread_mutex_lock(&WMTX);
     cur = (W_GEN == gen);
@@ -2486,7 +2523,8 @@ static int video_make_frames(const char *dir, double sx, double sy,
         VCtx vctx = {gen, 0, s_tot};
         int ok = render_job_slices(priv, sw, sh, ccx, ccy, sc / 2.0,
                                    mi, mi, pal, saa, f32, jul, jcx, jcy,
-                                   0, sh, cb, &vctx, gen, s_tot);
+                                   0, sh, cb, &vctx, gen, s_tot,
+                                   sym_view(ccy, jul, jcy));
         if (!ok) { free(priv); return 1; } /* superseded/cancelled */
         snprintf(fp, sizeof fp, "%s/f%04d.png", dir, i);
         if (save_png(fp, priv, sw, sh) != 0) { free(priv); return -1; }
@@ -2664,7 +2702,7 @@ static void anim_job(int gen, double sx, double sy, double ss, int n,
         int mi = auto_mi(hh);
         if (!render_job_slices(priv, w, h, ccx, ccy, hh, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
-                               NULL, NULL, gen, 4))
+                               NULL, NULL, gen, 4, sym_view(ccy, jul, jcy)))
             { alive = 0; break; }
         pthread_mutex_lock(&WMTX);
         if (W_GEN != gen) {
@@ -2685,6 +2723,23 @@ static void anim_job(int gen, double sx, double sy, double ss, int n,
     printf("home: %s\n", cur ? (user_stop ? "cancelled" : "done") :
                                "superseded");
     if (cur) notify(6, user_stop ? 1 : 0, 0);
+}
+
+/* Render whole frame with N threads; returns seconds. Mirror = top-half
+ * render + memcpy (only when sym_view holds; never for benchmarks). */
+static double render_all(unsigned char *fb, int w, int h,
+                         double cx, double cy, double half, int mi, int pal, int aa,
+                         int mirror) {
+    struct timeval t0, t1;
+    int gen;
+    gettimeofday(&t0, NULL);
+    pthread_mutex_lock(&WMTX);
+    gen = W_GEN;
+    pthread_mutex_unlock(&WMTX);
+    render_job_slices(fb, w, h, cx, cy, half, mi, mi, pal, aa, PREC_F32,
+                      JULIA, JCX, JCY, 0, h, NULL, NULL, gen, 1, mirror);
+    gettimeofday(&t1, NULL);
+    return (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6;
 }
 
 /* Bilinear upscale (SPEC §2.7 preview): src pw×ph -> dst dw×dh. */
@@ -2728,7 +2783,7 @@ static void preview_job(int gen, double cx, double cy, double half,
     if (!priv) return;
     int ok = render_job_slices(priv, pw, ph, cx, cy, half, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP / 2, ph - CHROME_TOP / 2 - STATUS_H / 2,
-                               NULL, NULL, gen, 4);
+                               NULL, NULL, gen, 4, sym_view(cy, jul, jcy));
     if (ok) {
         pthread_mutex_lock(&WMTX);
         int cur = (W_GEN == gen);
@@ -3718,7 +3773,7 @@ int main(int argc, char **argv) {
                VERSION, ncpu(),
                (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) ? "little" : "big");
         unsigned char *fb = malloc(96*54*3);
-        double s = render_all(fb, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+        double s = render_all(fb, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
         printf("diag: test render 96x54 mi=64 pal=fuoco in %.3fs\n", s);
         /* spot check: Fire t=0.5 must be (255,120,0) */
         build_lut(0);
@@ -3732,7 +3787,7 @@ int main(int argc, char **argv) {
             Job j64 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=0,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc64,.w=96,.h=54};
             render_rows(&j64);
             PREC_F32 = 1;
-            render_all(v32, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+            render_all(v32, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
             PREC_F32 = 0;
             Job j32 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=1,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc32,.w=96,.h=54};
             render_rows(&j32);
@@ -3746,7 +3801,7 @@ int main(int argc, char **argv) {
         {
             unsigned char *f32 = malloc(96*54*3);
             PREC_F32 = 1;
-            render_all(f32, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+            render_all(f32, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
             PREC_F32 = 0;
             long ndiff = 0, maxd = 0;
             for (int i = 0; i < 96*54*3; i++) {
@@ -3765,7 +3820,7 @@ int main(int argc, char **argv) {
             double save_cx = JCX, save_cy = JCY;
             JULIA = 1; JCX = -0.7; JCY = 0.27015;
             PREC_F32 = 0;
-            render_all(jz, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+            render_all(jz, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
             long colored = 0;
             for (int i = 0; i < 96*54; i++)
                 if (jz[3*i] || jz[3*i+1] || jz[3*i+2]) colored++;
@@ -3775,7 +3830,7 @@ int main(int argc, char **argv) {
             {
                 unsigned char *jf = malloc(96*54*3);
                 PREC_F32 = 1;
-                render_all(jf, 96, 54, CX0, CY0, HALF0, 64, 0, 1);
+                render_all(jf, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
                 PREC_F32 = 0;
                 long nd = 0, md = 0;
                 for (int i = 0; i < 96*54*3; i++) {
@@ -3815,6 +3870,42 @@ int main(int argc, char **argv) {
                 rmdir(td);
             }
             printf("diag: fav sort+filter: %s\n", ok ? "PASS" : "FAIL");
+            if (!ok) return 1;
+        }
+        {
+            int maxd = 0, maxdf = 0;
+            for (int i = 0; i <= 10000; i++) {
+                double t = (double)i / 10000.0;
+                int a = (int)(pow(t, 0.35) * 255.0);
+                int b = (int)(pow035(t) * 255.0);
+                int d = abs(a - b);
+                if (d > maxd) maxd = d;
+                float tf = (float)t;
+                int af = (int)(powf(tf, 0.35f) * 255.0f);
+                int bf = (int)(pow035f(tf) * 255.0f);
+                int df = abs(af - bf);
+                if (df > maxdf) maxdf = df;
+            }
+            printf("diag: pow035 idx diff: f64 max=%d f32 max=%d (want <=1)\n",
+                   maxd, maxdf);
+            if (maxd > 1 || maxdf > 1) return 1;
+        }
+        /* symmetry: mirrored render must be bit-identical to direct render
+         * (exact conjugate rows at cy==0; AA1x and AA4x cover both grids) */
+        {
+            unsigned char *a1 = malloc(96*54*3), *b1 = malloc(96*54*3);
+            unsigned char *a4 = malloc(96*54*3), *b4 = malloc(96*54*3);
+            int ok = 0;
+            if (a1 && b1 && a4 && b4) {
+                render_all(a1, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
+                render_all(b1, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 1);
+                render_all(a4, 96, 54, CX0, CY0, HALF0, 64, 0, 4, 0);
+                render_all(b4, 96, 54, CX0, CY0, HALF0, 64, 0, 4, 1);
+                ok = !memcmp(a1, b1, 96*54*3) && !memcmp(a4, b4, 96*54*3);
+            }
+            free(a1); free(b1); free(a4); free(b4);
+            printf("diag: symmetry bit-identity AA1x+AA4x: %s\n",
+                   ok ? "PASS" : "FAIL");
             if (!ok) return 1;
         }
         free(fb);
@@ -3865,10 +3956,10 @@ int main(int argc, char **argv) {
         double bhalf = 5.226737155905588e-05;
         int bmi = auto_mi(bhalf), bw = 960, bh = 540;
         unsigned char *fb = malloc((size_t)bw*bh*3);
-        render_all(fb, bw, bh, bcx, bcy, bhalf, 64, 0, 1); /* warmup */
+        render_all(fb, bw, bh, bcx, bcy, bhalf, 64, 0, 1, 0); /* warmup */
         double t0 = now_s(); int frames = 0;
         while (now_s() - t0 < budget) {
-            render_all(fb, bw, bh, bcx, bcy, bhalf, bmi, 0, 1);
+            render_all(fb, bw, bh, bcx, bcy, bhalf, bmi, 0, 1, 0);
             frames++;
         }
         double el = now_s() - t0;
@@ -3939,7 +4030,8 @@ int main(int argc, char **argv) {
         unsigned char *fb = malloc((size_t)w*h*3);
         if (!fb) { fprintf(stderr, "shot: out of memory\n"); return 1; }
         int mi = eff_mi();
-        double s = render_all(fb, w, h, CX, CY, HALF, mi, PAL_I, AA);
+        double s = render_all(fb, w, h, CX, CY, HALF, mi, PAL_I, AA,
+                          sym_view(CY, JULIA, JCY));
         const char *ext = strrchr(argv[2], '.');
         int rc;
         if (ext && (!strcmp(ext, ".png") || !strcmp(ext, ".PNG")))

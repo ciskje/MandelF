@@ -6,6 +6,9 @@ published/
 dist/
 .build/
 *.dmg
+# GCC profile data (linux-c `make pgo` training, removed after use)
+*.gcda
+*.gcno
 # Inno Setup installer (regenerable with ISCC via windows-c\setup.bat,
 # output to windows-c\dist\, attached to GitHub Release; dist/ above covers it)
 MandelF-Setup-*.exe

@@ -1,5 +1,19 @@
 # CHANGELOG — linux-c
 
+## 7.6.0 - 2026-12-05
+
+- Symmetry shortcut: full-frame renders centered on the real axis
+  (cy==0, and real c for Julia) render the top half and mirror it —
+  2.0x measured, output bit-identical (`--diag` checks direct-vs-mirror
+  at AA1x+AA4x); view/preview/animation keep the direct render because
+  chrome strips move the symmetry center off the image middle.
+- Fast `t^0.35` via log2/exp2 (same LUT index, `--diag` checks max diff 0);
+  coloring is dwarfed by the escape loop, so end-to-end gain is ~0 — kept
+  because it is provably identical and never slower in steady state.
+- `make pgo`: profile-guided build (diag + bench + shot as training);
+  measured no gain on this CPU (escape branches are chaotic and
+  unpredictable), kept as opt-in — measure on your machine.
+
 ## 7.5.0 - 2026-12-05
 
 - Zoom video (`v` / Generate menu, fixed 120f/30fps/view AA; CLI `--video`

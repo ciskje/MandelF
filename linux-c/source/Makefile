@@ -26,7 +26,20 @@ bench: mandelf
 shot: mandelf
 	./mandelf --shot shot.ppm 960x540
 
-clean:
-	rm -f mandelf shot.ppm mandelf-*.ppm
+# Profile-guided build (same machine only): layout tuned on real
+# workloads (diag + standard bench + default-view shot). Reproducible:
+# same flags, same sources, just branch layout from profiles.
+pgo:
+	rm -f *.gcda mandelf
+	$(MAKE) CFLAGS="$(CFLAGS) -fprofile-generate" mandelf
+	./mandelf --diag >/dev/null
+	./mandelf --bench 5
+	./mandelf --shot /tmp/opencode/pgo-train.ppm 960x540
+	rm -f mandelf
+	$(MAKE) CFLAGS="$(CFLAGS) -fprofile-use" mandelf
+	rm -f *.gcda
 
-.PHONY: all diag bench shot clean
+clean:
+	rm -f mandelf shot.ppm mandelf-*.ppm *.gcda *.gcno
+
+.PHONY: all diag bench shot pgo clean
