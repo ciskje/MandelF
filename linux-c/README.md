@@ -1,4 +1,4 @@
-# MandelF linux-c — v7.5.0
+# MandelF linux-c — v7.6.0
 
 Native Linux/X11 Mandelbrot viewer in a single C file. Same math as the
 Python viewer, multi-core CPU rendering, no Python/NumPy/GPU needed.
@@ -38,7 +38,7 @@ full set, H.264 via ffmpeg or kept PNG sequence).
 
 ## Screenshot
 
-![MandelF linux-c v7.5.0, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
+![MandelF linux-c v7.6.0, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
 
 Headless render at 1280×720 for comparison (no window chrome in file
 output): ![initial view](screenshots/main-window.png)

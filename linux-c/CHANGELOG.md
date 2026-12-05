@@ -1,6 +1,6 @@
 # CHANGELOG — linux-c
 
-## Unreleased
+## 7.6.0 - 2026-12-05
 
 - Symmetry shortcut: full-frame renders centered on the real axis
   (cy==0, and real c for Julia) render the top half and mirror it —
