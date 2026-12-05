@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.6.0 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.5.0 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -39,7 +39,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.6.0"
+#define VERSION "7.5.0"
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
