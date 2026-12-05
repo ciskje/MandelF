@@ -1,6 +1,6 @@
 CC ?= cc
 CFLAGS ?= -O3 -march=native -mtune=native -ffp-contract=off -Wall -Wextra -std=c11
-LDLIBS = -lX11 -lm -pthread
+LDLIBS = -lX11 -lm -pthread -ldl
 
 # JPG save needs libjpeg (optional: builds without it, JPG then reports
 # the missing dev package). Install with: sudo apt install libjpeg-dev

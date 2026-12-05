@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.3.3 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.4.0 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -10,12 +10,13 @@
  *
  * Controls: wheel up/down zoom at cursor (x1/1.43, x0.7); left x0.5 zoom in,
  *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle; p palette;
- *  1/2/3/4 AA 1x/2x/4x/8x; s save dialog (PNG/JPG/PPM); b benchmark dialog;
+ *  1/2/3/4 AA 1x/2x/4x/8x; s save dialog (size+AA+PNG/JPG/PPM); b benchmark dialog;
  * CLI: mandelf [--diag] [--bench [secs]] [--shot out.png|.jpg|.ppm [WxH]]
  * shortcut: blocking render (UI freezes while computing), PPM not PNG,
  *  no GPU/video/zones/favorites - upgrade when someone needs them.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <dlfcn.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -34,7 +35,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.3.3"
+#define VERSION "7.4.0"
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
@@ -53,6 +54,18 @@
 #define TOOL_H 64
 #define STATUS_H 22
 #define CHROME_TOP (MENU_H + TOOL_H)
+
+/* Modern chrome palette (Adwaita-ish, zero deps): light surfaces, hairline
+ * borders, one blue primary action, dark-readable text. */
+#define COL_BG 0xFAFAFA
+#define COL_BAR 0xEDEDED
+#define COL_LINE 0xD5D5D5
+#define COL_BTN 0xFFFFFF
+#define COL_TXT 0x222222
+#define COL_ACCENT 0x3584E4
+#define COL_ON_ACCENT 0xFFFFFF
+#define COL_DIS_BG 0xEDEDED
+#define COL_DIS_TXT 0x8E8E8E
 
 /* 7 palettes x 3 channels x 5 stops at t=0,.25,.5,.75,1 (SPEC 2.4). */
 static const char *PAL_NAMES[7] = {"fuoco","ghiaccio","termal","ocean","violet","desert","forest"};
@@ -700,54 +713,117 @@ static double now_s(void) {
 static char STATUS_MSG[256] = "";
 static pthread_mutex_t FMTX; /* full definition with initializer below */
 
-/* Save dialog: asks WHERE (native file picker); the format follows the
- * filter/extension the user picks: .jpg/.jpeg = JPG, .ppm/.pgm = PPM,
- * anything else = PNG (extension added when missing). */
+/* Save dialog: asks WHICH resolution (wallpaper presets) then WHERE (native
+ * file picker); the format follows the filter/extension the user picks:
+ * .jpg/.jpeg = JPG, .ppm/.pgm = PPM, anything else = PNG (extension added
+ * when missing). */
 static int zenity_file(char *out, size_t n, int save, const char *title,
                        const char *defname, const char *filters);
-static void do_save_image(void) {
-    char path[1024], def[128];
-    size_t n;
-    unsigned char *tmp;
-    int rc, fmt;
-    const char *msg;
-    const char *ext;
-    snprintf(def, sizeof def, "mandelf-%dx%d.png", VW, VH);
-    if (!zenity_file(path, sizeof path, 1, "Save image", def,
-                     "--file-filter='PNG image | *.png' "
-                     "--file-filter='JPEG image | *.jpg *.jpeg' "
-                     "--file-filter='PPM image | *.ppm *.pgm'")) return;
-    ext = strrchr(path, '.');
+static void abort_worker(void); /* parks the render worker, defined below */
+static void busy_on(void);
+static void busy_off(void);
+static void request_view(void);
+static void request_save(int sw, int sh, int saa, int sfmt,
+                         const char *path);
+static int MENU_OPEN;
+static int POP_OPEN;
+static void show_frame(int fresh);
+/* save-dialog UI state (defined with the worker globals below) */
+static int SAVE_RUN;
+static Window SW;
+static int SAVE_W, SAVE_H, SAVE_AA;
+static char SAVE_MSG[256];
+static char SAVE_PATH[1024];
+static void open_save_dialog(void);
+/* Wallpaper sizes offered by Save image (s): same view, freshly rendered
+ * full-bleed at the chosen size (unlike the on-screen frame, no chrome
+ * strips). First row is always the current view size. */
+static const struct { const char *label; int w, h; } SAVE_SIZES[] = {
+    {"Portatile 1366x768", 1366, 768},
+    {"Full HD 1920x1080", 1920, 1080},
+    {"2K QHD 2560x1440", 2560, 1440},
+    {"4K UHD 3840x2160", 3840, 2160},
+    {"Doppio 4K 7680x2160", 7680, 2160},
+};
+
+/* Short unique suffix for default save names (urandom hex, time/pid/counter
+ * fallback) so repeated saves never overwrite each other. */
+static void save_hash(char *out, size_t n) {
+    static unsigned seq = 0;
+    unsigned v = (unsigned)time(NULL) ^ ((unsigned)getpid() << 8) ^ ++seq;
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (f) {
+        unsigned r;
+        if (fread(&r, 1, sizeof r, f) == sizeof r) v ^= r;
+        fclose(f);
+    }
+    v ^= v >> 13; v *= 0x5bd1e995u; v ^= v >> 15; /* FNV mix, 8-hex look */
+    snprintf(out, n, "%08x", v);
+}
+
+/* Save-file options state (single native dialog: size + AA + file name). */
+static char SAVE_NAME[1024] = "";
+static int SAVE_NAME_EDITED = 0; /* user typed in the name box */
+static int SAVE_FOCUS = 0; /* name box has keyboard focus */
+static int SAVE_POP = 0; /* open dropdown: 0 none, 1 size, 2 AA */
+
+static void save_default_name(void) {
+    char h[16];
+    save_hash(h, sizeof h);
+    snprintf(SAVE_NAME, sizeof SAVE_NAME, "mandelf-%dx%d-aa%dx-%s.png",
+             SAVE_W, SAVE_H, SAVE_AA, h);
+    SAVE_NAME_EDITED = 0;
+}
+
+static void save_open_opts(void) {
+    SAVE_W = VW; SAVE_H = VH; SAVE_AA = AA;
+    SAVE_POP = 0; SAVE_FOCUS = 1; SAVE_MSG[0] = 0;
+    save_default_name();
+}
+
+/* Format from the file extension (.jpg/.jpeg = JPG, .ppm/.pgm = PPM,
+ * anything else = PNG). */
+static int save_fmt_of(const char *path) {
+    const char *ext = strrchr(path, '.');
     if (ext && (!strcmp(ext, ".jpg") || !strcmp(ext, ".jpeg") ||
                 !strcmp(ext, ".JPG") || !strcmp(ext, ".JPEG")))
-        fmt = 1; /* jpeg */
-    else if (ext && (!strcmp(ext, ".ppm") || !strcmp(ext, ".pgm") ||
-                     !strcmp(ext, ".PPM") || !strcmp(ext, ".PGM")))
-        fmt = 2; /* ppm */
-    else {
-        fmt = 0; /* png (default) */
-        if (!ext || (strcmp(ext, ".png") && strcmp(ext, ".PNG"))) {
-            if (strlen(path) + 4 < sizeof path) strcat(path, ".png");
-            else return;
-        }
-    }
-    n = (size_t)VW * VH * 3;
-    tmp = malloc(n);
-    if (!tmp) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: out of memory");
+        return 1;
+    if (ext && (!strcmp(ext, ".ppm") || !strcmp(ext, ".pgm") ||
+                !strcmp(ext, ".PPM") || !strcmp(ext, ".PGM")))
+        return 2;
+    return 0;
+}
+
+/* Go: validate the name box, append .png when extensionless, start the
+ * async worker render (the dialog turns into the progress window). */
+static void do_save_go(void) {
+    if (!SAVE_NAME[0]) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: empty file name");
         return;
     }
-    pthread_mutex_lock(&FMTX); /* worker may be swapping a finished frame */
-    memcpy(tmp, FRAME, n);
-    pthread_mutex_unlock(&FMTX);
-    rc = (fmt == 1) ? save_jpg(path, tmp, VW, VH) :
-         (fmt == 2) ? save_ppm(path, tmp, VW, VH) :
-                      save_png(path, tmp, VW, VH);
-    free(tmp);
-    msg = (rc == 0) ? "ok" :
-        (rc == -2 ? "needs libjpeg-dev (rebuild with JPG)" : "FAILED");
-    printf("save %s (%s)\n", path, msg);
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "saved %.200s (%s)", path, msg);
+    const char *ext = strrchr(SAVE_NAME, '.');
+    if (!ext || (strcmp(ext, ".png") && strcmp(ext, ".PNG") &&
+                 strcmp(ext, ".jpg") && strcmp(ext, ".jpeg") &&
+                 strcmp(ext, ".JPG") && strcmp(ext, ".JPEG") &&
+                 strcmp(ext, ".ppm") && strcmp(ext, ".pgm") &&
+                 strcmp(ext, ".PPM") && strcmp(ext, ".PGM"))) {
+        if (strlen(SAVE_NAME) + 4 < sizeof SAVE_NAME) strcat(SAVE_NAME, ".png");
+        else {
+            snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: name too long");
+            return;
+        }
+    }
+    request_save(SAVE_W, SAVE_H, SAVE_AA, save_fmt_of(SAVE_NAME), SAVE_NAME);
+}
+
+static void do_save_image(void) {
+    /* The File menu dropdown is still painted (it repaints only on events):
+     * close it now so it does not look stuck behind the save dialog. */
+    MENU_OPEN = -1;
+    POP_OPEN = 0;
+    show_frame(1);
+    save_open_opts();
+    open_save_dialog();
 }
 
 /* Half-width so the whole set fits the visible area with margin:
@@ -798,7 +874,7 @@ static void print_help(void) {
     printf("MandelF linux-c v%s - menu bar + toolbar on top, status bar below.\n"
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
-           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save (PNG/JPG/PPM) |\n"
+           "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save (size+AA+PNG/JPG/PPM) |\n"
            "  b benchmark dialog | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+J Julia | Alt+Left/Right history\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
@@ -1112,8 +1188,203 @@ static Display *G_D;
 static Window G_WIN;
 static GC G_GC;
 static XFontStruct *G_FS;
+static XFontStruct *G_FSB = NULL; /* bold UI font, may be NULL */
 static XImage *G_IMG;
 static int G_SCR;
+
+/* Best-effort modern bitmap sans (schumacher-clean), graceful fallback to
+ * misc-fixed then "fixed". Core X11 fonts only: no new dependencies. */
+static XFontStruct *load_ui_font(Display *d, int bold) {
+    static const char *reg[] = {
+        "-adobe-helvetica-medium-r-normal--12-120-75-75-p-0-iso8859-1",
+        "-schumacher-clean-medium-r-normal--12-120-75-75-c-60-iso8859-1",
+        "-misc-fixed-medium-r-normal--13-120-75-75-c-70-iso8859-1",
+        "fixed", NULL };
+    static const char *bld[] = {
+        "-adobe-helvetica-bold-r-normal--12-120-75-75-p-0-iso8859-1",
+        "-schumacher-clean-bold-r-normal--12-120-75-75-c-60-iso646.1991-irv",
+        NULL };
+    const char **names = bold ? bld : reg;
+    for (int i = 0; names[i]; i++) {
+        XFontStruct *f = XLoadQueryFont(d, names[i]);
+        if (f) return f;
+    }
+    return NULL;
+}
+
+/* Xft antialiased text via dlopen (no build dependency): when libXft.so.2
+ * loads and DejaVu Sans opens, all UI text goes through Xft; otherwise the
+ * bitmap core-font path below runs unchanged. ABI declarations below mirror
+ * libXft 2.x (stable since 2003); only opaque pointers cross the boundary
+ * except XftColor/XGlyphInfo (fixed 16/10-byte layouts). */
+typedef unsigned char XFTC8;
+typedef struct { unsigned short red, green, blue, alpha; } XRenderColor;
+typedef struct { unsigned short width, height; short x, y, xOff, yOff; } XGlyphInfo;
+typedef struct { int ascent, descent, height, max_advance_width; } XftFontMetrics;
+typedef struct { unsigned long pixel; XRenderColor color; } XftColor;
+typedef struct _XftFont XftFont;
+typedef struct _XftDraw XftDraw;
+static void *XFT_LIB = NULL;
+static XftFont *(*pXftFontOpenName)(void *, int, const char *, ...) = NULL;
+static void (*pXftFontClose)(void *, XftFont *) = NULL;
+static XftDraw *(*pXftDrawCreate)(void *, unsigned long, void *, unsigned long) = NULL;
+static void (*pXftDrawDestroy)(XftDraw *) = NULL;
+static void (*pXftDrawStringUtf8)(XftDraw *, XftColor *, XftFont *, int, int,
+                                  const XFTC8 *, int) = NULL;
+static void (*pXftTextExtentsUtf8)(void *, XftFont *, const XFTC8 *, int,
+                                   XGlyphInfo *) = NULL;
+static int (*pXftColorAllocValue)(void *, void *, unsigned long,
+                                  const XRenderColor *, XftColor *) = NULL;
+static void (*pXftColorFree)(void *, void *, unsigned long, XftColor *) = NULL;
+static XftFont *G_XFT = NULL, *G_XFTB = NULL;
+static Visual *G_VIS = NULL;
+static Colormap G_CMAP = None;
+static int G_XFT_OK = 0;
+/* one XftDraw per paint target (BACKING pixmap, bench/save pixmaps) */
+static XftDraw *XD_MAIN = NULL, *XD_BENCH = NULL, *XD_SAVE = NULL;
+static XftDraw *XD_CUR = NULL; /* target of the current paint function */
+
+static void xft_sym(void **fp, const char *name, int *ok) {
+    *fp = dlsym(XFT_LIB, name);
+    if (!*fp) *ok = 0;
+}
+
+static void xft_init(Display *d, int scr) {
+    XFT_LIB = dlopen("libXft.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (!XFT_LIB) XFT_LIB = dlopen("libXft.so", RTLD_NOW | RTLD_LOCAL);
+    if (!XFT_LIB) return;
+    int ok = 1;
+    xft_sym((void **)&pXftFontOpenName, "XftFontOpenName", &ok);
+    xft_sym((void **)&pXftFontClose, "XftFontClose", &ok);
+    xft_sym((void **)&pXftDrawCreate, "XftDrawCreate", &ok);
+    xft_sym((void **)&pXftDrawDestroy, "XftDrawDestroy", &ok);
+    xft_sym((void **)&pXftDrawStringUtf8, "XftDrawStringUtf8", &ok);
+    xft_sym((void **)&pXftTextExtentsUtf8, "XftTextExtentsUtf8", &ok);
+    xft_sym((void **)&pXftColorAllocValue, "XftColorAllocValue", &ok);
+    xft_sym((void **)&pXftColorFree, "XftColorFree", &ok);
+    if (!ok) { dlclose(XFT_LIB); XFT_LIB = NULL; return; }
+    G_VIS = DefaultVisual(d, scr);
+    G_CMAP = DefaultColormap(d, scr);
+    G_XFT = pXftFontOpenName(d, scr, "DejaVu Sans:size=10", (char *)0);
+    G_XFTB = pXftFontOpenName(d, scr, "DejaVu Sans:bold:size=10", (char *)0);
+    if (!G_XFT || !G_XFTB) {
+        if (G_XFT) pXftFontClose(d, G_XFT);
+        if (G_XFTB) pXftFontClose(d, G_XFTB);
+        G_XFT = G_XFTB = NULL;
+        dlclose(XFT_LIB); XFT_LIB = NULL;
+        return;
+    }
+    G_XFT_OK = 1;
+}
+
+static XftDraw *xft_draw_new(Drawable dr) {
+    if (!G_XFT_OK) return NULL;
+    return pXftDrawCreate(G_D, dr, G_VIS, G_CMAP);
+}
+
+static void xft_draw_free(XftDraw **p) {
+    if (*p) { pXftDrawDestroy(*p); *p = NULL; }
+}
+
+/* Preallocated Xft colors for the palette entries used as text. */
+#define XFTC_MAX 8
+static struct { unsigned long px; XftColor c; } XFTC[XFTC_MAX];
+static int NXFTC = 0;
+
+static XftColor *xft_color(unsigned long px) {
+    for (int i = 0; i < NXFTC; i++)
+        if (XFTC[i].px == px) return &XFTC[i].c;
+    if (NXFTC >= XFTC_MAX) return &XFTC[0].c; /* fallback: text color */
+    XRenderColor xr = { (unsigned short)(((px >> 16) & 0xFF) * 257),
+                        (unsigned short)(((px >> 8) & 0xFF) * 257),
+                        (unsigned short)((px & 0xFF) * 257), 0xFFFF };
+    if (!pXftColorAllocValue(G_D, G_VIS, G_CMAP, &xr, &XFTC[NXFTC].c))
+        return &XFTC[0].c;
+    XFTC[NXFTC].px = px;
+    return &XFTC[NXFTC++].c;
+}
+
+/* Measure (layout) + draw (paint) through Xft, else bitmap core fonts.
+ * The core path is exactly the old behavior (explicit fg + font). */
+static int ui_text_width(const char *s, int len, int bold) {
+    if (G_XFT_OK) {
+        XGlyphInfo e;
+        pXftTextExtentsUtf8(G_D, bold ? G_XFTB : G_XFT,
+                            (const XFTC8 *)s, len, &e);
+        return e.xOff;
+    }
+    XFontStruct *fs = (bold && G_FSB) ? G_FSB : G_FS;
+    return fs ? XTextWidth(fs, s, len) : 6 * len;
+}
+
+static void ui_draw_text(Display *d, Drawable t, GC gc, int x, int y,
+                         const char *s, int len, unsigned long color,
+                         int bold) {
+    if (G_XFT_OK && XD_CUR) {
+        pXftDrawStringUtf8(XD_CUR, xft_color(color),
+                           bold ? G_XFTB : G_XFT, x, y,
+                           (const XFTC8 *)s, len);
+        return;
+    }
+    XSetForeground(d, gc, color);
+    if (bold && G_FSB) XSetFont(d, gc, G_FSB->fid);
+    else if (G_FS) XSetFont(d, gc, G_FS->fid);
+    XDrawString(d, t, gc, x, y, s, len);
+}
+
+static void ui_draw_centered(Display *d, Drawable t, GC gc, const char *s,
+                             int y, int ww, unsigned long color, int bold) {
+    if (!s) return;
+    int tw = ui_text_width(s, (int)strlen(s), bold);
+    int x = (ww - tw) / 2;
+    if (x < 0) x = 0;
+    ui_draw_text(d, t, gc, x, y, s, (int)strlen(s), color, bold);
+}
+
+/* Filled rounded rect (GNOME-like radius, raw X11 arcs). */
+static void fill_round(Display *d, Drawable w, GC gc,
+                       int x, int y, int ww, int hh, int r) {
+    if (r * 2 > ww) r = ww / 2;
+    if (r * 2 > hh) r = hh / 2;
+    if (r < 1) { XFillRectangle(d, w, gc, x, y, ww, hh); return; }
+    XFillRectangle(d, w, gc, x + r, y, ww - 2 * r, hh);
+    XFillRectangle(d, w, gc, x, y + r, ww, hh - 2 * r);
+    XFillArc(d, w, gc, x, y, 2 * r, 2 * r, 90 * 64, 90 * 64);
+    XFillArc(d, w, gc, x + ww - 2 * r, y, 2 * r, 2 * r, 0, 90 * 64);
+    XFillArc(d, w, gc, x, y + hh - 2 * r, 2 * r, 2 * r, 180 * 64, 90 * 64);
+    XFillArc(d, w, gc, x + ww - 2 * r, y + hh - 2 * r,
+             2 * r, 2 * r, 270 * 64, 90 * 64);
+}
+
+/* Modern button: 1px rounded border (outer fill) + inner face, radius 6. */
+static void round_btn(Display *d, Drawable w, GC gc, int x, int y,
+                      int ww, int hh, unsigned long fill,
+                      unsigned long line) {
+    XSetForeground(d, gc, line);
+    fill_round(d, w, gc, x, y, ww, hh, 6);
+    XSetForeground(d, gc, fill);
+    fill_round(d, w, gc, x + 1, y + 1, ww - 2, hh - 2, 5);
+}
+
+/* Center a top-level window over the main window (transient dialog style),
+ * clamped to the screen. Modern placement: dialogs never pop at 0,0. */
+static void place_centered(Window w, int ww, int wh) {
+    int sw = DisplayWidth(G_D, G_SCR), sh = DisplayHeight(G_D, G_SCR);
+    int px = 0, py = 0, pw = sw, ph = sh;
+    XWindowAttributes at;
+    if (G_WIN && XGetWindowAttributes(G_D, G_WIN, &at)) {
+        px = at.x; py = at.y; pw = at.width; ph = at.height;
+    }
+    int x = px + (pw - ww) / 2, y = py + (ph - wh) / 2;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x + ww > sw) x = sw - ww;
+    if (y + wh > sh) y = sh - wh;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    XMoveWindow(G_D, w, x, y);
+    XSetTransientForHint(G_D, w, G_WIN);
+}
 
 static void busy_on(void) {
     if (BUSY_CUR) { XDefineCursor(G_D, G_WIN, BUSY_CUR); XFlush(G_D); }
@@ -1134,6 +1405,8 @@ static pthread_cond_t WCOND = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t FMTX = PTHREAD_MUTEX_INITIALIZER;
 static int W_GEN = 0, W_KIND = 0, W_HAVE_JOB = 0, W_QUIT = 0, W_CANCEL = 0;
 static int W_MI, W_PAL, W_AA, W_F32, W_W, W_H, W_AN, W_JUL;
+static int W_SW, W_SH, W_SAA, W_SFMT; /* save-file job params (W_KIND=4) */
+static char W_SPATH[1024]; /* save-file destination (worker snapshot) */
 static double W_CX, W_CY, W_HALF, W_SX, W_SY, W_SS, W_JCX, W_JCY;
 static int W_PROG_D, W_PROG_T;
 static char W_RES[256];
@@ -1142,6 +1415,11 @@ static double W_BSECS = 0, W_BRPS = 0;
 static Atom NOTIFY_ATOM;
 static int JOB_ACTIVE = 0; /* UI-side: bench/anim outstanding (Esc cancels) */
 static int BENCH_RUN = 0; /* UI-side: bench outstanding (dialog may show it) */
+static int SAVE_RUN = 0; /* UI-side: save-file render outstanding (Esc cancels) */
+static Window SW = None; /* save progress window (None = closed) */
+static int SAVE_W = 0, SAVE_H = 0, SAVE_AA = 1;
+static char SAVE_MSG[256] = ""; /* last save result, shown in the dialog */
+static char SAVE_PATH[1024] = "";
 static long BENCH_T0 = 0;
 static int PREVIEW_HAVE = 0; /* worker wrote PREVIEW_BUF (dialog paints it) */
 static Window BW = None; /* benchmark dialog window (None = closed) */
@@ -1152,6 +1430,8 @@ static char LR_DEV[128] = "";
 static unsigned char *PVIMG; /* cached 480x270x4 dialog preview */
 static void paint_bench_dialog(void);
 static void open_bench_dialog(void);
+static void paint_save_dialog(void);
+static void open_save_dialog(void);
 static int DRAGGING = 0, LDX = 0, LDY = 0; /* drag-pan state (no renders) */
 static long LAST_PAINT = 0, LAST_MOTION = 0, LAST_PREV = 0;
 static int FULL_SENT = 0; /* full render already requested for current view */
@@ -1213,7 +1493,7 @@ static void shift_frame(int dpx, int dpy) {
 static int menu_dd_w(XFontStruct *fs, int top) {
     int w = 0;
     for (int i = 0; i < MENU_N[top]; i++) {
-        int iw = XTextWidth(fs, MENUS[top][i], (int)strlen(MENUS[top][i]));
+        int iw = fs ? ui_text_width(MENUS[top][i], (int)strlen(MENUS[top][i]), 0) : 40;
         if (iw > w) w = iw;
     }
     return w + 20;
@@ -1229,17 +1509,17 @@ static void menu_dd_geom(XFontStruct *fs, int top, int *dx, int *dw) {
 }
 
 static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
-    XSetForeground(d, gc, 0xE8E8E8);
+    XSetForeground(d, gc, COL_BAR);
     XFillRectangle(d, win, gc, 0, 0, (unsigned)VW, MENU_H);
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_TXT);
     int x = 8;
     for (int i = 0; i < 4; i++) {
-        int tw = fs ? XTextWidth(fs, MENU_TITLES[i], (int)strlen(MENU_TITLES[i])) : 40;
+        int tw = fs ? ui_text_width(MENU_TITLES[i], (int)strlen(MENU_TITLES[i]), 0) : 40;
         TITLE_X[i] = x;
         TITLE_W[i] = tw + 16;
         if (fs)
-            XDrawString(d, win, gc, x + 8, 19,
-                        MENU_TITLES[i], (int)strlen(MENU_TITLES[i]));
+            ui_draw_text(d, win, gc, x + 8, 19,
+                         MENU_TITLES[i], (int)strlen(MENU_TITLES[i]), COL_TXT, 0);
         x += TITLE_W[i];
     }
     XDrawLine(d, win, gc, 0, MENU_H - 1, VW, MENU_H - 1);
@@ -1251,16 +1531,17 @@ static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
     int n = MENU_N[MENU_OPEN];
     int dx, dw;
     menu_dd_geom(fs, MENU_OPEN, &dx, &dw);
-    XSetForeground(d, gc, 0xFFFFFF);
+    XSetForeground(d, gc, COL_BTN);
     XFillRectangle(d, win, gc, dx, MENU_H,
                    (unsigned)dw, (unsigned)(n * MENU_LH + 4));
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_LINE);
     XDrawRectangle(d, win, gc, dx, MENU_H,
                    (unsigned)dw - 1, (unsigned)(n * MENU_LH + 3));
+    XSetForeground(d, gc, COL_TXT);
     for (int i = 0; i < n; i++)
-        XDrawString(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
-                    MENUS[MENU_OPEN][i],
-                    (int)strlen(MENUS[MENU_OPEN][i]));
+        ui_draw_text(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
+                     MENUS[MENU_OPEN][i],
+                     (int)strlen(MENUS[MENU_OPEN][i]), COL_TXT, 0);
 }
 
 static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
@@ -1275,26 +1556,30 @@ static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
     int bx = (VW - bw) / 2, by = (VH - bh) / 2;
     if (bx < 0) bx = 0;
     if (by < MENU_H) by = MENU_H;
-    XSetForeground(d, gc, 0xFFFFFF);
+    XSetForeground(d, gc, COL_BTN);
     XFillRectangle(d, win, gc, bx, by, (unsigned)bw, (unsigned)bh);
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_LINE);
     XDrawRectangle(d, win, gc, bx, by, (unsigned)bw - 1, (unsigned)bh - 1);
-    if (fs)
-        for (int i = 0; i < n; i++)
-            XDrawString(d, win, gc, bx + 16, by + 28 + i * 22,
-                        lines[i], (int)strlen(lines[i]));
+    XSetForeground(d, gc, COL_TXT);
+    if (fs) {
+        ui_draw_centered(d, win, gc, lines[0], by + 28, bw, COL_TXT, 1);
+        for (int i = 1; i < n; i++)
+            ui_draw_text(d, win, gc, bx + 16, by + 28 + i * 22,
+                         lines[i], (int)strlen(lines[i]), COL_TXT, 0);
+    }
 }
 
 static void draw_status(Display *d, Window win, GC gc, XFontStruct *fs) {
-    XSetForeground(d, gc, 0xD8D8D8);
+    XSetForeground(d, gc, COL_BG);
     XFillRectangle(d, win, gc, 0, VH - STATUS_H,
                    (unsigned)VW, STATUS_H);
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_LINE);
     XDrawLine(d, win, gc, 0, VH - STATUS_H, VW, VH - STATUS_H);
+    XSetForeground(d, gc, COL_TXT);
     if (fs) {
         const char *msg = STATUS_MSG[0] ? STATUS_MSG :
             "wheel zoom | click 2x | drag pan | s save | b bench | q quit";
-        XDrawString(d, win, gc, 8, VH - 7, msg, (int)strlen(msg));
+        ui_draw_text(d, win, gc, 8, VH - 7, msg, (int)strlen(msg), COL_TXT, 0);
     }
 }
 
@@ -1318,6 +1603,7 @@ static void notify(long a, long b, long c) {
 static void request_view(void) {
     JOB_ACTIVE = 0;
     BENCH_RUN = 0;
+    SAVE_RUN = 0;
     busy_on();
     snprintf(STATUS_MSG, sizeof STATUS_MSG, "Computing %dx%d...",
              VW, VH);
@@ -1366,6 +1652,36 @@ static void request_preview(void) {
     W_HAVE_JOB = 1;
     pthread_cond_signal(&WCOND);
     pthread_mutex_unlock(&WMTX);
+}
+
+/* Save-file render (W_KIND=4): same view snapshot, fresh full-bleed render
+ * at the chosen size/AA on the worker, progress via notify(9), file write
+ * and notify(10) at the end. UI stays responsive, Esc cancels. */
+static void request_save(int sw, int sh, int saa, int sfmt,
+                         const char *path) {
+    JOB_ACTIVE = 1;
+    SAVE_RUN = 1;
+    SAVE_W = sw; SAVE_H = sh; SAVE_AA = saa;
+    snprintf(SAVE_PATH, sizeof SAVE_PATH, "%s", path);
+    SAVE_MSG[0] = 0;
+    busy_on();
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Saving %dx%d AA%dx...",
+             sw, sh, saa);
+    printf("save: rendering %dx%d AA%dx -> %s\n", sw, sh, saa, path);
+    pthread_mutex_lock(&WMTX);
+    W_GEN++;
+    W_KIND = 4;
+    W_CX = CX; W_CY = CY; W_HALF = HALF;
+    W_MI = eff_mi(); W_PAL = PAL_I; W_F32 = PREC_F32;
+    W_JUL = JULIA; W_JCX = JCX; W_JCY = JCY;
+    W_SW = sw; W_SH = sh; W_SAA = saa; W_SFMT = sfmt;
+    snprintf(W_SPATH, sizeof W_SPATH, "%s", path);
+    W_PROG_D = 0; W_PROG_T = 0; /* bar starts at 0%, not stale 100% */
+    W_CANCEL = 0;
+    W_HAVE_JOB = 1;
+    pthread_cond_signal(&WCOND);
+    pthread_mutex_unlock(&WMTX);
+    open_save_dialog();
 }
 
 static void request_anim(void) {
@@ -1436,50 +1752,59 @@ static void menu_run(int top, int idx, int *need, int *done) {
 
 static int tbtn(Display *d, Window win, GC gc, XFontStruct *fs,
                 int x, int y, const char *label, int disabled, int id) {
-    int tw = fs ? XTextWidth(fs, label, (int)strlen(label)) : 40;
+    int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
     int w = tw + 16;
     if (TRE_N < (int)(sizeof TRECS / sizeof TRECS[0]))
         TRECS[TRE_N++] = (TRect){x, y, w, 24, id};
-    XSetForeground(d, gc, disabled ? 0xC0C0C0 : 0xFFFFFF);
-    XFillRectangle(d, win, gc, x, y, (unsigned)w, 24);
-    XSetForeground(d, gc, disabled ? 0x808080 : 0x000000);
-    XDrawRectangle(d, win, gc, x, y, (unsigned)w - 1, 23);
+    round_btn(d, win, gc, x, y, w, 24,
+              disabled ? COL_DIS_BG : COL_BTN, COL_LINE);
+    XSetForeground(d, gc, disabled ? COL_DIS_TXT : COL_TXT);
     if (fs)
-        XDrawString(d, win, gc, x + 8, y + 17, label,
-                    (int)strlen(label));
+        ui_draw_text(d, win, gc, x + 8, y + 17, label,
+                     (int)strlen(label),
+                     disabled ? COL_DIS_TXT : COL_TXT, 0);
     return w;
 }
 
 static int tradio(Display *d, Window win, GC gc, XFontStruct *fs,
                   int x, int y, const char *label, int on, int disabled,
                   int id) {
-    int tw = fs ? XTextWidth(fs, label, (int)strlen(label)) : 40;
+    int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
     int w = 20 + tw + 8;
     if (TRE_N < (int)(sizeof TRECS / sizeof TRECS[0]))
         TRECS[TRE_N++] = (TRect){x, y + 4, w, 16, id};
-    XSetForeground(d, gc, disabled ? 0x808080 : 0x000000);
-    XDrawArc(d, win, gc, x, y + 5, 12, 12, 0, 360 * 64);
-    if (on) XFillArc(d, win, gc, x + 3, y + 8, 7, 7, 0, 360 * 64);
+    XSetForeground(d, gc, disabled ? COL_DIS_TXT : COL_TXT);
+    {
+        int asc;
+        if (G_XFT_OK && G_XFT)
+            asc = ((XftFontMetrics *)G_XFT)->ascent;
+        else
+            asc = fs ? fs->ascent : 10;
+        int cy = y + 17 - asc / 2; /* ring center on the text middle */
+        XDrawArc(d, win, gc, x, cy - 6, 12, 12, 0, 360 * 64);
+        if (on) XFillArc(d, win, gc, x + 3, cy - 3, 6, 6, 0, 360 * 64);
+    }
     if (fs)
-        XDrawString(d, win, gc, x + 20, y + 17, label,
-                    (int)strlen(label));
+        ui_draw_text(d, win, gc, x + 20, y + 17, label,
+                     (int)strlen(label),
+                     disabled ? COL_DIS_TXT : COL_TXT, 0);
     return w;
 }
 
 static int tlabel(Display *d, Window win, GC gc, XFontStruct *fs,
                   int x, int y, const char *label) {
-    int tw = fs ? XTextWidth(fs, label, (int)strlen(label)) : 40;
+    int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
     XSetForeground(d, gc, 0x000000);
     if (fs)
-        XDrawString(d, win, gc, x, y + 17, label, (int)strlen(label));
+        ui_draw_text(d, win, gc, x, y + 17, label, (int)strlen(label), 0x000000, 0);
     return tw + 6;
 }
 
 static void draw_toolbar(Display *d, Window win, GC gc, XFontStruct *fs) {
     TRE_N = 0;
-    XSetForeground(d, gc, 0xE0E0E0);
+    XSetForeground(d, gc, COL_BAR);
     XFillRectangle(d, win, gc, 0, MENU_H, (unsigned)VW, TOOL_H);
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_TXT);
     char itl[48], aal[8];
     snprintf(itl, sizeof itl, MI_AUTO_ON ? "%d (auto)" : "%d (man)",
              eff_mi());
@@ -1511,7 +1836,7 @@ static void draw_toolbar(Display *d, Window win, GC gc, XFontStruct *fs) {
         snprintf(jl, sizeof jl, "Julia: %s", JULIA ? "on" : "off");
         x += tbtn(d, win, gc, fs, x, y1, jl, 0, T_JULIA) + 6;
     }
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_LINE);
     XDrawLine(d, win, gc, 0, MENU_H + TOOL_H - 1, VW, MENU_H + TOOL_H - 1);
 }
 
@@ -1538,7 +1863,7 @@ static const char *POP_AA[] = {"1x", "2x", "4x", "8x"};
 static void pop_geom(XFontStruct *fs) {
     int w = 0;
     for (int i = 0; i < POP_N; i++) {
-        int iw = fs ? XTextWidth(fs, POP_ITEMS[i], (int)strlen(POP_ITEMS[i])) : 40;
+        int iw = fs ? ui_text_width(POP_ITEMS[i], (int)strlen(POP_ITEMS[i]), 0) : 40;
         if (iw > w) w = iw;
     }
     POP_W = w + 20;
@@ -1559,15 +1884,16 @@ static void draw_pop(Display *d, Window win, GC gc, XFontStruct *fs) {
     if (!POP_OPEN || !fs) return;
     pop_geom(fs);
     int n = POP_N;
-    XSetForeground(d, gc, 0xFFFFFF);
+    XSetForeground(d, gc, COL_BTN);
     XFillRectangle(d, win, gc, POP_X, POP_Y,
                    (unsigned)POP_W, (unsigned)(n * MENU_LH + 4));
-    XSetForeground(d, gc, 0x000000);
+    XSetForeground(d, gc, COL_LINE);
     XDrawRectangle(d, win, gc, POP_X, POP_Y,
                    (unsigned)POP_W - 1, (unsigned)(n * MENU_LH + 3));
+    XSetForeground(d, gc, COL_TXT);
     for (int i = 0; i < n; i++)
-        XDrawString(d, win, gc, POP_X + 10, POP_Y + i * MENU_LH + 16,
-                    POP_ITEMS[i], (int)strlen(POP_ITEMS[i]));
+        ui_draw_text(d, win, gc, POP_X + 10, POP_Y + i * MENU_LH + 16,
+                     POP_ITEMS[i], (int)strlen(POP_ITEMS[i]), COL_TXT, 0);
 }
 
 /* Present FRAME without flicker: compose everything on an offscreen
@@ -1581,6 +1907,7 @@ static int BXW = 0, BXH = 0, COPY_ONLY = 0;
 static void ensure_backing(void) {
     if (BACKING && BXW == VW && BXH == VH) return;
     if (BACKING) { XFreePixmap(G_D, BACKING); BACKING = None; }
+    xft_draw_free(&XD_MAIN);
     if (G_IMG) { XDestroyImage(G_IMG); G_IMG = NULL; XBUF = NULL; }
     XBUF = malloc((size_t)VW * VH * 4);
     if (!XBUF) return;
@@ -1592,12 +1919,14 @@ static void ensure_backing(void) {
     if (!BACKING) {
         XDestroyImage(G_IMG); G_IMG = NULL; XBUF = NULL; return;
     }
+    XD_MAIN = xft_draw_new(BACKING);
     BXW = VW; BXH = VH;
 }
 
 static void show_frame(int fresh) {
     pthread_mutex_lock(&FMTX);
     ensure_backing();
+    XD_CUR = XD_MAIN;
     if (fresh && XBUF && G_IMG && BACKING) {
         for (int i = 0; i < VW * VH; i++) {
             XBUF[4*i+0] = FRAME[3*i+2]; /* B */
@@ -1785,6 +2114,89 @@ static void bench_job(int gen, int pal, int f32) {
     if (cur) notify(4, 0, 0);
 }
 
+/* Slice finished: save-file progress only (pixels stay in the private
+ * buffer until the file write, so nothing flashes on screen). */
+static void save_slice_done(int y0, int y1, void *ctx) {
+    (void)y0; (void)y1;
+    VCtx *c = (VCtx *)ctx;
+    pthread_mutex_lock(&WMTX);
+    if (W_GEN != c->gen) { pthread_mutex_unlock(&WMTX); return; }
+    c->done++;
+    W_PROG_D = c->done;
+    W_PROG_T = c->tot;
+    pthread_mutex_unlock(&WMTX);
+    notify(9, 0, 0);
+}
+
+static void save_job(int gen, double cx, double cy, double half,
+                     int mi, int pal, int saa, int f32,
+                     int jul, double jcx, double jcy,
+                     int sw, int sh, int sfmt, const char *spath) {
+    unsigned char *priv = malloc((size_t)sw * sh * 3);
+    if (!priv) {
+        pthread_mutex_lock(&WMTX);
+        int cur = (W_GEN == gen);
+        if (cur) snprintf(W_RES, sizeof W_RES, "save: out of memory");
+        pthread_mutex_unlock(&WMTX);
+        if (cur) notify(10, 0, 0);
+        return;
+    }
+    int s_tot = mi / 500; /* cancel latency scales with iterations,
+                             like the view job */
+    if (s_tot < 4) s_tot = 4;
+    if (s_tot > 64) s_tot = 64;
+    if (s_tot > sh) s_tot = sh;
+    if (s_tot < 1) s_tot = 1;
+    VCtx ctx = {gen, 0, s_tot};
+    int ok = render_job_slices(priv, sw, sh, cx, cy, half, mi, mi, pal, saa,
+                               f32, jul, jcx, jcy, 0, sh,
+                               save_slice_done, &ctx, gen, s_tot);
+    int cur, cancelled;
+    pthread_mutex_lock(&WMTX);
+    cur = (W_GEN == gen);
+    cancelled = W_CANCEL && cur;
+    pthread_mutex_unlock(&WMTX);
+    int rc = -1;
+    if (ok && cur && !cancelled) {
+        rc = (sfmt == 1) ? save_jpg(spath, priv, sw, sh) :
+             (sfmt == 2) ? save_ppm(spath, priv, sw, sh) :
+                           save_png(spath, priv, sw, sh);
+    }
+    free(priv);
+    pthread_mutex_lock(&WMTX);
+    cur = (W_GEN == gen);
+    cancelled = W_CANCEL && cur;
+    if (cur) {
+        if (rc == 0)
+            snprintf(W_RES, sizeof W_RES, "saved %.180s %dx%d AA%dx",
+                     spath, sw, sh, saa);
+        else if (cancelled || !ok)
+            snprintf(W_RES, sizeof W_RES, "save %dx%d AA%dx cancelled",
+                     sw, sh, saa);
+        else
+            snprintf(W_RES, sizeof W_RES, "save %dx%d AA%dx FAILED",
+                     sw, sh, saa);
+    }
+    pthread_mutex_unlock(&WMTX);
+    printf("save: %s\n", cur ? W_RES : "superseded");
+    if (cur) notify(10, 0, 0);
+}
+
+/* W_KIND=4 snapshot copy (worker already owns WMTX discipline here via
+ * the job snapshot): reads the save params and runs the file render. */
+static void save_job_from_w(int gen, double cx, double cy, double half,
+                            int mi, int pal, int f32,
+                            int jul, double jcx, double jcy) {
+    int sw, sh, saa, sfmt;
+    char spath[1024];
+    pthread_mutex_lock(&WMTX);
+    sw = W_SW; sh = W_SH; saa = W_SAA; sfmt = W_SFMT;
+    snprintf(spath, sizeof spath, "%s", W_SPATH);
+    pthread_mutex_unlock(&WMTX);
+    save_job(gen, cx, cy, half, mi, pal, saa, f32,
+             jul, jcx, jcy, sw, sh, sfmt, spath);
+}
+
 static void anim_job(int gen, double sx, double sy, double ss, int n,
                      int pal, int f32,
                      int jul, double jcx, double jcy, int w, int h) {
@@ -1904,6 +2316,8 @@ static void *worker_main(void *arg) {
         if (kind == 0) view_job(gen, cx, cy, half, mi, pal, aa, f32,
                                 jul, jcx, jcy, w, h);
         else if (kind == 1) bench_job(gen, pal, f32);
+        else if (kind == 4) save_job_from_w(gen, cx, cy, half, mi, pal, f32,
+                                           jul, jcx, jcy);
         else if (kind == 2) anim_job(gen, sx, sy, ss, an, pal, f32,
                                      jul, jcx, jcy, w, h);
         else preview_job(gen, cx, cy, half, mi, pal, f32,
@@ -2010,6 +2424,24 @@ static void on_notify(long code, long p1, long p2) {
         show_frame(1);
     } else if (code == 7) { /* preview ready: front already swapped */
         show_frame(1);
+    } else if (code == 9) { /* save-file progress */
+        int dd, tt;
+        pthread_mutex_lock(&WMTX);
+        dd = W_PROG_D; tt = W_PROG_T;
+        pthread_mutex_unlock(&WMTX);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "Saving %dx%d AA%dx... %d%%",
+                 SAVE_W, SAVE_H, SAVE_AA, tt ? 100 * dd / tt : 0);
+        if (SW) paint_save_dialog();
+    } else if (code == 10) { /* save-file done (or cancelled) */
+        pthread_mutex_lock(&WMTX);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", W_RES);
+        snprintf(SAVE_MSG, sizeof SAVE_MSG, "%s", W_RES);
+        pthread_mutex_unlock(&WMTX);
+        printf("%s\n", STATUS_MSG);
+        JOB_ACTIVE = 0;
+        SAVE_RUN = 0;
+        busy_off();
+        if (SW) paint_save_dialog();
     } else if (code == 8) { /* bench colored preview ready */
         PREVIEW_HAVE = 1;
         if (PVIMG && PREVIEW_BUF) {
@@ -2138,19 +2570,24 @@ static int bench_history(HBar *out, int cap) {
 }
 
 static int bbtn(Display *d, Window win, GC gc, XFontStruct *fs,
-                int x, int y, const char *label, int disabled, int id) {
-    int tw = fs ? XTextWidth(fs, label, (int)strlen(label)) : 40;
+                int x, int y, const char *label, int disabled, int primary,
+                int id) {
+    int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
     int w = tw + 16;
     BB[id - BB_START].x = x; BB[id - BB_START].y = y;
     BB[id - BB_START].w = w; BB[id - BB_START].h = 26;
     BB[id - BB_START].id = id;
-    XSetForeground(d, gc, disabled ? 0xC0C0C0 : 0xFFFFFF);
-    XFillRectangle(d, win, gc, x, y, (unsigned)w, 26);
-    XSetForeground(d, gc, disabled ? 0x808080 : 0x000000);
-    XDrawRectangle(d, win, gc, x, y, (unsigned)w - 1, 25);
+    round_btn(d, win, gc, x, y, w, 26,
+              disabled ? COL_DIS_BG :
+                  (primary ? COL_ACCENT : COL_BTN),
+              primary && !disabled ? COL_ACCENT : COL_LINE);
+    XSetForeground(d, gc, disabled ? COL_DIS_TXT :
+                      (primary ? COL_ON_ACCENT : COL_TXT));
     if (fs)
-        XDrawString(d, win, gc, x + 8, y + 18, label,
-                    (int)strlen(label));
+        ui_draw_text(d, win, gc, x + 8, y + 18, label,
+                     (int)strlen(label),
+                     disabled ? COL_DIS_TXT :
+                         (primary ? COL_ON_ACCENT : COL_TXT), 0);
     return w;
 }
 
@@ -2160,11 +2597,14 @@ static void paint_bench_dialog(void) {
     GC gc = G_GC;
     XFontStruct *fs = G_FS;
     if (!BPIX || BPW != BD_W || BPH != BD_H) {
-        if (BPIX) XFreePixmap(d, BPIX);
+        if (BPIX) { XFreePixmap(d, BPIX); BPIX = None; }
+        xft_draw_free(&XD_BENCH);
         BPIX = XCreatePixmap(d, BW, BD_W, BD_H,
                              (unsigned)DefaultDepth(d, G_SCR));
         BPW = BD_W; BPH = BD_H;
+        XD_BENCH = xft_draw_new(BPIX);
     }
+    XD_CUR = XD_BENCH;
     XSetForeground(d, gc, 0xFFFFFF);
     XFillRectangle(d, BPIX, gc, 0, 0, BD_W, BD_H);
     XSetForeground(d, gc, 0x000000);
@@ -2175,10 +2615,9 @@ static void paint_bench_dialog(void) {
         snprintf(l2, sizeof l2,
                  "10915 max iter, scale 1.0453474311811176e-04, CPU %s - min 8 s.",
                  PREC_F32 ? "32-bit" : "64-bit");
-        XDrawString(d, BPIX, gc, 12, 22, "Benchmark - standard workload",
-                    29);
-        XDrawString(d, BPIX, gc, 12, 40, l1, (int)strlen(l1));
-        XDrawString(d, BPIX, gc, 12, 56, l2, (int)strlen(l2));
+        ui_draw_centered(d, BPIX, gc, "Benchmark", 22, BD_W, COL_TXT, 1);
+        ui_draw_text(d, BPIX, gc, 12, 40, l1, (int)strlen(l1), 0x000000, 0);
+        ui_draw_text(d, BPIX, gc, 12, 56, l2, (int)strlen(l2), 0x000000, 0);
     }
     /* preview box 480x270 (quarter pixels of 960x540) */
     XDrawRectangle(d, BPIX, gc, 70, 76, 480, 270);
@@ -2196,8 +2635,8 @@ static void paint_bench_dialog(void) {
         XSetForeground(d, gc, 0x000000);
         if (fs) {
             const char *w = "rendering preview...";
-            XDrawString(d, BPIX, gc, 71 + 240 - 9 * 5, 77 + 135, w,
-                        (int)strlen(w));
+            ui_draw_text(d, BPIX, gc, 71 + 240 - 9 * 5, 77 + 135, w,
+                         (int)strlen(w), 0x000000, 0);
         }
     }
     if (fs) {
@@ -2208,15 +2647,15 @@ static void paint_bench_dialog(void) {
             snprintf(pg, sizeof pg, "done.");
         else
             snprintf(pg, sizeof pg, "ready.");
-        XDrawString(d, BPIX, gc, 12, 368, pg, (int)strlen(pg));
+        ui_draw_text(d, BPIX, gc, 12, 368, pg, (int)strlen(pg), 0x000000, 0);
         if (HAVE_RESULT) {
             snprintf(rs, sizeof rs, "%.1f Mpixel/s - %d frames 960x540 AA1x in %.2f s on %.100s (%s)",
                      LR_RPS, LR_FR, LR_SECS, LR_DEV,
                      LR_F32 ? "32-bit" : "64-bit");
-            XDrawString(d, BPIX, gc, 12, 388, rs, (int)strlen(rs));
+            ui_draw_text(d, BPIX, gc, 12, 388, rs, (int)strlen(rs), 0x000000, 0);
         }
-        XDrawString(d, BPIX, gc, 12, 420, "Confronto prestazioni (MPixel/s)",
-                    32);
+        ui_draw_text(d, BPIX, gc, 12, 420, "Confronto prestazioni (MPixel/s)",
+                     32, 0x000000, 0);
     }
     /* history chart: windows-c reference bars + local bests + current */
     {
@@ -2289,17 +2728,17 @@ static void paint_bench_dialog(void) {
             int bw = (int)(bars[i].best * sc);
             if (bw < 2 && bars[i].best > 0) bw = 2; /* always visible */
             int is_cur = !strncmp(bars[i].label, "Risultato", 9);
-            XSetForeground(d, gc, is_cur ? 0x2471A1 :
+            XSetForeground(d, gc, is_cur ? COL_ACCENT :
                              (is_gpu[i] ? 0xE27E22 : 0x708090));
             XFillRectangle(d, BPIX, gc, 210, y, (unsigned)bw, 16);
             XSetForeground(d, gc, 0x000000);
             if (fs) {
                 char lb[40], vb[32];
                 snprintf(lb, sizeof lb, "%.28s", bars[i].label);
-                XDrawString(d, BPIX, gc, 12, y + 13, lb, (int)strlen(lb));
+                ui_draw_text(d, BPIX, gc, 12, y + 13, lb, (int)strlen(lb), 0x000000, 0);
                 snprintf(vb, sizeof vb, "%.1f", bars[i].best);
-                XDrawString(d, BPIX, gc, 214 + bw, y + 13, vb,
-                            (int)strlen(vb));
+                ui_draw_text(d, BPIX, gc, 214 + bw, y + 13, vb,
+                             (int)strlen(vb), 0x000000, 0);
             }
         }
         XSetForeground(d, gc, 0xC0C0C0);
@@ -2310,10 +2749,10 @@ static void paint_bench_dialog(void) {
     {
         int x = 20;
         x += bbtn(d, BPIX, gc, fs, x, 648, BENCH_RUN ? "Cancel" : "Start",
-                  0, BB_START) + 10;
-        x += bbtn(d, BPIX, gc, fs, x, 648, "Save CSV", !HAVE_RESULT,
+                  0, !BENCH_RUN, BB_START) + 10;
+        x += bbtn(d, BPIX, gc, fs, x, 648, "Save CSV", !HAVE_RESULT, 0,
                   BB_CSV) + 10;
-        bbtn(d, BPIX, gc, fs, 490, 648, "Close", 0, BB_CLOSE);
+        bbtn(d, BPIX, gc, fs, 490, 648, "Close", 0, 0, BB_CLOSE);
     }
     XCopyArea(d, BPIX, BW, gc, 0, 0, BD_W, BD_H, 0, 0);
     XFlush(d);
@@ -2325,7 +2764,7 @@ static void open_bench_dialog(void) {
         request_bench();
         return;
     }
-    BW = XCreateSimpleWindow(G_D, RootWindow(G_D, G_SCR), 120, 80,
+    BW = XCreateSimpleWindow(G_D, RootWindow(G_D, G_SCR), 0, 0,
                              BD_W, BD_H, 1,
                              BlackPixel(G_D, G_SCR), WhitePixel(G_D, G_SCR));
     XStoreName(G_D, BW, "Benchmark - MandelF linux-c");
@@ -2339,6 +2778,7 @@ static void open_bench_dialog(void) {
     sh->min_height = sh->max_height = BD_H;
     XSetWMNormalHints(G_D, BW, sh);
     XFree(sh);
+    place_centered(BW, BD_W, BD_H);
     XMapRaised(G_D, BW);
     if (!PREVIEW_BUF)
         PREVIEW_BUF = malloc((size_t)BENCH_W * BENCH_H * 3);
@@ -2357,6 +2797,7 @@ static void close_bench_dialog(void) {
     XDestroyWindow(G_D, BW);
     BW = None;
     if (BPIX) { XFreePixmap(G_D, BPIX); BPIX = None; }
+    xft_draw_free(&XD_BENCH);
 }
 
 static void bench_event(XEvent *e) {
@@ -2397,6 +2838,355 @@ static void bench_event(XEvent *e) {
         }
     } else if (e->type == ClientMessage) {
         close_bench_dialog(); /* WM_DELETE_WINDOW */
+    }
+}
+
+/* --- save-file dialog (ONE native screen: size + AA + file name), then the
+ * same window turns into the progress window during the worker render
+ * (W_KIND=4). ASCII-only text (core X11 fonts). Esc cancels. --- */
+#define SD_W 460
+#define SD_H 272
+static Pixmap SPIX = None;
+enum { SS_GO = 201, SS_BROWSE, SS_CLOSE };
+static TRect SB[3];
+/* option rows (set by paint, used for hit-testing) */
+static TRect SBR = {90, 50, 250, 24, 0}; /* size button */
+static TRect ABR = {90, 82, 250, 24, 0}; /* AA button */
+static TRect ENR = {90, 114, 270, 24, 0}; /* name entry */
+static int SPOP_X = 0, SPOP_Y = 0, SPOP_W = 0, SPOP_ROWH = 20, SPOP_N = 0;
+
+static void save_size_label(char *out, size_t n) {
+    if (SAVE_W == VW && SAVE_H == VH)
+        snprintf(out, n, "Vista corrente %dx%d", VW, VH);
+    else {
+        size_t i;
+        for (i = 0; i < sizeof SAVE_SIZES / sizeof SAVE_SIZES[0]; i++)
+            if (SAVE_SIZES[i].w == SAVE_W && SAVE_SIZES[i].h == SAVE_H) break;
+        if (i < sizeof SAVE_SIZES / sizeof SAVE_SIZES[0])
+            snprintf(out, n, "%s", SAVE_SIZES[i].label);
+        else
+            snprintf(out, n, "Custom %dx%d", SAVE_W, SAVE_H);
+    }
+}
+
+static void save_aa_label(char *out, size_t n) {
+    if (SAVE_AA == AA)
+        snprintf(out, n, "Come vista (AA%dx)", AA);
+    else if (SAVE_AA == 1)
+        snprintf(out, n, "AA 1x (off)");
+    else
+        snprintf(out, n, "AA %dx", SAVE_AA);
+}
+
+/* Draw the row button or the name entry box. */
+static void save_button(Display *d, GC gc, XFontStruct *fs, TRect *r,
+                        const char *txt) {
+    round_btn(d, SPIX, gc, r->x, r->y, r->w, r->h, COL_BTN, COL_LINE);
+    XSetForeground(d, gc, COL_TXT);
+    if (fs && txt)
+        ui_draw_text(d, SPIX, gc, r->x + 8, r->y + 17,
+                 txt, (int)strlen(txt), COL_TXT, 0);
+}
+
+/* Draw the name entry text (tail clipped to the box) with a caret. */
+static void save_entry_text(Display *d, GC gc, XFontStruct *fs) {
+    if (!fs) return;
+    const char *s = SAVE_NAME;
+    int len = (int)strlen(s), start = 0;
+    while (start < len &&
+           ui_text_width(s + start, len - start, 0) > ENR.w - 10) start++;
+    ui_draw_text(d, SPIX, gc, ENR.x + 5, ENR.y + 17,
+               s + start, len - start, COL_TXT, 0);
+    if (SAVE_FOCUS) {
+        int tw = ui_text_width(s + start, len - start, 0);
+        XDrawLine(d, SPIX, gc, ENR.x + 5 + tw + 1, ENR.y + 5,
+                  ENR.x + 5 + tw + 1, ENR.y + 19);
+    }
+}
+
+/* Open option dropdown under the size (which=1) or AA (which=2) button. */
+static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
+    if (!SAVE_POP || !fs) return;
+    int n = (SAVE_POP == 1) ? 6 : 5;
+    int bx = (SAVE_POP == 1) ? SBR.x : ABR.x;
+    int by = (SAVE_POP == 1) ? SBR.y + SBR.h : ABR.y + ABR.h;
+    SPOP_X = bx; SPOP_Y = by; SPOP_W = SBR.w; SPOP_N = n;
+    XSetForeground(d, gc, COL_BTN);
+    XFillRectangle(d, SPIX, gc, bx, by,
+                   (unsigned)SPOP_W, (unsigned)(n * SPOP_ROWH + 4));
+    XSetForeground(d, gc, COL_LINE);
+    XDrawRectangle(d, SPIX, gc, bx, by,
+                   (unsigned)SPOP_W - 1, (unsigned)(n * SPOP_ROWH + 3));
+    XSetForeground(d, gc, COL_TXT);
+    for (int i = 0; i < n; i++) {
+        char lb[64];
+        if (SAVE_POP == 1) {
+            if (i == 0) snprintf(lb, sizeof lb, "Vista corrente %dx%d",
+                                 VW, VH);
+            else snprintf(lb, sizeof lb, "%s", SAVE_SIZES[i - 1].label);
+        } else {
+            if (i == 0) snprintf(lb, sizeof lb, "Come vista (AA%dx)", AA);
+            else if (i == 1) snprintf(lb, sizeof lb, "AA 1x (off)");
+            else snprintf(lb, sizeof lb, "AA %dx", 1 << i);
+        }
+        ui_draw_text(d, SPIX, gc, bx + 8, by + i * SPOP_ROWH + 16,
+                     lb, (int)strlen(lb), COL_TXT, 0);
+    }
+}
+
+/* Pick from the open dropdown; returns 1 when a row was hit. */
+static int save_pop_pick(int px, int py) {
+    if (!SAVE_POP) return 0;
+    if (px < SPOP_X || px >= SPOP_X + SPOP_W || py < SPOP_Y ||
+        py >= SPOP_Y + SPOP_N * SPOP_ROWH + 4) return 0;
+    int i = (py - SPOP_Y) / SPOP_ROWH;
+    if (i < 0 || i >= SPOP_N) return 0;
+    if (SAVE_POP == 1) {
+        if (i == 0) { SAVE_W = VW; SAVE_H = VH; }
+        else { SAVE_W = SAVE_SIZES[i - 1].w; SAVE_H = SAVE_SIZES[i - 1].h; }
+    } else {
+        SAVE_AA = (i == 0) ? AA : (i == 1) ? 1 : 1 << i;
+    }
+    if (!SAVE_NAME_EDITED) save_default_name();
+    SAVE_POP = 0;
+    return 1;
+}
+
+static void save_dlg_button(Display *d, GC gc, XFontStruct *fs, TRect *r,
+                            const char *txt, int primary) {
+    round_btn(d, SPIX, gc, r->x, r->y, r->w, r->h,
+              primary ? COL_ACCENT : COL_BTN,
+              primary ? COL_ACCENT : COL_LINE);
+    XSetForeground(d, gc, primary ? COL_ON_ACCENT : COL_TXT);
+    if (fs)
+        ui_draw_text(d, SPIX, gc, r->x + 8, r->y + 18,
+                     txt, (int)strlen(txt),
+                     primary ? COL_ON_ACCENT : COL_TXT, 0);
+}
+
+static void paint_save_dialog(void) {
+    if (!SW) return;
+    Display *d = G_D;
+    GC gc = G_GC;
+    XFontStruct *fs = G_FS;
+    if (!SPIX) {
+        SPIX = XCreatePixmap(d, SW, SD_W, SD_H,
+                             (unsigned)DefaultDepth(d, G_SCR));
+        if (!SPIX) return;
+        XD_SAVE = xft_draw_new(SPIX);
+    }
+    XD_CUR = XD_SAVE;
+    XSetForeground(d, gc, 0xFFFFFF);
+    XFillRectangle(d, SPIX, gc, 0, 0, SD_W, SD_H);
+    XSetForeground(d, gc, 0x000000);
+    if (SAVE_RUN) {
+        /* progress phase: same window, bar + Cancel */
+        if (fs) {
+            char l1[160], l2[64];
+            const char *base = strrchr(SAVE_PATH, '/');
+            base = base ? base + 1 : SAVE_PATH;
+            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
+            snprintf(l1, sizeof l1, "Rendering %dx%d AA%dx -> %.80s",
+                     SAVE_W, SAVE_H, SAVE_AA, base);
+            ui_draw_text(d, SPIX, gc, 12, 52, l1, (int)strlen(l1), 0x000000, 0);
+            int dd, tt, pct;
+            pthread_mutex_lock(&WMTX);
+            dd = W_PROG_D; tt = W_PROG_T;
+            pthread_mutex_unlock(&WMTX);
+            pct = tt ? 100 * dd / tt : 0;
+            XSetForeground(d, gc, COL_LINE);
+            XDrawRectangle(d, SPIX, gc, 20, 72, 400, 18);
+            XSetForeground(d, gc, COL_DIS_BG);
+            XFillRectangle(d, SPIX, gc, 21, 73, 398, 16);
+            if (pct > 0) {
+                XSetForeground(d, gc, COL_ACCENT);
+                XFillRectangle(d, SPIX, gc, 21, 73,
+                               (unsigned)(398 * pct / 100), 16);
+            }
+            XSetForeground(d, gc, COL_TXT);
+            snprintf(l2, sizeof l2, "%d%% (Esc cancels)", pct);
+            ui_draw_text(d, SPIX, gc, 12, 114, l2, (int)strlen(l2), 0x000000, 0);
+        }
+        SB[0].x = SD_W / 2 - 30; SB[0].y = 216;
+        SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
+        SB[1].w = 0;
+        SB[2].w = 0;
+        save_dlg_button(d, gc, fs, &SB[0], "Cancel", 0);
+    } else if (SAVE_MSG[0]) {
+        /* done phase: result + Close */
+        if (fs) {
+            char l2[200];
+            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
+            snprintf(l2, sizeof l2, "%.110s", SAVE_MSG);
+            ui_draw_text(d, SPIX, gc, 12, 84, l2, (int)strlen(l2), 0x000000, 0);
+        }
+        SB[0].x = SD_W / 2 - 30; SB[0].y = 216;
+        SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
+        SB[1].w = 0;
+        SB[2].w = 0;
+        save_dlg_button(d, gc, fs, &SB[0], "Close", 0);
+    } else {
+        /* options phase: size + AA + file name, Save/Cancel */
+        if (fs) {
+            char lb[64], info[160];
+            double mp = (double)SAVE_W * SAVE_H *
+                        SAVE_AA * SAVE_AA / 1e6;
+            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
+            ui_draw_text(d, SPIX, gc, 12, 67, "Size:", 5, 0x000000, 0);
+            save_size_label(lb, sizeof lb);
+            save_button(d, gc, fs, &SBR, lb);
+            ui_draw_text(d, SPIX, gc, 12, 99, "AA:", 3, 0x000000, 0);
+            save_aa_label(lb, sizeof lb);
+            save_button(d, gc, fs, &ABR, lb);
+            ui_draw_text(d, SPIX, gc, 12, 131, "File:", 5, 0x000000, 0);
+            save_button(d, gc, fs, &ENR, NULL);
+            save_entry_text(d, gc, fs);
+            SB[2].x = 368; SB[2].y = 114;
+            SB[2].w = 80; SB[2].h = 24; SB[2].id = SS_BROWSE;
+            save_dlg_button(d, gc, fs, &SB[2], "Browse", 0);
+            snprintf(info, sizeof info,
+                     "%dx%d AA%dx = %.1f MPixel samples - fmt by extension",
+                     SAVE_W, SAVE_H, SAVE_AA, mp);
+            ui_draw_text(d, SPIX, gc, 12, 168, info, (int)strlen(info), 0x000000, 0);
+            ui_draw_text(d, SPIX, gc, 12, 188, "Return = Save, Esc = Cancel",
+                         24, 0x000000, 0);
+        }
+        save_pop_paint(d, gc, fs); /* dropdown on top */
+        SB[0].x = 90; SB[0].y = 220;
+        SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_GO;
+        SB[1].x = 370; SB[1].y = 220;
+        SB[1].w = 66; SB[1].h = 26; SB[1].id = SS_CLOSE;
+        save_dlg_button(d, gc, fs, &SB[0], "Save", 1);
+        save_dlg_button(d, gc, fs, &SB[1], "Cancel", 0);
+    }
+    XCopyArea(d, SPIX, SW, gc, 0, 0, SD_W, SD_H, 0, 0);
+    XFlush(d);
+}
+
+static void open_save_dialog(void) {
+    if (SW) {
+        XRaiseWindow(G_D, SW);
+        paint_save_dialog();
+        return;
+    }
+    SW = XCreateSimpleWindow(G_D, RootWindow(G_D, G_SCR), 0, 0,
+                             SD_W, SD_H, 1,
+                             BlackPixel(G_D, G_SCR), WhitePixel(G_D, G_SCR));
+    XStoreName(G_D, SW, "Save image - MandelF linux-c");
+    XSelectInput(G_D, SW, ExposureMask | ButtonPressMask | KeyPressMask |
+                 StructureNotifyMask);
+    Atom wm = XInternAtom(G_D, "WM_DELETE_WINDOW", False);
+    XSetWMProtocols(G_D, SW, &wm, 1);
+    XSizeHints *sh = XAllocSizeHints();
+    sh->flags = PMinSize | PMaxSize;
+    sh->min_width = sh->max_width = SD_W;
+    sh->min_height = sh->max_height = SD_H;
+    XSetWMNormalHints(G_D, SW, sh);
+    XFree(sh);
+    place_centered(SW, SD_W, SD_H);
+    XMapRaised(G_D, SW);
+    paint_save_dialog();
+}
+
+static void close_save_dialog(void) {
+    if (!SW) return;
+    if (SAVE_RUN) {
+        pthread_mutex_lock(&WMTX);
+        W_CANCEL = 1;
+        pthread_mutex_unlock(&WMTX);
+    }
+    XDestroyWindow(G_D, SW);
+    SW = None;
+    if (SPIX) { XFreePixmap(G_D, SPIX); SPIX = None; }
+    xft_draw_free(&XD_SAVE);
+}
+
+static int save_btn_hit(TRect *r, int px, int py) {
+    return r->w > 0 && px >= r->x && px < r->x + r->w &&
+           py >= r->y && py < r->y + r->h;
+}
+
+/* Browse: native file picker for WHERE (folder + name); fills the box. */
+static void save_browse(void) {
+    char path[1024];
+    if (!zenity_file(path, sizeof path, 1, "Save image",
+                     SAVE_NAME[0] ? SAVE_NAME : "mandelf.png",
+                     "--file-filter='PNG image | *.png' "
+                     "--file-filter='JPEG image | *.jpg *.jpeg' "
+                     "--file-filter='PPM image | *.ppm *.pgm'")) return;
+    snprintf(SAVE_NAME, sizeof SAVE_NAME, "%s", path);
+    SAVE_NAME_EDITED = 1;
+    SAVE_FOCUS = 1;
+}
+
+static void save_event(XEvent *e) {
+    if (e->type == Expose) {
+        paint_save_dialog();
+    } else if (e->type == ButtonPress) {
+        int px = e->xbutton.x, py = e->xbutton.y;
+        if (SAVE_RUN || SAVE_MSG[0]) {
+            /* progress/done phase: single button */
+            if (save_btn_hit(&SB[0], px, py)) {
+                if (SAVE_RUN) {
+                    pthread_mutex_lock(&WMTX);
+                    W_CANCEL = 1;
+                    pthread_mutex_unlock(&WMTX);
+                    paint_save_dialog();
+                } else {
+                    close_save_dialog();
+                }
+            }
+            return;
+        }
+        /* options phase */
+        if (SAVE_POP && save_pop_pick(px, py)) { paint_save_dialog(); return; }
+        SAVE_POP = 0;
+        if (save_btn_hit(&SBR, px, py)) { SAVE_POP = 1; SAVE_FOCUS = 0; }
+        else if (save_btn_hit(&ABR, px, py)) { SAVE_POP = 2; SAVE_FOCUS = 0; }
+        else if (save_btn_hit(&ENR, px, py)) { SAVE_FOCUS = 1; }
+        else if (save_btn_hit(&SB[0], px, py)) { do_save_go(); return; }
+        else if (save_btn_hit(&SB[2], px, py)) { save_browse(); paint_save_dialog(); return; }
+        else if (save_btn_hit(&SB[1], px, py)) { close_save_dialog(); return; }
+        else SAVE_FOCUS = 0;
+        paint_save_dialog();
+    } else if (e->type == KeyPress) {
+        char buf[32];
+        KeySym k;
+        int n = XLookupString(&e->xkey, buf, (int)sizeof buf - 1, &k, NULL);
+        if (k == XK_Escape) {
+            if (SAVE_RUN) {
+                pthread_mutex_lock(&WMTX);
+                W_CANCEL = 1;
+                pthread_mutex_unlock(&WMTX);
+                paint_save_dialog();
+            } else if (SAVE_POP) {
+                SAVE_POP = 0;
+                paint_save_dialog();
+            } else {
+                close_save_dialog();
+            }
+        } else if (!SAVE_RUN && !SAVE_MSG[0] && SAVE_FOCUS) {
+            if (k == XK_Return || k == XK_KP_Enter) {
+                do_save_go();
+            } else if (k == XK_BackSpace) {
+                size_t L = strlen(SAVE_NAME);
+                if (L) SAVE_NAME[L - 1] = 0;
+                SAVE_NAME_EDITED = 1;
+                paint_save_dialog();
+            } else if (n == 1 && buf[0] >= 32 && buf[0] < 127) {
+                size_t L = strlen(SAVE_NAME);
+                if (L + 1 < sizeof SAVE_NAME && G_FS &&
+                    ui_text_width(SAVE_NAME, (int)L, 0) +
+                    ui_text_width(buf, 1, 0) <= ENR.w - 10) {
+                    SAVE_NAME[L] = buf[0];
+                    SAVE_NAME[L + 1] = 0;
+                    SAVE_NAME_EDITED = 1;
+                }
+                paint_save_dialog();
+            }
+        }
+    } else if (e->type == ClientMessage) {
+        close_save_dialog(); /* WM_DELETE_WINDOW */
     }
 }
 
@@ -2483,6 +3273,43 @@ int main(int argc, char **argv) {
         free(fb);
         return 0;
     }
+    if (argc >= 2 && !strcmp(argv[1], "--diag-xft")) {
+        Display *d = XOpenDisplay(NULL);
+        if (!d) { printf("diag-xft: no X display\n"); return 1; }
+        int scr = DefaultScreen(d);
+        xft_init(d, scr);
+        printf("diag-xft: xft %s\n",
+               G_XFT_OK ? "OK (DejaVu Sans)" : "unavailable (core fallback)");
+        if (G_XFT_OK) {
+            const char *s = "Save image 123 (AA8x)";
+            XGlyphInfo e;
+            pXftTextExtentsUtf8(d, G_XFT, (const XFTC8 *)s,
+                                (int)strlen(s), &e);
+            printf("diag-xft: width('%s')=%d xOff=%d\n", s, e.width, e.xOff);
+            Pixmap pm = XCreatePixmap(d, RootWindow(d, scr), 220, 30,
+                                      (unsigned)DefaultDepth(d, scr));
+            XftDraw *xd = pXftDrawCreate(d, pm, G_VIS, G_CMAP);
+            if (xd) {
+                XRenderColor xr = { 0x2222, 0x2222, 0x2222, 0xFFFF };
+                XftColor c;
+                if (pXftColorAllocValue(d, G_VIS, G_CMAP, &xr, &c)) {
+                    pXftDrawStringUtf8(xd, &c, G_XFTB, 4, 20,
+                                       (const XFTC8 *)s, (int)strlen(s));
+                    XSync(d, False);
+                    printf("diag-xft: draw OK\n");
+                    pXftColorFree(d, G_VIS, G_CMAP, &c);
+                } else {
+                    printf("diag-xft: color alloc FAILED\n");
+                }
+                pXftDrawDestroy(xd);
+            } else {
+                printf("diag-xft: XftDrawCreate FAILED\n");
+            }
+            XFreePixmap(d, pm);
+        }
+        XCloseDisplay(d);
+        return 0;
+    }
     if (argc >= 2 && !strcmp(argv[1], "--bench")) {
         double budget = argc >= 3 ? atof(argv[2]) : 8.0;
         if (!(budget > 0)) budget = 8.0;
@@ -2536,7 +3363,20 @@ int main(int argc, char **argv) {
     if (!d) { fprintf(stderr, "Cannot open X display (need X11).\n"); return 1; }
     int scr = DefaultScreen(d);
     int winx = 0, winy = 0;
-    load_settings(&winx, &winy); /* before creating the window */
+    {
+        char sp[512];
+        settings_path(sp, sizeof sp);
+        FILE *sf = fopen(sp, "r");
+        int have = (sf != NULL);
+        if (sf) fclose(sf);
+        load_settings(&winx, &winy); /* before creating the window */
+        if (!have) { /* fresh start: center on screen, not 0,0 */
+            winx = (DisplayWidth(d, scr) - VW) / 2;
+            winy = (DisplayHeight(d, scr) - VH) / 2;
+            if (winx < 0) winx = 0;
+            if (winy < 0) winy = 0;
+        }
+    }
     Window win = XCreateSimpleWindow(d, RootWindow(d, scr), winx, winy, VW, VH, 1,
                                      BlackPixel(d, scr), BlackPixel(d, scr));
     XSetWindowBackground(d, win, BlackPixel(d, scr)); /* no white flash */
@@ -2547,7 +3387,12 @@ int main(int argc, char **argv) {
     XSetWMProtocols(d, win, &wm_del, 1);
     XMapWindow(d, win);
     GC gc = DefaultGC(d, scr);
-    XFontStruct *mfont = XLoadQueryFont(d, "fixed");
+    XFontStruct *mfont = load_ui_font(d, 0);
+    if (!mfont) mfont = XLoadQueryFont(d, "fixed");
+    G_FSB = load_ui_font(d, 1);
+    xft_init(d, scr); /* AA text when libXft loads, else core fallback */
+    printf("text: %s\n", G_XFT_OK ? "Xft antialiased (DejaVu Sans)" :
+                                     "core bitmap fonts");
     if (mfont) XSetFont(d, gc, mfont->fid);
     BUSY_CUR = XCreateFontCursor(d, XC_watch);
     FRAME = malloc((size_t)VW*VH*3);
@@ -2583,7 +3428,8 @@ int main(int argc, char **argv) {
         }
         XEvent e;
         XNextEvent(d, &e);
-        if (BW && e.xany.window == BW) bench_event(&e);
+        if (SW && e.xany.window == SW) save_event(&e);
+        else if (BW && e.xany.window == BW) bench_event(&e);
         else if (e.type == Expose) { need_deco = 1; COPY_ONLY = 1; }
         else if (e.type == ConfigureNotify) {
             int nw = e.xconfigure.width, nh = e.xconfigure.height;

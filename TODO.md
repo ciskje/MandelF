@@ -17,6 +17,9 @@ in that environment.
 
 ## Pending
 
+- [x] `linux-c`: single-screen native save dialog (size + AA dropdowns, editable name with unique hash, worker render, progress bar + Cancel, Esc cancels) + `s` menu-close fix.
+- [x] `linux-c`: modern look, zero new deps (Helvetica 12 sans + bold centered titles, light palette + hairline borders, blue primary buttons, dialogs centered transient over main window, main window centered at first run) + readable menu text + rounded buttons/entry.
+- [x] `linux-c`: antialiased UI text via Xft dlopen (no build dep, DejaVu Sans, core fallback; `--diag-xft` invisible-pixmap smoke test).
 - [x] `linux-c`: rendering speed optimizations (sqrt-free cardioid, SIMD vector escape loop for f64/f32, dynamic atomic row work-stealing, thread cap lifted).
 - [x] `linux-c`: new env (native C11/X11/pthreads, v7.3.2): build clean on Linux/X11 (`gcc libx11-dev`), screenshots in `screenshots/`, tag `linux-c-v7.3.2`.
 - [x] `linux-c`: click/zoom sempre preview 1/4 + definitivo (half-res AA1x mi-capped in `view_job`, poi bande full; generico da specchiare).

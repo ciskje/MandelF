@@ -1,4 +1,4 @@
-# MandelF linux-c — v7.3.3
+# MandelF linux-c — v7.4.0
 
 Native Linux/X11 Mandelbrot viewer in a single C file. Same math as the
 Python viewer, multi-core CPU rendering, no Python/NumPy/GPU needed.
@@ -12,7 +12,7 @@ cd linux-c/source && make && ./mandelf
 
 Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
 `c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
-`s` save dialog (PNG/JPG/PPM by filter or extension) · `b` benchmark dialog ·
+`s` save dialog (single screen: size + AA + editable file name with unique hash, progress window with cancel) · `b` benchmark dialog ·
 `r` reset (`c` too in Julia) · `q` quit · Ctrl+O/S zones · Ctrl+J Julia ·
 Alt+Left/Right history.
 A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
@@ -34,8 +34,14 @@ needs a build with libjpeg: `sudo apt install libjpeg-dev`).
 
 ## Screenshot
 
-![MandelF linux-c v7.3.3, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
+![MandelF linux-c v7.4.0, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
 
 Headless render at 1280×720 for comparison (no window chrome in file
 output): ![initial view](screenshots/main-window.png)
-In the app, `s` opens the Save image dialog (PNG/JPG/PPM by extension).
+In the app, `s` opens a single Save image dialog: size dropdown (Vista
+corrente, Portatile 1366×768, Full HD, 2K QHD, 4K UHD, Doppio 4K 7680×2160),
+AA dropdown (Come vista, 1x/2x/4x/8x) and an editable file name box
+(prefilled `mandelf-{w}x{h}-aa{k}x-{hash}.png`, format from the extension,
+Browse button for folder + name).
+The same view is freshly rendered full-bleed on the worker thread; the
+window turns into a progress bar with Cancel (Esc also cancels).

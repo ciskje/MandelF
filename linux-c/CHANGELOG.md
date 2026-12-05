@@ -1,5 +1,35 @@
 # CHANGELOG — linux-c
 
+## 7.4.0 - 2026-12-05
+
+- Save image (`s` / File menu) is a single native dialog: size dropdown
+  (Vista corrente, Portatile 1366x768, Full HD 1920x1080, 2K QHD 2560x1440,
+  4K UHD 3840x2160, Doppio 4K 7680x2160), AA dropdown (Come vista,
+  1x/2x/4x/8x) and an editable file name box prefilled with a unique hash
+  (`mandelf-{w}x{h}-aa{k}x-{hash}.png`, format from the extension, so
+  repeated saves never overwrite) and a Browse button for folder + name; the File menu is closed first so it
+  does not look stuck. The same view is freshly rendered full-bleed at the
+  chosen size/AA (the on-screen frame carries black chrome strips, wrong
+  for wallpapers), on the worker thread; the window turns into a progress
+  bar (Cancel, Esc cancels, view stays interactive).
+- Fix: save progress bar started at stale 100% (counters now reset on
+  start) and had no visible track (light-gray track + blue fill).
+- Fix: radio dots off-center (7px dot in 12px ring); ring now centered on
+  the real font middle, dot perfectly centered 6px.
+- Antialiased UI text via Xft loaded at runtime with dlopen (zero new build
+  dependencies; DejaVu Sans, automatic fallback to bitmap core fonts when
+  libXft is missing): all menus, buttons, dialogs and status bar render
+  smooth; `--diag-xft` smoke-tests the path on an invisible pixmap.
+- Readability + rounded controls: fixed menu/dropdown/status text drawn in
+  border-gray (now dark), Helvetica 12 UI font (fallback clean/mixed-fixed/fixed),
+  pill-style rounded buttons and entry (radius 6, raw X11 arcs) in toolbar
+  and dialogs.
+- Modernized look with zero new dependencies: bitmap sans UI font
+  (Helvetica 12, fallback clean/misc-fixed/fixed) + bold centered dialog
+  titles, light Adwaita-ish palette with hairline borders, blue primary
+  action (Save/Start), dialogs open centered over the main window
+  (transient hint), main window centered on screen at first run.
+
 ## 7.3.3 - 2026-12-04
 
 - Rendering speed optimizations (~2.5x on AVX): sqrt-free polynomial
