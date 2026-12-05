@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.4.0 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.5.0 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -12,11 +12,15 @@
  *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle; p palette;
  *  1/2/3/4 AA 1x/2x/4x/8x; s save dialog (size+AA+PNG/JPG/PPM); b benchmark dialog;
  * CLI: mandelf [--diag] [--bench [secs]] [--shot out.png|.jpg|.ppm [WxH]]
+ *   [--video out.mp4 [frames] [fps] [aa] [WxH] [cx cy half]]
  * shortcut: blocking render (UI freezes while computing), PPM not PNG,
  *  no GPU/video/zones/favorites - upgrade when someone needs them.
  */
 #define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
 #include <dlfcn.h>
+#include <stdarg.h>
+#include <strings.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -35,7 +39,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.4.0"
+#define VERSION "7.5.0"
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
@@ -725,6 +729,9 @@ static void busy_off(void);
 static void request_view(void);
 static void request_save(int sw, int sh, int saa, int sfmt,
                          const char *path);
+static void do_save_video(void);
+static void request_video(int frames, int fps, int saa,
+                          const char *path);
 static int MENU_OPEN;
 static int POP_OPEN;
 static void show_frame(int fresh);
@@ -875,8 +882,9 @@ static void print_help(void) {
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
            "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save (size+AA+PNG/JPG/PPM) |\n"
-           "  b benchmark dialog | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
-           "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+J Julia | Alt+Left/Right history\n"
+           "  b benchmark dialog | v zoom video | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
+           "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+D favorite | Ctrl+J Julia | Alt+Left/Right history\n"
+           "  F1 about | v zoom video | r reset | s save (size+AA) | b bench | Esc cancel jobs\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
            VERSION);
 }
@@ -1100,6 +1108,167 @@ static int zenity_file(char *out, size_t n, int save, const char *title,
     return L > 0;
 }
 
+/* Favorites: plain zone JSON files in ~/.config/MandelF/zone (SPEC §5.9).
+ * Unlike the reference submenu UI, linux-c picks through native zenity
+ * lists (same pattern as zone load/save); files stay inside the dir. */
+static void fav_dir(char *out, size_t n) {
+    const char *h = getenv("HOME");
+    if (!h || !*h) h = ".";
+    snprintf(out, n, "%s/.config/MandelF/zone", h);
+}
+
+/* Sorted *.json listing (case-insensitive). Names with apostrophes are
+ * skipped: picker commands are shell-quoted.
+ * shortcut: shell-quoted zenity lists; rename such files to open them. */
+static int fav_list_in(const char *dir, char names[][256], int cap) {
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < cap) {
+        size_t L = strlen(e->d_name);
+        if (L < 6 || L >= 256) continue;
+        if (strchr(e->d_name, '\'')) continue;
+        const char *ext = e->d_name + L - 5;
+        if (strcmp(ext, ".json") && strcmp(ext, ".JSON")) continue;
+        snprintf(names[n], 256, "%s", e->d_name);
+        n++;
+    }
+    closedir(d);
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (strcasecmp(names[i], names[j]) > 0) {
+                char t[256];
+                memcpy(t, names[i], 256);
+                memcpy(names[i], names[j], 256);
+                memcpy(names[j], t, 256);
+            }
+    return n;
+}
+
+static int fav_list(char names[][256], int cap) {
+    char dir[512];
+    fav_dir(dir, sizeof dir);
+    return fav_list_in(dir, names, cap);
+}
+
+/* Radiolist picker over the favorites; returns 1 + name on pick. */
+static int fav_pick(char *out, size_t n, const char *title) {
+    char names[64][256];
+    int nf = fav_list(names, 64);
+    if (!nf) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG,
+                 "no favorites yet (Ctrl+D saves the current zone)");
+        printf("favorite: none yet\n");
+        return 0;
+    }
+    char cmd[8192], line[256];
+    size_t off = (size_t)snprintf(cmd, sizeof cmd,
+        "zenity --list --radiolist --title='%s' "
+        "--column='' --column='Favorite' ", title);
+    for (int i = 0; i < nf; i++) {
+        off += (size_t)snprintf(cmd + off, sizeof cmd - off,
+            "%s '%s' ", i ? "FALSE" : "TRUE", names[i]);
+        if (off >= sizeof cmd - 64) break;
+    }
+    strncat(cmd, "2>/dev/null", sizeof cmd - strlen(cmd) - 1);
+    FILE *p = popen(cmd, "r");
+    if (!p) return 0;
+    if (!fgets(line, sizeof line, p)) { pclose(p); return 0; }
+    pclose(p);
+    for (int i = 0; i < nf; i++)
+        if (strstr(line, names[i])) {
+            size_t L = strlen(names[i]);
+            if (L >= n) L = n - 1;
+            memcpy(out, names[i], L);
+            out[L] = 0;
+            return 1;
+        }
+    return 0;
+}
+
+static void do_fav_save(void) {
+    char dir[512], path[1024], def[1120], js[512];
+    fav_dir(dir, sizeof dir);
+    mkpath(dir);
+    snprintf(def, sizeof def, "%s/favorite.json", dir);
+    if (!zenity_file(path, sizeof path, 1, "Save favorite zone", def,
+                     "--file-filter='Mandelbrot zone | *.json'")) return;
+    size_t dl = strlen(dir);
+    if (strncmp(path, dir, dl) != 0 || (path[dl] != '/' && path[dl] != 0)) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG,
+                 "favorite must stay inside %.180s", dir);
+        printf("favorite: outside %s\n", dir);
+        return;
+    }
+    zone_to_json(js, sizeof js);
+    size_t tml = strlen(path) + 5;
+    char *tm = malloc(tml);
+    FILE *f;
+    int rc = -1;
+    if (!tm) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite: out of memory");
+        return;
+    }
+    snprintf(tm, tml, "%s.tmp", path);
+    f = fopen(tm, "w");
+    if (f) {
+        if (fputs(js, f) >= 0 && fflush(f) == 0 && !ferror(f)) rc = 0;
+        fclose(f);
+    }
+    if (rc == 0) rc = wcommit(tm, path);
+    if (rc != 0) remove(tm);
+    free(tm);
+    if (rc == 0) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite saved: %.200s",
+                 path);
+        printf("favorite saved: %s\n", path);
+    } else {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        printf("favorite: cannot write %s\n", path);
+    }
+}
+
+static int do_fav_open(void) {
+    char name[256], dir[512], path[1024];
+    if (!fav_pick(name, sizeof name, "Favorite zones (pick one to open)"))
+        return 0;
+    fav_dir(dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    char *js = read_file(path, NULL);
+    if (!js) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot read %.200s", path);
+        printf("favorite: cannot read %s\n", path);
+        return 0;
+    }
+    const char *err = zone_apply(js);
+    free(js);
+    if (err) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite: %s", err);
+        printf("favorite: %s (%s)\n", err, path);
+        return 0;
+    }
+    hist_push();
+    printf("favorite loaded: %s\n", path);
+    return 1;
+}
+
+static void do_fav_delete(void) {
+    char name[256], dir[512], path[1024];
+    if (!fav_pick(name, sizeof name, "Delete favorite (pick one)")) return;
+    fav_dir(dir, sizeof dir);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (remove(path) == 0) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite deleted: %.200s",
+                 name);
+        printf("favorite deleted: %s\n", path);
+    } else {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot delete %.200s",
+                 name);
+        printf("favorite: cannot delete %s\n", path);
+    }
+}
+
 static int do_zone_load(void) {
     char path[1024];
     if (!zenity_file(path, sizeof path, 0, "Load zone", NULL,
@@ -1159,19 +1328,19 @@ static void do_zone_save(void) {
 }
 
 /* --- minimal menu bar (raw X11, no toolkit) --- */
-static const char *MENU_TITLES[4] = {"File", "View", "Bench", "Help"};
+static const char *MENU_TITLES[4] = {"File", "View", "Export", "Help"};
+static char MJUL[48] = "Julia mode  (Ctrl+J)";
 static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
-    "Save image...  (s)", "Quit  (q)"};
+    NULL, "Benchmark...  (Ctrl+B)", NULL, "Quit  (q)"};
 static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
-    "Julia mode  (Ctrl+J)",
-    "Reset  (r)", "Auto-MI toggle  (a)", "AA 1x  (1)",
-    "AA 2x  (2)", "AA 4x  (3)", "AA 8x  (4)",
-    "Palette fuoco", "Palette ghiaccio", "Palette termal", "Palette ocean",
-    "Palette violet", "Palette desert", "Palette forest"};
-static const char *M_BENCH[] = {"Run benchmark 8s  (b)", "Save shot 960x540"};
-static const char *M_HELP[] = {"Print keys to terminal", "About"};
+    NULL, MJUL, NULL, "Save favorite zone...  (Ctrl+D)",
+    "Favorite zones...", "Delete favorite..."};
+static const char *M_BENCH[] = {"Screenshot...  (s)", "Zoom video...  (v)",
+    "Back to set (&RealTime)"};
+static const char *M_HELP[] = {"About  (F1)", NULL, "Show log / diagnostics...",
+    "Print keys to terminal"};
 static const char **MENUS[4] = {M_FILE, M_VIEW, M_BENCH, M_HELP};
-static const int MENU_N[4] = {4, 16, 2, 2};
+static const int MENU_N[4] = {6, 8, 3, 4};
 static int MENU_OPEN = -1;
 static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
@@ -1182,6 +1351,12 @@ enum { T_HOME, T_RESET, T_BENCH, T_MIM, T_MIP, T_MIVAL,
 typedef struct { int x, y, w, h, id; } TRect;
 static TRect TRECS[16];
 static int TRE_N = 0;
+
+/* Julia menu label follows the mode (toolbar toggle, Ctrl+J, menu, zones). */
+static void julia_menu_label(void) {
+    snprintf(MJUL, sizeof MJUL, "Julia mode (%s)  (Ctrl+J)",
+             JULIA ? "on" : "off");
+}
 
 /* Display handles shared with helpers (set once in main). */
 static Display *G_D;
@@ -1403,10 +1578,38 @@ static void busy_off(void) {
 static pthread_mutex_t WMTX = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t WCOND = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t FMTX = PTHREAD_MUTEX_INITIALIZER;
+
+/* In-memory event log (SPEC AppLog spirit, last 200 lines "HH:MM:SS  msg").
+ * Own mutex: written from UI + worker threads. Shown via Help menu. */
+#define ALOG_N 200
+static char ALOG[ALOG_N][256];
+static int ALOG_AT = 0, ALOG_HAVE = 0;
+static pthread_mutex_t ALMTX = PTHREAD_MUTEX_INITIALIZER;
+
+static void alogf(const char *fmt, ...) {
+    char tmp[256], ts[16];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_end(ap);
+    time_t tt = time(NULL);
+    struct tm *lt = localtime(&tt);
+    if (lt)
+        strftime(ts, sizeof ts, "%H:%M:%S", lt);
+    else
+        snprintf(ts, sizeof ts, "??:??:??");
+    pthread_mutex_lock(&ALMTX);
+    snprintf(ALOG[ALOG_AT], sizeof ALOG[0], "%s  %.200s", ts, tmp);
+    ALOG_AT = (ALOG_AT + 1) % ALOG_N;
+    if (ALOG_HAVE < ALOG_N) ALOG_HAVE++;
+    pthread_mutex_unlock(&ALMTX);
+}
 static int W_GEN = 0, W_KIND = 0, W_HAVE_JOB = 0, W_QUIT = 0, W_CANCEL = 0;
 static int W_MI, W_PAL, W_AA, W_F32, W_W, W_H, W_AN, W_JUL;
 static int W_SW, W_SH, W_SAA, W_SFMT; /* save-file job params (W_KIND=4) */
 static char W_SPATH[1024]; /* save-file destination (worker snapshot) */
+static int W_VFR, W_VFPS; /* zoom-video job params (W_KIND=5) */
+static char W_VPATH[1024]; /* video destination (worker snapshot) */
 static double W_CX, W_CY, W_HALF, W_SX, W_SY, W_SS, W_JCX, W_JCY;
 static int W_PROG_D, W_PROG_T;
 static char W_RES[256];
@@ -1493,6 +1696,7 @@ static void shift_frame(int dpx, int dpy) {
 static int menu_dd_w(XFontStruct *fs, int top) {
     int w = 0;
     for (int i = 0; i < MENU_N[top]; i++) {
+        if (!MENUS[top][i]) continue; /* separator row */
         int iw = fs ? ui_text_width(MENUS[top][i], (int)strlen(MENUS[top][i]), 0) : 40;
         if (iw > w) w = iw;
     }
@@ -1528,6 +1732,7 @@ static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
 /* Open menu dropdown, painted AFTER the toolbar so it stays on top. */
 static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
     if (MENU_OPEN < 0 || !fs) return;
+    julia_menu_label();
     int n = MENU_N[MENU_OPEN];
     int dx, dw;
     menu_dd_geom(fs, MENU_OPEN, &dx, &dw);
@@ -1538,10 +1743,19 @@ static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
     XDrawRectangle(d, win, gc, dx, MENU_H,
                    (unsigned)dw - 1, (unsigned)(n * MENU_LH + 3));
     XSetForeground(d, gc, COL_TXT);
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n; i++) {
+        if (!MENUS[MENU_OPEN][i]) { /* separator rule */
+            int yy = MENU_H + i * MENU_LH + MENU_LH / 2;
+            ui_draw_text(d, win, gc, dx, yy, "", 0, COL_TXT, 0);
+            XSetForeground(d, gc, COL_LINE);
+            XDrawLine(d, win, gc, dx + 8, yy, dx + dw - 8, yy);
+            XSetForeground(d, gc, COL_TXT);
+            continue;
+        }
         ui_draw_text(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
                      MENUS[MENU_OPEN][i],
                      (int)strlen(MENUS[MENU_OPEN][i]), COL_TXT, 0);
+    }
 }
 
 static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
@@ -1708,30 +1922,76 @@ static void request_anim(void) {
     pthread_mutex_unlock(&WMTX);
 }
 
+/* Zoom-video render (W_KIND=5): ease-out frames from the current view to the
+ * full set on the worker, progress via notify(11), MP4 via notify(12).
+ * Fixed 120f/30fps/current-AA (CLI --video has the options). */
+static void request_video(int frames, int fps, int saa, const char *path) {
+    JOB_ACTIVE = 1;
+    busy_on();
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Video 0/%d...", frames);
+    printf("video: rendering %d frames %dx%d AA%dx %dfps -> %s\n",
+           frames, VW, VH, saa, fps, path);
+    pthread_mutex_lock(&WMTX);
+    W_GEN++;
+    W_KIND = 5;
+    W_CX = CX; W_CY = CY; W_HALF = HALF;
+    W_MI = eff_mi(); W_PAL = PAL_I; W_AA = AA; W_F32 = PREC_F32;
+    W_JUL = JULIA; W_JCX = JCX; W_JCY = JCY;
+    W_W = VW; W_H = VH;
+    W_VFR = frames; W_VFPS = fps;
+    W_SAA = saa;
+    snprintf(W_VPATH, sizeof W_VPATH, "%s", path);
+    W_CANCEL = 0;
+    W_HAVE_JOB = 1;
+    pthread_cond_signal(&WCOND);
+    pthread_mutex_unlock(&WMTX);
+}
+
+static void do_save_video(void) {
+    double scale = HALF * 2.0;
+    double full = fit_half() * 2.0;
+    if (full / scale < 2.0) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG,
+                 "Already at the full set: frame a zone first.");
+        printf("video: already at full set\n");
+        return;
+    }
+    char path[1024];
+    if (!zenity_file(path, sizeof path, 1, "Save zoom video",
+                     "mandelf-zoom.mp4",
+                     "--file-filter='MP4 video | *.mp4' "
+                     "--file-filter='All files | *'")) return;
+    const char *ext = strrchr(path, '.');
+    if (!ext || strcmp(ext, ".mp4")) {
+        if (strlen(path) + 4 < sizeof path) strcat(path, ".mp4");
+        else return;
+    }
+    request_video(120, 30, AA, path); /* fixed reel: 120f/30fps/view AA */
+}
+
+static int do_fav_open(void);
+static void do_fav_save(void);
+static void do_fav_delete(void);
+static void do_show_log(void);
+
 static void menu_run(int top, int idx, int *need, int *done) {
     if (top == 0) {
         if (idx == 0) { if (do_zone_load()) *need = 1; }
         else if (idx == 1) do_zone_save();
-        else if (idx == 2) do_save_image();
-        else *done = 1;
+        else if (idx == 3) open_bench_dialog();
+        else if (idx > 3) *done = 1;
     } else if (top == 1) {
         if (idx == 0) { if (hist_go(-1)) *need = 1; }
         else if (idx == 1) { if (hist_go(1)) *need = 1; }
-        else if (idx == 2) {
-            JULIA = !JULIA; hist_push(); *need = 1;
-        }
-        else if (idx == 3) { do_reset(); *need = 1; }
-        else if (idx == 4) MI_AUTO_ON = !MI_AUTO_ON;
-        else if (idx == 5) AA = 1;
-        else if (idx == 6) AA = 2;
-        else if (idx == 7) AA = 4;
-        else if (idx == 8) AA = 8;
-        else PAL_I = idx - 9;
-        if (idx >= 4) *need = 1;
+        else if (idx == 3) { JULIA = !JULIA; hist_push(); *need = 1; }
+        else if (idx == 5) do_fav_save();
+        else if (idx == 6) { if (do_fav_open()) *need = 1; }
+        else if (idx == 7) do_fav_delete();
     } else if (top == 2) {
-        if (idx == 0) {
-            open_bench_dialog();
-        } else {
+        if (idx == 0) do_save_image();
+        else if (idx == 1) do_save_video();
+        else if (idx == 2) request_anim();
+        else {
             int w = 960, h = 540;
             unsigned char *fb = malloc((size_t)w * h * 3);
             if (fb) {
@@ -1745,8 +2005,9 @@ static void menu_run(int top, int idx, int *need, int *done) {
             }
         }
     } else {
-        if (idx == 0) print_help();
-        else SHOW_ABOUT = 1;
+        if (idx == 0) SHOW_ABOUT = 1;
+        else if (idx == 2) do_show_log();
+        else if (idx == 3) print_help();
     }
 }
 
@@ -2182,6 +2443,191 @@ static void save_job(int gen, double cx, double cy, double half,
     if (cur) notify(10, 0, 0);
 }
 
+/* ffmpeg present? runtime probe (cached); no output parsing beyond non-empty. */
+static int HAVE_FFMPEG = -1;
+static int have_ffmpeg(void) {
+    if (HAVE_FFMPEG < 0) {
+        FILE *p = popen("ffmpeg -version 2>/dev/null", "r");
+        char b[64] = "";
+        if (p) {
+            if (!fgets(b, sizeof b, p)) b[0] = 0;
+            pclose(p);
+        }
+        HAVE_FFMPEG = b[0] ? 1 : 0;
+    }
+    return HAVE_FFMPEG;
+}
+
+/* One zoom-video frame file (full-bleed, per-frame auto iterations). */
+typedef int (*video_tick_cb)(int i, int n, void *ctx);
+
+static int video_make_frames(const char *dir, double sx, double sy,
+                             double ss, int n, int saa, int pal, int f32,
+                             int jul, double jcx, double jcy,
+                             int sw, int sh, int gen,
+                             slice_cb cb, video_tick_cb tick, void *ctx) {
+    char fp[1152];
+    double full = fit_half_for(sw, sh) * 2.0;
+    unsigned char *priv = malloc((size_t)sw * sh * 3);
+    if (!priv) return -1;
+    for (int i = 0; i < n; i++) {
+        double t = (n > 1) ? (double)i / (n - 1) : 1.0;
+        double te = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+        double sc = ss * pow(full / ss, te);
+        double f = (full != ss) ? (sc - ss) / (full - ss) : 1.0;
+        double ccx = sx + (CX0 - sx) * f, ccy = sy + (CY0 - sy) * f;
+        int mi = auto_mi(sc / 2.0);
+        int s_tot = mi / 500; /* cancel latency scales with iterations */
+        if (s_tot < 4) s_tot = 4;
+        if (s_tot > 64) s_tot = 64;
+        if (s_tot > sh) s_tot = sh;
+        if (s_tot < 1) s_tot = 1;
+        if (tick && !tick(i, n, ctx)) { free(priv); return 1; }
+        VCtx vctx = {gen, 0, s_tot};
+        int ok = render_job_slices(priv, sw, sh, ccx, ccy, sc / 2.0,
+                                   mi, mi, pal, saa, f32, jul, jcx, jcy,
+                                   0, sh, cb, &vctx, gen, s_tot);
+        if (!ok) { free(priv); return 1; } /* superseded/cancelled */
+        snprintf(fp, sizeof fp, "%s/f%04d.png", dir, i);
+        if (save_png(fp, priv, sw, sh) != 0) { free(priv); return -1; }
+        if (tick && !tick(i + 1, n, ctx)) { free(priv); return 1; }
+    }
+    free(priv);
+    return 0;
+}
+
+/* Assemble dir/f%04d.png into an H.264 MP4 (even-size pad for yuv420p).
+ * Returns 0 ok (dir removed), 1 cancelled n/a here, -1 failed (dir kept,
+ * tail in err). */
+static int video_assemble(const char *dir, int n, int fps,
+                          const char *out, char *err, size_t errn) {
+    char cmd[2304];
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -y -v error -framerate %d -i \"%s/f%%04d.png\" "
+             "-frames:v %d -vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" "
+             "-c:v libx264 -pix_fmt yuv420p -crf 18 \"%s\" 2>&1",
+             fps, dir, n, out);
+    FILE *p = popen(cmd, "r");
+    if (!p) {
+        snprintf(err, errn, "cannot run ffmpeg");
+        return -1;
+    }
+    char line[256], tail[4][256];
+    int nl = 0;
+    while (fgets(line, sizeof line, p)) {
+        snprintf(tail[nl % 4], sizeof tail[0], "%s", line);
+        nl++;
+    }
+    int rc = pclose(p);
+    if (rc != 0) {
+        size_t o = 0;
+        err[0] = 0;
+        for (int i = 0; i < nl && i < 4; i++) {
+            const char *s = tail[(nl - (nl < 4 ? nl : 4) + i) % 4];
+            size_t L = strlen(s);
+            if (o + L + 1 < errn) { memcpy(err + o, s, L); o += L; }
+        }
+        err[o] = 0;
+        return -1;
+    }
+    /* success: drop the PNG sequence */
+    for (int i = 0; i < n; i++) {
+        snprintf(cmd, sizeof cmd, "%s/f%04d.png", dir, i);
+        remove(cmd);
+    }
+    rmdir(dir);
+    return 0;
+}
+
+/* Worker-side tick: abort on supersede/cancel, progress via notify(11). */
+static int video_worker_tick(int i, int n, void *ctx) {
+    int gen = *(int *)ctx;
+    (void)n;
+    pthread_mutex_lock(&WMTX);
+    int live = (W_GEN == gen && !W_CANCEL);
+    int dd = i;
+    pthread_mutex_unlock(&WMTX);
+    if (!live) return 0;
+    pthread_mutex_lock(&WMTX);
+    W_PROG_D = dd;
+    pthread_mutex_unlock(&WMTX);
+    notify(11, i, n);
+    return 1;
+}
+
+static void video_job(int gen, double cx, double cy, double half,
+                      int pal, int saa, int f32,
+                      int jul, double jcx, double jcy,
+                      int sw, int sh, int frames, int fps,
+                      const char *spath) {
+    char dir[] = "/tmp/mandelf-video-XXXXXX";
+    if (!mkdtemp(dir)) {
+        pthread_mutex_lock(&WMTX);
+        int cur = (W_GEN == gen);
+        if (cur) snprintf(W_RES, sizeof W_RES, "video: cannot make temp dir");
+        pthread_mutex_unlock(&WMTX);
+        if (cur) notify(12, 0, 0);
+        return;
+    }
+    W_PROG_T = frames; /* dd counts completed frames via tick(i+1) */
+    int rc = video_make_frames(dir, cx, cy, half * 2.0, frames, saa, pal,
+                               f32, jul, jcx, jcy, sw, sh, gen,
+                               save_slice_done, video_worker_tick, &gen);
+    int cur, cancelled;
+    pthread_mutex_lock(&WMTX);
+    cur = (W_GEN == gen);
+    cancelled = W_CANCEL && cur;
+    pthread_mutex_unlock(&WMTX);
+    if (rc == 0 && cur && !cancelled) {
+        if (!have_ffmpeg()) {
+            pthread_mutex_lock(&WMTX);
+            if (W_GEN == gen)
+                snprintf(W_RES, sizeof W_RES,
+                         "video: ffmpeg missing, PNGs kept in %s", dir);
+            pthread_mutex_unlock(&WMTX);
+            printf("save: %s\n", cur ? W_RES : "superseded");
+            if (cur) notify(12, 0, 0);
+            return;
+        }
+        char err[512] = "";
+        int arc = video_assemble(dir, frames, fps, spath, err, sizeof err);
+        pthread_mutex_lock(&WMTX);
+        cur = (W_GEN == gen);
+        cancelled = W_CANCEL && cur;
+        if (cur) {
+            if (arc == 0)
+                snprintf(W_RES, sizeof W_RES,
+                         "video: %d frames %dx%d AA%dx %dfps -> %.180s",
+                         frames, sw, sh, saa, fps, spath);
+            else
+                snprintf(W_RES, sizeof W_RES,
+                         "video FAILED (PNGs kept in %s): %.160s", dir, err);
+        }
+        pthread_mutex_unlock(&WMTX);
+        printf("save: %s\n", cur ? W_RES : "superseded");
+        if (cur) notify(12, cancelled ? 1 : 0, 0);
+        return;
+    }
+    /* cancelled / superseded / write error: drop partial frames */
+    if (rc != 0 && cur) {
+        for (int i = 0; i < frames; i++) {
+            char fp[1152];
+            snprintf(fp, sizeof fp, "%s/f%04d.png", dir, i);
+            remove(fp);
+        }
+        rmdir(dir);
+    }
+    pthread_mutex_lock(&WMTX);
+    cur = (W_GEN == gen);
+    cancelled = W_CANCEL && cur;
+    if (cur && rc != 0)
+        snprintf(W_RES, sizeof W_RES, "video %dx%d %dfps cancelled",
+                 sw, sh, fps);
+    pthread_mutex_unlock(&WMTX);
+    printf("save: %s\n", cur ? W_RES : "superseded");
+    if (cur) notify(12, 1, 0);
+}
+
 /* W_KIND=4 snapshot copy (worker already owns WMTX discipline here via
  * the job snapshot): reads the save params and runs the file render. */
 static void save_job_from_w(int gen, double cx, double cy, double half,
@@ -2318,6 +2764,16 @@ static void *worker_main(void *arg) {
         else if (kind == 1) bench_job(gen, pal, f32);
         else if (kind == 4) save_job_from_w(gen, cx, cy, half, mi, pal, f32,
                                            jul, jcx, jcy);
+        else if (kind == 5) {
+            int vfr, vfps, vsaa;
+            char vpath[1024];
+            pthread_mutex_lock(&WMTX);
+            vfr = W_VFR; vfps = W_VFPS; vsaa = W_SAA;
+            snprintf(vpath, sizeof vpath, "%s", W_VPATH);
+            pthread_mutex_unlock(&WMTX);
+            video_job(gen, cx, cy, half, pal, vsaa, f32,
+                      jul, jcx, jcy, w, h, vfr, vfps, vpath);
+        }
         else if (kind == 2) anim_job(gen, sx, sy, ss, an, pal, f32,
                                      jul, jcx, jcy, w, h);
         else preview_job(gen, cx, cy, half, mi, pal, f32,
@@ -2404,6 +2860,7 @@ static void on_notify(long code, long p1, long p2) {
         pthread_mutex_unlock(&WMTX);
         cpu_name(LR_DEV, sizeof LR_DEV);
         printf("%s\n", STATUS_MSG);
+        alogf("%s", STATUS_MSG);
         JOB_ACTIVE = 0;
         BENCH_RUN = 0;
         HAVE_RESULT = 1;
@@ -2419,6 +2876,7 @@ static void on_notify(long code, long p1, long p2) {
                  p1 ? "Back to set interrupted (Esc)." :
                       "Back to set done.");
         printf("home: %s\n", p1 ? "cancelled" : "done");
+        alogf("home: %s", p1 ? "cancelled" : "done");
         JOB_ACTIVE = 0;
         busy_off();
         show_frame(1);
@@ -2438,10 +2896,24 @@ static void on_notify(long code, long p1, long p2) {
         snprintf(SAVE_MSG, sizeof SAVE_MSG, "%s", W_RES);
         pthread_mutex_unlock(&WMTX);
         printf("%s\n", STATUS_MSG);
+        alogf("%s", STATUS_MSG);
         JOB_ACTIVE = 0;
         SAVE_RUN = 0;
         busy_off();
         if (SW) paint_save_dialog();
+    } else if (code == 11) { /* video frame progress: p1=i, p2=n */
+        snprintf(STATUS_MSG, sizeof STATUS_MSG,
+                 "Video frame %ld/%ld... (Esc to stop)", p1, p2);
+        if (now_ms() - LAST_PAINT >= 80) show_frame(1);
+    } else if (code == 12) { /* video done (p1 = user-cancelled) */
+        pthread_mutex_lock(&WMTX);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", W_RES);
+        pthread_mutex_unlock(&WMTX);
+        printf("%s\n", STATUS_MSG);
+        alogf("%s", STATUS_MSG);
+        JOB_ACTIVE = 0;
+        busy_off();
+        show_frame(1);
     } else if (code == 8) { /* bench colored preview ready */
         PREVIEW_HAVE = 1;
         if (PVIMG && PREVIEW_BUF) {
@@ -3119,6 +3591,42 @@ static void save_browse(void) {
     SAVE_FOCUS = 1;
 }
 
+static void do_show_log(void) {
+    const char *path = "/tmp/mandelf-log.txt";
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "log: cannot write %s",
+                 path);
+        return;
+    }
+    time_t tt = time(NULL);
+    struct tm *lt = localtime(&tt);
+    char ts[32] = "?";
+    if (lt) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", lt);
+    fprintf(f, "MandelF linux-c v%s  %s\n",
+            VERSION, ts);
+    fprintf(f, "threads=%d endian=%s\n", ncpu(),
+            (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) ? "little" : "big");
+    fprintf(f, "saved settings: palette=%s AA=%dx iter=%s%d prec=%s julia=%s",
+            PAL_NAMES[PAL_I], AA, MI_AUTO_ON ? "auto " : "", eff_mi(),
+            PREC_F32 ? "32-bit" : "64-bit", JULIA ? "on" : "off");
+    if (JULIA) fprintf(f, " c=%+.6f %+.6fi", JCX, JCY);
+    fprintf(f, "\n--- Event log (last %d) ---\n", ALOG_HAVE);
+    pthread_mutex_lock(&ALMTX);
+    for (int i = 0; i < ALOG_HAVE; i++)
+        fprintf(f, "%s\n", ALOG[(ALOG_AT - ALOG_HAVE + i + ALOG_N) % ALOG_N]);
+    pthread_mutex_unlock(&ALMTX);
+    fclose(f);
+    char cmd[1120];
+    snprintf(cmd, sizeof cmd,
+             "zenity --text-info --title='Log / diagnostics' "
+             "--filename='%s' --width=720 --height=480 2>/dev/null",
+             path);
+    int rc = system(cmd);
+    (void)rc;
+    remove(path);
+}
+
 static void save_event(XEvent *e) {
     if (e->type == Expose) {
         paint_save_dialog();
@@ -3188,6 +3696,18 @@ static void save_event(XEvent *e) {
     } else if (e->type == ClientMessage) {
         close_save_dialog(); /* WM_DELETE_WINDOW */
     }
+}
+
+static int cli_video_tick(int i, int n, void *ctx) {
+    (void)ctx;
+    static int last = -1;
+    int pct = n ? 100 * i / n : 100;
+    if (pct != last) {
+        last = pct;
+        printf("\rvideo %d%% (%d/%d)", pct, i, n);
+        fflush(stdout);
+    }
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -3270,6 +3790,33 @@ int main(int argc, char **argv) {
             JULIA = save_j; JCX = save_cx; JCY = save_cy;
             free(jz);
         }
+        {
+            char td[] = "/tmp/mandelf-favtest-XXXXXX";
+            char names[8][256];
+            int ok = 0;
+            if (mkdtemp(td)) {
+                const char *files[] = {"b.json", "A.json", "c.JSON",
+                                       "x.txt", "q'q.json"};
+                for (size_t i = 0; i < 5; i++) {
+                    char fp[1152];
+                    snprintf(fp, sizeof fp, "%s/%s", td, files[i]);
+                    FILE *ff = fopen(fp, "w");
+                    if (ff) { fputs("{}", ff); fclose(ff); }
+                }
+                int n = fav_list_in(td, names, 8);
+                ok = (n == 3 && !strcmp(names[0], "A.json") &&
+                      !strcmp(names[1], "b.json") &&
+                      !strcmp(names[2], "c.JSON"));
+                for (size_t i = 0; i < 5; i++) {
+                    char fp[1152];
+                    snprintf(fp, sizeof fp, "%s/%s", td, files[i]);
+                    remove(fp);
+                }
+                rmdir(td);
+            }
+            printf("diag: fav sort+filter: %s\n", ok ? "PASS" : "FAIL");
+            if (!ok) return 1;
+        }
         free(fb);
         return 0;
     }
@@ -3329,6 +3876,58 @@ int main(int argc, char **argv) {
                frames, bw, bh, bmi, el, frames * (bw*(double)bh/1e6) / el, ncpu());
         free(fb);
         return 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "--video")) {
+        int frames = argc >= 4 ? atoi(argv[3]) : 120;
+        int fps = argc >= 5 ? atoi(argv[4]) : 30;
+        int vaa = argc >= 6 ? atoi(argv[5]) : 1;
+        int w = 640, h = 360;
+        double scx = -0.7499302568795561, scy = -0.015139113925433963;
+        double shalf = 5.226737155905588e-05;
+        if (argc >= 7) sscanf(argv[6], "%dx%d", &w, &h);
+        if (argc >= 10) {
+            scx = atof(argv[7]); scy = atof(argv[8]); shalf = atof(argv[9]);
+        }
+        if (frames < 2) frames = 2;
+        if (frames > 480) frames = 480;
+        if (fps < 1) fps = 1;
+        if (fps > 60) fps = 60;
+        if (vaa != 1 && vaa != 2 && vaa != 4 && vaa != 8) vaa = 1;
+        if (w < 16) w = 16;
+        if (h < 16) h = 16;
+        if (w > 7680) w = 7680;
+        if (h > 4320) h = 4320;
+        double scale = shalf * 2.0, full = fit_half_for(w, h) * 2.0;
+        if (!(scale > 0) || full / scale < 2.0) {
+            printf("video: already at the full set "
+                   "(give cx cy half of a zoomed zone)\n");
+            return 1;
+        }
+        char dir[] = "/tmp/mandelf-video-XXXXXX";
+        if (!mkdtemp(dir)) {
+            printf("video: cannot make temp dir\n");
+            return 1;
+        }
+        int rc = video_make_frames(dir, scx, scy, shalf, frames, vaa,
+                                   PAL_I, PREC_F32, JULIA, JCX, JCY,
+                                   w, h, 0, NULL, cli_video_tick, NULL);
+        printf("\n");
+        if (rc != 0) {
+            printf("video: render failed (rc=%d)\n", rc);
+            return 1;
+        }
+        if (!have_ffmpeg()) {
+            printf("video: ffmpeg missing, PNG sequence kept in %s\n", dir);
+            return 0;
+        }
+        char err[512] = "";
+        int arc = video_assemble(dir, frames, fps, argv[2], err, sizeof err);
+        if (arc == 0)
+            printf("video: %d frames %dx%d AA%dx %dfps -> %s\n",
+                   frames, w, h, vaa, fps, argv[2]);
+        else
+            printf("video FAILED (PNGs kept in %s): %s\n", dir, err);
+        return arc ? 1 : 0;
     }
     if (argc >= 3 && !strcmp(argv[1], "--shot")) {
         int w = INIT_W, h = INIT_H;
@@ -3411,6 +4010,7 @@ int main(int argc, char **argv) {
     HALF = fit_half(); /* frame the whole set in this window (fresh starts) */
     hist_push(); /* initial view starts the history */
 
+    alogf("MandelF linux-c v%s, %d threads", VERSION, ncpu());
     print_help();
     while (!done) {
         while (XPending(d) == 0 &&
@@ -3480,7 +4080,7 @@ int main(int argc, char **argv) {
                     e.xbutton.y < MENU_H + n * MENU_LH + 4 &&
                     e.xbutton.x >= dx && e.xbutton.x < dx + dw) {
                     int idx = (e.xbutton.y - MENU_H) / MENU_LH;
-                    if (idx >= 0 && idx < n)
+                    if (idx >= 0 && idx < n && MENUS[top][idx])
                         menu_run(top, idx, &need, &done);
                 }
                 need_deco = 1;
@@ -3604,6 +4204,12 @@ int main(int argc, char **argv) {
             else if ((e.xkey.state & ControlMask) && (k == XK_j || k == XK_J)) {
                 JULIA = !JULIA; hist_push(); need = 1;
             }
+            else if ((e.xkey.state & ControlMask) && (k == XK_d || k == XK_D)) {
+                do_fav_save(); need_deco = 1;
+            }
+            else if (k == XK_F1) {
+                SHOW_ABOUT = 1; need_deco = 1;
+            }
             else if ((e.xkey.state & Mod1Mask) && k == XK_Left) {
                 if (hist_go(-1)) need = 1;
             }
@@ -3631,6 +4237,10 @@ int main(int argc, char **argv) {
             }
             else if (k == XK_b || k == XK_B) {
                 open_bench_dialog();
+                need_deco = 1;
+            }
+            else if (k == XK_v || k == XK_V) {
+                do_save_video();
                 need_deco = 1;
             }
             else if (k == XK_Left || k == XK_Right || k == XK_Up || k == XK_Down) {

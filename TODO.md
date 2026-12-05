@@ -17,6 +17,10 @@ in that environment.
 
 ## Pending
 
+- [x] `linux-c`: menus trimmed of toolbar duplicates, then aligned to windows-c (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state, favorites, log dialog, separators; Generate = screenshot/video/back-to-set).
+- [x] `linux-c`: zoom video per §6.3 (`v` / Bench menu 120f/30fps/view AA + CLI `--video` with options; ease-out + per-frame auto-MI, ffmpeg H.264 or kept PNGs, worker job + status progress, Esc cancels).
+- [x] `linux-c`: windows-c menu/function parity (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state label, favorites in zone dir via native pickers, log/diagnostics dialog with 200-line ring, separators, Generate = screenshot/video/back-to-set).
+- [ ] `generic`: align all envs to `7.5.0` (linux-c already ships it): on its own machine each env verifies 7.5.0 parity (save/export at wallpaper sizes with progress + cancel, antialiased UI text, centered transient dialogs, dark readable text on light chrome), fixes gaps (record SPEC deviations in its QUESTIONS.md), bumps to 7.4.0 (CHANGELOG + version single-source + README) and publishes tag + `dist/` + GitHub release — `windows-c:[ ]` / `windows-python:[ ]` / `macos-avalonia:[ ]` / `macos-swift:[ ]` / `macos-python:[ ]` (generic-python `VERSION`+shim+spec bumped once, shared by both shells; windows-c includes its open MandelC# rename row).
 - [x] `linux-c`: single-screen native save dialog (size + AA dropdowns, editable name with unique hash, worker render, progress bar + Cancel, Esc cancels) + `s` menu-close fix.
 - [x] `linux-c`: modern look, zero new deps (Helvetica 12 sans + bold centered titles, light palette + hairline borders, blue primary buttons, dialogs centered transient over main window, main window centered at first run) + readable menu text + rounded buttons/entry.
 - [x] `linux-c`: antialiased UI text via Xft dlopen (no build dep, DejaVu Sans, core fallback; `--diag-xft` invisible-pixmap smoke test).

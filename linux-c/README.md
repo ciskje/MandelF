@@ -1,4 +1,4 @@
-# MandelF linux-c — v7.4.0
+# MandelF linux-c — v7.5.0
 
 Native Linux/X11 Mandelbrot viewer in a single C file. Same math as the
 Python viewer, multi-core CPU rendering, no Python/NumPy/GPU needed.
@@ -13,9 +13,10 @@ cd linux-c/source && make && ./mandelf
 Keys: wheel zoom at cursor · left/right click 2x in/out (Julia: click sets
 `c`) · drag pan · `+`/`-` iterations · `a` auto · `p` palette · `1-4` AA ·
 `s` save dialog (single screen: size + AA + editable file name with unique hash, progress window with cancel) · `b` benchmark dialog ·
+`v` zoom video (120f/30fps/view AA, status progress, Esc cancels) ·
 `r` reset (`c` too in Julia) · `q` quit · Ctrl+O/S zones · Ctrl+J Julia ·
 Alt+Left/Right history.
-A menu bar on top (File / View / Bench / Help, raw X11, no extra deps)
+A menu bar on top (File / View / Generate / Help, raw X11, no extra deps)
 with zone dialogs via the native file picker; below it a toolbar (SPEC
 §5.2) with Home/Reset/Benchmark, iterations stepper, palette and AA
 dropdowns, engine/precision radios, Julia toggle; a status bar at the bottom
@@ -30,11 +31,14 @@ release).
 
 Headless: `./mandelf --diag`, `./mandelf --bench 8`,
 `./mandelf --shot out.png|.jpg|.ppm 960x540` (format by extension; JPG
-needs a build with libjpeg: `sudo apt install libjpeg-dev`).
+needs a build with libjpeg: `sudo apt install libjpeg-dev`),
+`./mandelf --video out.mp4 [frames] [fps] [aa] [WxH] [cx cy half]`
+(zoom video from the given zone — default the benchmark zone — to the
+full set, H.264 via ffmpeg or kept PNG sequence).
 
 ## Screenshot
 
-![MandelF linux-c v7.4.0, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
+![MandelF linux-c v7.5.0, menu bar + toolbar + status bar](screenshots/main-window-gui.png)
 
 Headless render at 1280×720 for comparison (no window chrome in file
 output): ![initial view](screenshots/main-window.png)

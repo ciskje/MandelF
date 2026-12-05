@@ -1,5 +1,20 @@
 # CHANGELOG — linux-c
 
+## 7.5.0 - 2026-12-05
+
+- Zoom video (`v` / Generate menu, fixed 120f/30fps/view AA; CLI `--video`
+  with options): ease-out frames from the current zone to the full set
+  with per-frame auto iterations, PNG sequence in a temp dir, H.264 MP4
+  assembly via ffmpeg (even-size pad for yuv420p, PNGs kept when ffmpeg
+  is missing or fails), worker job with status-bar progress, Esc cancels.
+- Menus/functions aligned to windows-c per SPEC §5.3/§5.9: File has
+  Benchmark item, View has Julia mode (with on/off state), Save favorite
+  (Ctrl+D) + open/delete pickers in ~/.config/MandelF/zone, log/diagnostics
+  dialog (Help menu, 200-line in-memory ring), separator rules, Generate =
+  screenshot / zoom video / back-to-set; favorites use native dialogs
+  instead of submenus (same pattern as zone load/save); toolbar-duplicate
+  entries removed from the menus.
+
 ## 7.4.0 - 2026-12-05
 
 - Save image (`s` / File menu) is a single native dialog: size dropdown
