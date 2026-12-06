@@ -1,4 +1,6 @@
 ﻿# TODO — MandelC
+- [x] audit 2: --diag-gpu fallback to temp when the exe folder is read-only (no crash for installed users) — completed (temp fallback + console note, build 0 errors)
+- [x] audit 5: installer must not ship published/ junk (exclude diag_gpu.txt + strays) — completed (.iss Excludes)
 - [x] v7.7.0: EFIGS UI (Lang.cs, all forms, settings, View→Language, bump + release) — completed (215 keys × 5 langs, build 0 warnings 0 errors, smoke it/de/auto + --diag-gpu exit 0, installer built)
 - [x] v7.6.2: UI wording alignment (`su`→`on`, CUDA `[beyond float!]`, SPEC multi-backend note, QUESTIONS deviations, bump + release) — completed (build 0 warnings 0 errors, --diag-gpu exit 0, installer built)
 - [x] v7.6.1: aligned file naming (SPEC §5.7/§6.2/§6.3: shot helper, video/temp names, bump + release) — completed (build 0 warnings 0 errors, installer built)

@@ -82,7 +82,15 @@ internal static class Diagnostics
         }
         catch (Exception ex)
         {
-            File.WriteAllText(path, $"Exception: {ex}");
+            // Installed copies run without write access to their own folder
+            // (Program Files): fall back to the temp dir instead of crashing.
+            try
+            {
+                path = Path.Combine(Path.GetTempPath(), "MandelF-diag_gpu.txt");
+                File.WriteAllText(path, $"Exception: {ex}");
+            }
+            catch { }
+            Console.WriteLine($"diag_gpu.txt not writable next to the exe; see {path}");
         }
         finally
         {
