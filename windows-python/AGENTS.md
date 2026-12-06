@@ -9,13 +9,15 @@ runs from `..\generic-python\source\` (package `mandelbrot`, entry `mandel.py`).
 py ..\generic-python\source\mandel.py
 ```
 
+or double-click `run.bat` (same entry point, works from any cwd).
+
 Deps: tkinter (stdlib), numpy, numba, Pillow; CUDA via CuPy (NVIDIA driver +
 CUDA runtime found by cuda-pathfinder); Vulkan via wgpu; Metal n/a;
 fallback CPU. See `..\generic-python\source\mandelbrot\engine.py`.
 
 ## Versioning
 
-`7.4.0` (lockstep, see root AGENTS.md). Single source:
+`7.6.0` (lockstep, see root AGENTS.md). Single source:
 `..\generic-python\source\mandelbrot\__init__.py` (`VERSION`) +
 `..\generic-python\source\mandel.py` header (must match).
 

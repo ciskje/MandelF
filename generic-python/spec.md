@@ -81,12 +81,13 @@ da qui. Default `fuoco`. Stops a t = 0, .25, .5, .75, 1 (valori 0-255):
   `auto_mi(half) = int(max(50, min(50000, 2000*(1 + log10(1.5/max(half,1e-12))))))`.
   Vista iniziale (`half = 1.5`) → 2000; default benchmark
   (`half = 5.226737155905588e-05`) → 10915; `half = 5.2e-05` → 10920.
-- Manuale: entry (commit su Invio/FocusOut; intero 50–100000, altrimenti
-  messaggio in status bar + ripristino) e pulsanti `±1000`
-  (`change_mi`: `max(50, mi+d)`, senza clamp superiore — può superare 100000).
-  I pulsanti sono disabilitati in auto; in auto il campo è disabilitato ma
-  mostra il valore corrente; uscendo dall'auto, `mi` si congela sul valore
-  auto corrente. Reset ripristina `mi = MI0 = 200` + auto.
+- Manuale (parità SPEC §2.3/§5.6): spinner (commit su Invio/FocusOut/
+  frecce; intero con clamp 50...50000 come windows-c; testo non numerico:
+  messaggio in status bar + ripristino) e tasti `+`/`-` = ±50 (`change_mi`: clamp 50...50000).
+  Se l'auto è attiva, prima si congela sul valore corrente (= passaggio
+  a manuale). In auto lo spinner è disabilitato ma mostra il valore
+  corrente; uscendo dall'auto, `mi` si congela sul valore auto corrente.
+  Reset ripristina `mi = MI0 = 200` + auto.
 - Canvas sotto `MIN_DIM = 50` px è invalido → si usa 1280x720.
 
 ## 5. Backend e precisione
@@ -266,23 +267,43 @@ Sotto solo scarti + gotcha API.
 ### 8.1 Vista e navigazione
 - Avvio: centro `(-0.5, 0)`, `half = 1.5`, canvas 1280x720 (16:9); asse y scalato `h/w`;
   clamp `half >= MIN_HALF = 1e-12`.
-- Rotella x1.25/x0.8 al cursore; click x2 al cursore; click destro x0.5 al
-  cursore (due dita sul trackpad; bind su `ButtonPress-2/3`); `+`/`-` x2/x0.5
-  al centro e `r` = reset legati alla finestra (`root.bind` con guardia che
-  li ignora col focus su una `Entry`; il click sul canvas prende il focus).
-- `r` = reset; `Ctrl+S` (bind su root) = salva PNG.
+- Rotella x1.43/x0.7 al cursore (parità SPEC §5.5: 0.7/1.43 sulla
+  larghezza complessa); click x2 al cursore; click destro x0.5 al
+  cursore (due dita sul trackpad; bind su `ButtonPress-2/3`); soglia
+  drag-vs-click 5 px euclidei dalla pressione (v7.6.0, parità SPEC §5.5);
+  trascinamento = pan (la vista resta interattiva, niente throttle 80 ms:
+  bozza leggera via `request_render`); `r` = reset, `s` = dialog export,
+  frecce = pan di 1/10 della vista (`Shift`: 1/100), `+`/`-` = iterazioni
+  ±50 con clamp 50...50000 (l'auto si congela prima sul valore corrente);
+  tutti legati alla finestra con guardia `_typing()` che li ignora col
+  focus su una `Entry` (SPEC §5.6; il click sul canvas prende il focus).
+- `r` = reset; `s` = dialog export; `Ctrl+S` = dialog export;
+  `Ctrl+O` = carica zona; `Ctrl+B` = benchmark; `F1` = informazioni;
+  frecce = pan di 1/10 della vista (`Shift`: 1/100, v7.6.0 parità SPEC §5.6,
+  senza push su history: questo env non ha ancora la history, riga futura).
 
 ### 8.2 Layout, titolo, status
-- Toolbar: `Motore:` (4 radio + dropdown `GPU:` con device/adapter del
-  motore attivo, se > 1) / `Palette:` (check dal registro) / `Precisione:`
-  (`f32`/`f64`) / `Iter:` + `Auto`. Seconda riga: label
-  `Iterazioni:` / `Iterazioni (auto):`, entry (largh. 7, allineata a destra),
-  `-1000`/`+1000`, `Ricalcola` + dropdown scala `1x1`/`2x2`/`4x4`/`8x8`
-  (default `1x1`), `Benchmark`, `Reset`. Poi canvas, poi status bar.
+- Toolbar riga 0 (ordine SPEC §5.2, senza Home: niente back-to-set):
+  `Reset`, `Benchmark`, `Iterations:` + spinner (50...50000 passo 50,
+  commit su Invio/FocusOut/frecce, clamp SPEC; prima entry + `±1000`) +
+  `Auto`, `Palette:` (dropdown dal registro, parità SPEC §5.2),
+  `AA:` (1x/2x/4x/8x, scala persistente) + `Ricalcola` (v7.6.0).
+  Riga 1: `Motore:` (4 radio + dropdown `GPU:` con device/adapter del
+  motore attivo, se > 1) / `Precisione:` (2 radio `f32`/`f64`, label
+  invariate: deviazione SPEC registrata in `QUESTIONS.md`). Poi canvas,
+  poi status bar
+  (live a sinistra + hint statico SPEC §5.2 a destra, grigio 8 pt, v7.6.0).
   Il cambio motore riporta la scala antialias a `1x1` (v7.1.4).
   Font `TkDefaultFont/TkTextFont/TkMenuFont` 13 pt.
-   Menu File: `Salva immagine... (Ctrl+S)`, `Carica zona...`, `Salva zona`,
-   `Salva zona con nome...`, separatore, `Esci`.
+  Tooltip hover su tutti i controlli toolbar (helper `Tooltip`, testi `t.*`
+  in 5 lingue, v7.6.0); le voci menu non possono averne in Tk (deviazione
+  registrata in `QUESTIONS.md`).
+   Menu File (ordine SPEC §5.3, v7.6.0): `Carica zona...` (Ctrl+O),
+   `Salva zona`, `Salva zona con nome...`, separatore,
+   `Salva immagine... (Ctrl+S)` (dialog export: preset
+   dimensione + AA + progress/Annulla, v7.6.0), separatore,
+   `Benchmark... (Ctrl+B)` (v7.6.0, parità col
+   menu File di windows-c), separatore, `Esci`.
    Menu Help: `Istruzioni...` (guida rapida: navigazione, motore/precisione,
    iterazioni, palette, file, foto, benchmark), `Novità recenti...` (ultime 10
    modifiche da tupla embedded `HISTORY`, righe versione/data/descrizione),
@@ -362,7 +383,8 @@ Sotto solo scarti + gotcha API.
 ## 9. File I/O
 | file | path | chiavi | note |
 |---|---|---|---|
-| zona (JSON indentato) | a scelta, default `zone.json` | `app, versione, cx, cy, half, mi, mi_auto` | `Carica` ripristina vista+MI (clamp `half`), rende file corrente (titolo). `Salva zona` voce disabilitata se nessun file corrente; `save_zone()` senza file ricade su `save_as`. PNG usa pattern `mandelf-{w}x{h}-aa{k}x-{hash}.png` |
+| export PNG (v7.6.0, parità linux-c 7.4.0 / windows-c ExportForm) | dialog `Salva immagine...`: preset dimensione (vista corrente clamp ≥320x240, 1366x768, 1920x1080, 2560x1440, 3840x2160, 7680x2160), AA (Come vista, 1x/2x/4x/8x), progress indeterminata + `Annulla`/Esc su dialog transient non modale (vista resta interattiva, risultato stantio scartato); render su worker (stesso code-path box-filter di `take_photo`, guardia `_photo_mem_ok`, cancellazione CPU via generazione) poi salvataggio con nome `mandelf-{w}x{h}-aa{k}x-{hash}.png` | `w,h,k` + vista/MI/palette/motore/precisione nello snapshot stantio | niente voce custom 320...16384 (deviazione SPEC §6.2 registrata in `QUESTIONS.md`); dialoghi via `_dialog`/`transient` centrati come gli altri (`_modal` per le opzioni) |
+| zona (JSON indentato) | a scelta, default `zone.json` | `app, versione, cx, cy, half, mi, mi_auto` | `Carica` ripristina vista+MI (clamp `half`), rende file corrente (titolo). `Salva zona` voce disabilitata se nessun file corrente; `save_zone()` senza file ricade su `save_as`. |
 | config | `~/.mandelbrot/config.json` (v7.3.0; prima `~/mandelbrot/`) | `precision, palette, backend, language, cuda_device, cuda_split, cuda_split_ratio, vulkan_adapter, bench` | vista e `view_file` mai persistiti (vecchi valori ignorati); backend legacy `"gpu"` → default, ignoto → default; `cuda_device`/`vulkan_adapter` clampati al range (default 0), `cuda_split_ratio` clampato 0.1–0.9 (default 0.5); salvataggio all'uscita + throttle 1 s (`after(1000)`; `request_render` marca dirty anche per sola vista); v7.3.0: migrazione one-shot — se la nuova config non esiste e la vecchia sì, `config.json` viene copiata in `~/.mandelbrot/` (vecchia cartella non toccata, silenziosa) |
 
 - Avvio sempre da default (insieme intero + MI auto); vista precedente solo via

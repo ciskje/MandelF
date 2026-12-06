@@ -9,3 +9,40 @@
   segments only) — visible at most as marginally coarser banding on
   smooth gradients; file recorded here per AGENTS.md (record
   discrepancies instead of tweaking shared constants).
+- Q (v7.6.0 parity): root SPEC §6.2 offers custom export dimensions
+  320...16384 and §6.3 a zoom-video MP4 flow. generic-python 7.6.0 ships
+  neither: the export dialog offers the current view + 5 wallpaper presets
+  (1366x768 ... 7680x2160), and there is no zoom-video/Generate menu.
+  A: recorded deviation. The presets cover the SPEC §6.2 resolutions; the
+  save dialog still accepts any name. Zoom video stays a future row (it was
+  linux-c 7.5.0, a full minor of its own — not part of the 7.6.0 parity
+  items); python 7.5.0 was skipped for this reason, not stamped.
+- Q (v7.6.0 parity): the 7.6.0 row asks for "antialiased UI text" and "dark
+  readable text on light chrome" (linux-c had to dlopen Xft and fix
+  border-gray custom-drawn text).
+  A: fulfilled by the toolkit, no code needed. Tkinter uses native widgets
+  with OS antialiasing (`_setup_fonts` bumps TkDefaultFont/TkTextFont/
+  TkMenuFont to 13 pt); text is dark-on-light by platform theme, errors in
+  `ERR_FG` red — no custom-drawn gray text exists in this codebase.
+- Q (v7.6.0 parity): "centered transient dialogs".
+  A: already satisfied by `_modal` (transient + grab + centered over the
+  main window, Esc/X handling); the v7.6.0 export flow reuses `_dialog`
+  for the options and a centered transient (grab-less, so the view stays
+  interactive) progress dialog.
+- Q (v7.6.0 coherence): tooltips on menu items?
+  A: not possible with Tk — menus accept no tooltip/balloon; toolbar
+  controls have hover tooltips (`Tooltip`, keys `t.*`, SPEC texts).
+  Recorded deviation (the reference implements menu tooltips, this
+  toolkit cannot).
+- Q (coerenza windows-c): le radio di precisione restano etichettate
+  `f32`/`f64` invece di `32`/`64` (SPEC §5.2)?
+  A: deviazione intenzionale e registrata. `backend()`, config, benchmark,
+  codici di autenticità e doc usano `f32`/`f64` ovunque in questo env;
+  rinominare solo le label della toolbar creerebbe incoerenza interna
+  peggiore. Widget allineato (radio vere a gruppo unico), label di lignaggio.
+- Q (v7.6.0 coherence): arrow keys pan but SPEC pushes every navigation
+  to the view history — this env has no history (no View menu, no
+  Back/Forward, no Julia/favorites yet).
+  A: arrows/zoom/pan move without history for now; history + View menu +
+  Julia + favorites are a future row (with version bump), not silent
+  behavior.

@@ -1,10 +1,11 @@
-"""Mandelbrot v7.4.0 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.6.0 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.4.0"
+VERSION = "7.6.0"
 
 HISTORY = (
+    ("7.6.0", "2026-12-06", "Parity/coerenza windows-c: toolbar ordine SPEC (Reset/Bench/Iter/Auto/Palette/AA + Motore/Precisione/GPU); spinner MI 50...50000 passo 50, +/- = ±50; radio precisione; export wallpaper; Benchmark in File; palette dropdown; ordine File; hint + tooltip; S/frecce/Ctrl+O/F1; drag 5px, wheel 0.7/1.43; deviazioni in QUESTIONS.md."),
     ("7.4.0", "2026-12-06", "EFIGS: interfaccia in 5 lingue (menu, toolbar, status, dialoghi, benchmark, verifica, help) con tabelle l10n.py, selettore Lingua nel menu Help, rilevamento lingua di sistema, chiave config language (default auto)."),
     ("7.3.2", "2026-10-17", "Palette allineate a SPEC §2.4 normativa (stessi 7x5 stop degli altri env + ocean/violet/desert/forest nuove) e smooth 1-based come SPEC §2.1 (it conta gli update); mapping t=(smooth/mi)^0.35 e LUT 256 invariati. Python-vs-Swift: 0.3 LSB medi."),
     ("7.3.1", "2026-10-17", "Refactor ponytail-audit: rimossi ~1266 righe/-1 dipendenza senza cambio comportamento (dead code, wrapper, duplicati, scalar tail condivise, dialog chrome condiviso, short-name/latch unificati)."),
@@ -13,7 +14,6 @@ HISTORY = (
     ("7.2.0", "2026-09-04", "Benchmark GPU a 4x area (2x per lato) con rps normalizzato x4 + pre-warmup pre-finestra; CPU 1x invariato; storici GPU rimesurati col metodo 4x; 'codice di sicurezza' ora 'codice di autenticità'; modalità standard/esperta memorizzata in config."),
     ("7.1.6", "2026-09-04", "Diagnostica split onesta: 'parity mai eseguita' se mai calibrato, 'in corso' solo durante la calibrazione."),
     ("7.1.5", "2026-09-04", "Cursore wait su root+canvas (su macOS il solo root non si vedeva sul canvas e restava appeso fino al movimento del mouse)."),
-    ("7.1.4", "2026-09-04", "Cursore wait sempre ripristinato (anche su frame scartati); cambio motore riporta l'antialias a 1x1; nota README per il primo avvio su macOS."),
 )
 
 # Compat: make_icon.py e vecchi `import mandel` usano questi nomi.

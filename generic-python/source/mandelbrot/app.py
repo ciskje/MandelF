@@ -3,6 +3,7 @@ import tkinter as tk
 import tkinter.filedialog
 import tkinter.messagebox
 import tkinter.font as tkfont
+import tkinter.ttk as ttk
 import threading
 import queue
 import math
@@ -31,6 +32,63 @@ from .vulkan import set_vulkan_adapter, _vulkan_short_name, _vulkan_label
 from .cpu import _numba_diag
 from .expert import make_code, verify_code, fmt_code
 
+
+class CancelledExport(Exception):
+    """Internal: the export worker was cancelled (or superseded) and its
+    partial result must be discarded, like a stale photo frame."""
+
+
+class Tooltip:
+    """Minimal hover tooltip (Tk has no native tooltips; menu items cannot
+    carry them — recorded SPEC deviation). The text is resolved live through
+    l10n so language switches apply."""
+
+    def __init__(self, owner, widget, key, delay=400):
+        self.owner = owner
+        self.widget = widget
+        self.key = key
+        self.delay = delay
+        self.tip = None
+        self._after = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _e=None):
+        self._hide()
+        try:
+            self._after = self.owner.root.after(self.delay, self._show)
+        except Exception:
+            pass
+
+    def _show(self):
+        self._hide()
+        try:
+            x, y = self.widget.winfo_pointerxy()
+            self.tip = tk.Toplevel(self.owner.root)
+            self.tip.wm_overrideredirect(True)
+            self.tip.wm_geometry(f"+{x + 14}+{y + 10}")
+            tk.Label(self.tip, text=_(self.key), background="#ffffe1",
+                     relief="solid", borderwidth=1,
+                     font=("TkDefaultFont", 9)).pack()
+        except Exception:
+            self.tip = None
+
+    def _hide(self, _e=None):
+        if self._after is not None:
+            try:
+                self.owner.root.after_cancel(self._after)
+            except Exception:
+                pass
+            self._after = None
+        if self.tip is not None:
+            try:
+                self.tip.destroy()
+            except Exception:
+                pass
+            self.tip = None
+
+
 class MandelbrotApp:
     # ---------------- Costruzione UI ----------------
     def __init__(self, root):
@@ -39,6 +97,7 @@ class MandelbrotApp:
         self.language = "auto"
         set_lang("auto")
         self._i18n = []
+        self._tips = []
         self.cx, self.cy, self.half = CX0, CY0, HALF0
         self.mi = MI0
         self.mi_auto = True
@@ -62,15 +121,18 @@ class MandelbrotApp:
         self._i18n.append((w, key))
         return w
 
+    def _tip(self, widget, key):
+        """Register a hover tooltip (kept alive with the widget)."""
+        self._tips.append(Tooltip(self, widget, key))
+        return widget
+
     def _apply_static_texts(self):
         for w, key in self._i18n:
             try:
                 w.config(text=_(key))
             except Exception:
                 pass
-        for n, b in self.pal_btns.items():
-            b.config(text=_(f"pal.{n}"))
-        self.mi_caption.config(text=_("mi.auto") if self.mi_auto else _("mi.man"))
+        self._refresh_palette_menu()
         self._build_menu()
         self._refresh_gpu_menu()
         self._refresh_title()
@@ -93,10 +155,61 @@ class MandelbrotApp:
 
     def _build_toolbar(self):
         self.canvas = tk.Canvas(self.root, width=INIT_W, height=INIT_H, bg="black", highlightthickness=0)
-        # --- barra comandi in alto ---
+        # --- riga 0 (ordine SPEC §5.2, senza Home: niente back-to-set qui) ---
         self.ctl = tk.Frame(self.root)
         self.ctl.pack(fill="x")
-        bk = tk.Frame(self.ctl)
+        self.reset_btn = self._T(tk.Button, self.ctl, "m.reset", command=self.reset)
+        self.reset_btn.pack(side="left", padx=(8, 2), pady=3)
+        self._tip(self.reset_btn, "t.reset")
+        self.bench_btn = self._T(tk.Button, self.ctl, "m.bench", command=self.run_benchmark)
+        self.bench_btn.pack(side="left", padx=2, pady=3)
+        self._tip(self.bench_btn, "t.bench")
+        mif = tk.Frame(self.ctl)
+        mif.pack(side="left", padx=12)
+        self._T(tk.Label, mif, "m.iter").pack(side="left")
+        # v7.6.0: spinner SPEC §5.2 (50...50000 passo 50; prima entry +
+        # ±1000). Frecce integrate + Invio/FocusOut; vedi _commit_mi_entry.
+        self.mi_entry = tk.Spinbox(mif, from_=50, to=50000, increment=50,
+                                   width=7, justify="right",
+                                   command=self._commit_mi_entry)
+        self.mi_entry.pack(side="left", padx=2, pady=3)
+        self._tip(self.mi_entry, "t.iter")
+        self.mi_entry.bind("<Return>", self._commit_mi_entry)
+        self.mi_entry.bind("<FocusOut>", self._commit_mi_entry)
+        self.mi_auto_var = tk.BooleanVar(value=True)
+        self.auto_btn = tk.Checkbutton(mif, text=_("m.auto"), variable=self.mi_auto_var,
+                                        command=self.toggle_auto_mi)
+        self.auto_btn.pack(side="left", padx=2, pady=3)
+        self._tip(self.auto_btn, "t.auto")
+        self._update_mi_label()
+        pl = tk.Frame(self.ctl)
+        pl.pack(side="left", padx=12)
+        self._T(tk.Label, pl, "m.palette").pack(side="left")
+        # v7.6.0: dropdown dal registro PALETTES (ordine = indice kernel),
+        # parita' SPEC §5.2 con windows-c (prima un pulsante per palette).
+        # Voci ricostruite a ogni lingua (nomi interni stabili).
+        self.pal_var = tk.StringVar()
+        self.pal_menu = tk.OptionMenu(pl, self.pal_var, "")
+        self.pal_menu.pack(side="left", padx=2, pady=3)
+        self._tip(self.pal_menu, "t.palette")
+        self._refresh_palette_menu()
+        # v7.6.0: dropdown AA stile SPEC §5.2 (label "AA:", valori
+        # 1x/2x/4x/8x; prima scala "1x1..8x8"): il comportamento resta la
+        # scala persistente (NxN = antialiasing di tutti i full successivi).
+        self._T(tk.Label, self.ctl, "m.aa").pack(side="left", padx=(12, 2), pady=3)
+        self.recalc_var = tk.StringVar(value="1x")
+        self.recalc_menu = tk.OptionMenu(self.ctl, self.recalc_var,
+                                         "1x", "2x", "4x", "8x")
+        self.recalc_menu.pack(side="left", padx=2, pady=3)
+        self._tip(self.recalc_menu, "t.scale")
+        self.recalc_btn = self._T(tk.Button, self.ctl, "m.ricalcola", command=self.recalc_scaled)
+        self.recalc_btn.pack(side="left", padx=2, pady=3)
+        self._tip(self.recalc_btn, "t.recalc")
+        self.recalc_var.trace_add("write", lambda *_: self.recalc_scaled())
+        # --- riga 1: motore / precisione / GPU ---
+        self.btns = tk.Frame(self.root)
+        self.btns.pack(fill="x")
+        bk = tk.Frame(self.btns)
         bk.pack(side="left", padx=(8, 12))
         self._T(tk.Label, bk, "m.motore").pack(side="left")
         # v5.6.0: 4 radio (CPU/CUDA/Metal/Vulkan) nel MESSIMO frame = gruppo
@@ -107,92 +220,54 @@ class MandelbrotApp:
             _b = tk.Radiobutton(bk, text=_be.capitalize(), value=_be,
                                command=lambda b=_be: self.set_backend(b))
             _b.pack(side="left", padx=2, pady=3)
+            self._tip(_b, "t.engine")
             self.backend_btns[_be] = _b
         for _be, _b in self.backend_btns.items():
             if not _backend_ok(_be):
                 _b.config(state="disabled")
         self.backend_btns[S._ACTIVE].select()
-        # v5.9.0/v5.9.2: dropdown scelta GPU: contenuto per motore attivo
-        # (device CUDA / adapter Vulkan), visibile solo se > 1.
-        # v6.2.5: nella seconda riga (self.btns), creato dopo.
-        self.gpu_var = None
-        self.gpu_menu = None
-        self.gpu_cal_btn = None
-        pl = tk.Frame(self.ctl)
-        pl.pack(side="left", padx=12)
-        self._T(tk.Label, pl, "m.palette").pack(side="left")
-        # Pulsanti generati dal registro PALETTES (ordine = indice kernel).
-        self.pal_btns = {}
-        for _name in PALETTES:
-            _b = tk.Checkbutton(pl, text=_(f"pal.{_name}"),
-                                command=lambda n=_name: self.choose_palette(n))
-            _b.pack(side="left", padx=2, pady=3)
-            self.pal_btns[_name] = _b
-        self.pal_btns["fuoco"].select()
-        pc = tk.Frame(self.ctl)
+        pc = tk.Frame(self.btns)
         pc.pack(side="left", padx=12)
         self._T(tk.Label, pc, "m.prec").pack(side="left")
-        self.f32_btn = tk.Checkbutton(pc, text="f32", command=lambda: self.set_precision("f32"))
+        # v7.6.0: radio vere a gruppo unico (prima checkbutton con mutua
+        # esclusione manuale); label f32/f64 invariate (deviazione SPEC
+        # registrata: backend()/config/bench usano f32/f64 ovunque).
+        self.prec_var = tk.StringVar(value=S._PREC)
+        self.f32_btn = tk.Radiobutton(pc, text="f32", value="f32",
+                                      variable=self.prec_var,
+                                      command=lambda: self.set_precision("f32"))
         self.f32_btn.pack(side="left", padx=2, pady=3)
-        self.f64_btn = tk.Checkbutton(pc, text="f64", command=lambda: self.set_precision("f64"))
+        self._tip(self.f32_btn, "t.prec")
+        self.f64_btn = tk.Radiobutton(pc, text="f64", value="f64",
+                                      variable=self.prec_var,
+                                      command=lambda: self.set_precision("f64"))
         self.f64_btn.pack(side="left", padx=2, pady=3)
-        self.f32_btn.select()
+        self._tip(self.f64_btn, "t.prec")
         # v5.4.0: la disponibilita' di f64 dipende dallo slot GPU corrente
         # (Metal e' f32-only; CUDA senza kernel f64). Stato dinamico: si
         # aggiorna a ogni cambio di motore (vedi _sync_precision_buttons).
         self._sync_precision_buttons()
-        mif = tk.Frame(self.ctl)
-        mif.pack(side="left", padx=12)
-        self._T(tk.Label, mif, "m.iter").pack(side="left")
-        self.mi_auto_var = tk.BooleanVar(value=True)
-        self.auto_btn = tk.Checkbutton(mif, text=_("m.auto"), variable=self.mi_auto_var,
-                                        command=self.toggle_auto_mi)
-        self.auto_btn.pack(side="left", padx=2, pady=3)
-        self.btns = tk.Frame(self.root)
-        self.btns.pack(fill="x")
-        self.mi_caption = tk.Label(self.btns, text=_("mi.man"))
-        self.mi_caption.pack(side="left", padx=(8, 2), pady=3)
-        self.mi_entry = tk.Entry(self.btns, width=7, justify="right")
-        self.mi_entry.pack(side="left", padx=2, pady=3)
-        self.mi_entry.bind("<Return>", self._commit_mi_entry)
-        self.mi_entry.bind("<FocusOut>", self._commit_mi_entry)
-        self._update_mi_label()
-        self.mi_minus = tk.Button(self.btns, text="-1000", command=lambda: self.change_mi(-1000))
-        self.mi_minus.pack(side="left", padx=2, pady=3)
-        self.mi_plus = tk.Button(self.btns, text="+1000", command=lambda: self.change_mi(+1000))
-        self.mi_plus.pack(side="left", padx=2, pady=3)
-        self.mi_minus.config(state="disabled")
-        self.mi_plus.config(state="disabled")
-        self.bench_btn = self._T(tk.Button, self.btns, "m.bench", command=self.run_benchmark)
-        self.bench_btn.pack(side="right", padx=(16, 8), pady=3)
-        self.reset_btn = self._T(tk.Button, self.btns, "m.reset", command=self.reset)
-        self.reset_btn.pack(side="right", padx=2, pady=3)
-        # v6.2.5: GPU selettore nella seconda riga (a destra, prima di Benchmark).
+        # v5.9.0/v5.9.2: dropdown scelta GPU: contenuto per motore attivo
+        # (device CUDA / adapter Vulkan), visibile solo se > 1.
+        self.gpu_var = None
+        self.gpu_menu = None
+        self.gpu_cal_btn = None
         self.gpu_frame = tk.Frame(self.btns)
         self._T(tk.Label, self.gpu_frame, "m.gpu").pack(side="left")
         self._refresh_gpu_menu()
-        # v5.11.0: scala esplicita sempre visibile (1x1 = vista corrente,
-        # NxN = antialiasing NxN). Sostituisce i 3 pulsanti separati
-        # (Ricalcola + Ricalcola 2x2/4x4): un solo pulsante + dropdown.
-        # v6.0: dropdown impacchettato PRIMA del pulsante cosi' a video
-        # sta [Ricalcola][NxN] (pack side=right impila da destra); default
-        # 1x1 (interattivo leggero); la selezione ricalcola subito (trace)
-        # e resta persistente: tutti i calcoli successivi usano quella scala.
-        self.recalc_var = tk.StringVar(value="1x1")
-        self.recalc_menu = tk.OptionMenu(self.btns, self.recalc_var,
-                                         "1x1", "2x2", "4x4", "8x8")
-        self.recalc_menu.pack(side="right", padx=2, pady=3)
-        self.recalc_btn = self._T(tk.Button, self.btns, "m.ricalcola", command=self.recalc_scaled)
-        self.recalc_btn.pack(side="right", padx=2, pady=3)
-        self.recalc_var.trace_add("write", lambda *_: self.recalc_scaled())
 
     def _build_canvas_status(self):
         # --- barra accento, canvas al centro, status in fondo ---
         self.accent = tk.Frame(self.root, height=3, bg=_backend_fg())
         self.accent.pack(fill="x")
         self.canvas.pack(fill="both", expand=True)
-        self.status = tk.Label(self.root, text=_("m.status0"))
-        self.status.pack(fill="x")
+        sframe = tk.Frame(self.root)
+        sframe.pack(fill="x")
+        self.status = tk.Label(sframe, text=_("m.status0"))
+        self.status.pack(side="left", fill="x", expand=True)
+        # v7.6.0: hint statico (parita' SPEC §5.2 con windows-c).
+        self._T(tk.Label, sframe, "m.hint",
+                foreground="#6e6e6e", font=("TkDefaultFont", 8)).pack(side="right")
 
     def _build_menu(self):
         if getattr(self, "menu", None) is not None:
@@ -202,11 +277,14 @@ class MandelbrotApp:
                 pass
         self.menu = tk.Menu(self.root)
         self.mfile = tk.Menu(self.menu, tearoff=0)
-        self.mfile.add_command(label=_("m.saveimg"), command=self.save_png)
         self.mfile.add_command(label=_("m.loadzone"), command=self.load_zone_as)
         self.mfile.add_command(label=_("m.savezone"), command=self.save_zone)
         self.save_zone_entry = self.mfile.index(tk.END)
         self.mfile.add_command(label=_("m.savezoneas"), command=self.save_zone_as)
+        self.mfile.add_separator()
+        self.mfile.add_command(label=_("m.saveimg"), command=self.save_png)
+        self.mfile.add_separator()
+        self.mfile.add_command(label=_("m.benchmark"), command=self.run_benchmark)
         self.mfile.add_separator()
         self.mfile.add_command(label=_("m.exit"), command=self.on_exit)
         self.menu.add_cascade(label=_("m.file"), menu=self.mfile)
@@ -346,16 +424,25 @@ class MandelbrotApp:
 
     def _bind_events(self):
         self.press_pos = None
+        self.down_pos = None
         self.dragged = False
         self._size = (0, 0)
         self.root.bind("<Control-s>", lambda e: self.save_png())
+        self.root.bind("<Control-b>", lambda e: self.run_benchmark())
+        self.root.bind("<Control-o>", lambda e: self.load_zone_as())
+        self.root.bind("<F1>", lambda e: self.show_about())
+        self.root.bind("<Key-s>", lambda e: self._key_save())
+        self.root.bind("<Left>", lambda e: self._key_pan(-1, 0, e))
+        self.root.bind("<Right>", lambda e: self._key_pan(+1, 0, e))
+        self.root.bind("<Up>", lambda e: self._key_pan(0, +1, e))
+        self.root.bind("<Down>", lambda e: self._key_pan(0, -1, e))
         # v5.9.8: tasti zoom/reset legati alla FINESTRA (non al canvas):
         # prima valevano solo col focus sul canvas, dopo un click su
         # bottoni/caselle sembravano morti (tipico su macOS). La guardia
-        # in _key_zoom evita di rubare i tasti mentre si scrive in entry.
+        # in _typing evita di rubare i tasti mentre si scrive in entry.
         self.root.bind("<Key-r>", lambda e: self._key_reset())
-        self.root.bind("<Key-plus>", lambda e: self._key_zoom(2.0))
-        self.root.bind("<Key-minus>", lambda e: self._key_zoom(0.5))
+        self.root.bind("<Key-plus>", lambda e: self._key_step_mi(+50))
+        self.root.bind("<Key-minus>", lambda e: self._key_step_mi(-50))
         self.canvas.bind("<ButtonPress-1>", self.on_press)
         self.canvas.bind("<B1-Motion>", self.on_drag)
         self.canvas.bind("<ButtonRelease-1>", self.on_release)
@@ -369,15 +456,34 @@ class MandelbrotApp:
         self.canvas.bind("<MouseWheel>", self.on_wheel)
         self.canvas.bind("<Configure>", self.on_configure)
 
-    def _key_zoom(self, f):
-        # Zoom da tastiera: ignorato solo mentre il focus e' su una Entry
-        # (l'utente sta digitando, es. '-' nelle iterazioni).
+    def _typing(self):
+        """True while the focus is on a text entry: single-key shortcuts
+        (R/S/arrows/+/-) must not fire while typing (SPEC §5.6)."""
         try:
-            if isinstance(self.root.focus_get(), tk.Entry):
-                return
+            return isinstance(self.root.focus_get(), tk.Entry)
         except Exception:
-            pass
-        self.zoom_center(f)
+            return False
+
+    def _key_save(self):
+        if self._typing():
+            return
+        self.save_png()
+
+    def _key_pan(self, dx, dy, e=None):
+        """Arrow pan by 1/10 of the view (Shift: 1/100), SPEC §5.6.
+        No history push: this env has no view history yet (future row)."""
+        if self._typing():
+            return
+        div = 100 if (e is not None and (e.state & 0x1)) else 10
+        w, h = self.canvas_size()
+        self.cx += dx * (2 * self.half) / div
+        self.cy += dy * (2 * self.half * (h / w)) / div
+        self.request_render(_("q.pan"))
+
+    def _key_step_mi(self, d):
+        if self._typing():
+            return
+        self.change_mi(d)
 
     def _key_reset(self):
         try:
@@ -394,12 +500,23 @@ class MandelbrotApp:
             t += " - " + os.path.basename(self.view_file)
         self.root.title(t)
 
+    def _refresh_palette_menu(self):
+        """Rebuild the palette dropdown entries in the current language,
+        preserving the selection (internal names are stable)."""
+        try:
+            self.pal_menu["menu"].delete(0, "end")
+        except Exception:
+            pass
+        for _name in PALETTES:
+            _label = _(f"pal.{_name}")
+            self.pal_menu["menu"].add_command(
+                label=_label,
+                command=lambda n=_name: self.choose_palette(n))
+        self.pal_var.set(_(f"pal.{S._PALETTE}"))
+
     def _select_palette(self, name):
         apply_palette(name)
-        name = S._PALETTE
-        for b in self.pal_btns.values():
-            b.deselect()
-        self.pal_btns[name].select()
+        self.pal_var.set(_(f"pal.{S._PALETTE}"))
 
     def _select_backend(self, be):
         # v5.6.0: 4 backend (cpu/cuda/metal/vulkan); selezionabile solo se
@@ -417,9 +534,7 @@ class MandelbrotApp:
     def _select_precision(self, p):
         if not set_prec(p):
             return False
-        self.f32_btn.deselect()
-        self.f64_btn.deselect()
-        (self.f32_btn if p == "f32" else self.f64_btn).select()
+        self.prec_var.set(S._PREC)
         return True
 
     def _sync_precision_buttons(self):
@@ -431,15 +546,12 @@ class MandelbrotApp:
         if not f64_ok and S._PREC == "f64":
             set_prec("f32")
         self.f64_btn.config(state="normal" if f64_ok else "disabled")
-        self.f32_btn.deselect()
-        self.f64_btn.deselect()
-        (self.f32_btn if S._PREC == "f32" else self.f64_btn).select()
+        self.prec_var.set(S._PREC)
 
     def _update_mi_label(self):
-        self.mi_caption.config(text=_("mi.auto") if self.mi_auto else _("mi.man"))
-        # ATTENZIONE: in Tkinter delete/insert su Entry disabilitato sono no-op
-        # silenziosi -> riabilitare PRIMA di scrivere, poi disabilitare di nuovo
-        # (il widget arriva gia' disabilitato dalla chiamata precedente).
+        # ATTENZIONE: in Tkinter delete/insert su widget disabilitato sono
+        # no-op silenziosi -> riabilitare PRIMA di scrivere, poi disabilitare
+        # di nuovo (vale per Entry e Spinbox).
         self.mi_entry.config(state="normal")
         self.mi_entry.delete(0, "end")
         self.mi_entry.insert(0, str(self.eff_mi()))
@@ -465,22 +577,22 @@ class MandelbrotApp:
         self.half = max(self.half / f, MIN_HALF)
         self.request_render(_("q.zoom"))
 
-    def zoom_center(self, f):
-        self.zoom_at(self.cx, self.cy, f)
-
     def on_press(self, e):
         try:
             self.canvas.focus_set()
         except Exception:
             pass
         self.press_pos = (e.x, e.y)
+        self.down_pos = (e.x, e.y)
         self.dragged = False
 
     def on_drag(self, e):
-        if self.press_pos is None:
+        if self.press_pos is None or self.down_pos is None:
             return
         x0, y0 = self.press_pos
-        if abs(e.x - x0) < 4 and abs(e.y - y0) < 4:
+        # SPEC §5.5: drag vs click threshold 5 px (Euclidean from down).
+        _ddx, _ddy = e.x - self.down_pos[0], e.y - self.down_pos[1]
+        if _ddx * _ddx + _ddy * _ddy < 25:
             return
         w, h = self.canvas_size()
         self.cx -= (e.x - x0) / (w / 2) * self.half
@@ -495,7 +607,9 @@ class MandelbrotApp:
         self.press_pos = None
 
     def on_wheel(self, e):
-        f = 1.25 if e.delta > 0 else 0.8
+        # SPEC §5.5: zoom at cursor, 0.7 (up) / 1.43 (down) on the complex
+        # width; here f is the zoom-IN factor (half /= f), so mirrored.
+        f = 1.43 if e.delta > 0 else 0.7
         self.zoom_at(*self.p2c(e.x, e.y), f)
 
     def on_configure(self, e):
@@ -522,44 +636,52 @@ class MandelbrotApp:
             # il valore fisso iniziale (stale).
             self.mi = self.eff_mi()
             self.mi_auto = False
-        st = "disabled" if self.mi_auto else "normal"
-        self.mi_minus.config(state=st)
-        self.mi_plus.config(state=st)
         self._update_mi_label()
         self.request_render(_("q.miauto") if self.mi_auto else _("q.mifix"))
 
     def change_mi(self, d):
-        self.mi = max(50, self.mi + d)
+        # SPEC §5.6: +/- step di 50 con clamp 50...50000; se l'auto e'
+        # attiva si congela prima sul valore corrente (passaggio a manuale).
+        if self.mi_auto:
+            self.mi_auto_var.set(False)
+            self.mi_auto = False
+        self.mi = min(50000, max(50, self.mi + d))
         self._update_mi_label()
         self.request_render(_("q.michg"))
 
     def _commit_mi_entry(self, e=None):
-        if self.mi_auto:
-            return
+        # Vale per digitazione (Invio/FocusOut) e frecce dello Spinbox:
+        # clamp SPEC 50...50000 come lo spinner di windows-c (solo il testo
+        # non numerico e' errore + ripristino). Un valore diverso in auto
+        # passa a manuale (congelando prima il valore corrente).
         txt = self.mi_entry.get().strip()
         try:
-            v = int(txt)
+            v = min(50000, max(50, int(txt)))
         except ValueError:
-            v = 0
-        if v < 50 or v > 100000:
             self.status.config(text=_("mi.invalid"),
                                    foreground=ERR_FG)
-            self.mi_entry.delete(0, "end")
-            self.mi_entry.insert(0, str(self.mi))
+            self._update_mi_label()
             return
+        if self.mi_auto:
+            if v == self.eff_mi():
+                self._update_mi_label()
+                return
+            self.mi_auto_var.set(False)
+            self.mi_auto = False
         if v == self.mi:
             return
         self.mi = v
+        self._update_mi_label()
         self.request_render(_("q.michg"))
 
     def set_backend(self, b):
         if not self._select_backend(b):
             return
-        # v7.1.4: il cambio motore riporta l'antialias a 1x1 (via trace
+        # v7.1.4: il cambio motore riporta l'antialias a 1x (via trace
         # parte un ricalcolo intermedio, poi collassa sul request_render
         # finale come nel reset).
         if self._recalc_n() != 1:
-            self.recalc_var.set("1x1")
+            self.recalc_var.set("1x")
         self._refresh_gpu_menu()
         self._sync_precision_buttons()
         self._refresh_title()
@@ -610,6 +732,8 @@ class MandelbrotApp:
         self.gpu_menu = tk.OptionMenu(self.gpu_frame, self.gpu_var, *labels,
                                       command=self.choose_gpu_device)
         self.gpu_menu.pack(side="left", padx=2, pady=3)
+        self._tips = [t for t in self._tips if t.widget.winfo_exists()]
+        self._tip(self.gpu_menu, "t.gpu")
         # Bottone ricampiona le GPU + dropdown ratio + label ratio (solo CUDA + 2+).
         # v6.2.5: visibili solo quando "Entrambe" e' selezionata.
         if S._ACTIVE == "cuda" and len(S._CUDA_DEVICES) >= 2:
@@ -763,11 +887,9 @@ class MandelbrotApp:
         self.mi = MI0
         self.mi_auto = True
         self.mi_auto_var.set(True)
-        self.mi_minus.config(state="disabled")
-        self.mi_plus.config(state="disabled")
-        # v6.1.2: il reset riporta la scala a 1x1 (via trace parte un
+        # v6.1.2: il reset riporta la scala a 1x (via trace parte un
         # ricalcolo intermedio, poi collassa sul request_render finale).
-        self.recalc_var.set("1x1")
+        self.recalc_var.set("1x")
         self._select_palette("fuoco")
         self._select_backend(_default_backend())
         self._select_cuda_device(0)
@@ -939,25 +1061,200 @@ class MandelbrotApp:
         self._refresh_title()
 
     # ---------------- File: PNG, zona (JSON), config ----------------
+    # Wallpaper-size presets for the export dialog (v7.6.0 parity with
+    # linux-c save dialog / windows-c ExportForm; no custom entry: the
+    # SPEC custom range 320...16384 is a recorded deviation, see QUESTIONS.md).
+    _EXPORT_PRESETS = ((1366, 768), (1920, 1080), (2560, 1440),
+                       (3840, 2160), (7680, 2160))
+
     def save_png(self):
-        if getattr(self, "pil", None) is None:
-            self.status.config(text=_("st.nopil"),
-                                   foreground=ERR_FG)
+        """Save image (File menu / Ctrl+S): wallpaper-size export dialog
+        (v7.6.0 parity). Options dialog, worker render with progress +
+        Cancel/Esc, then the save dialog. The CPU render aborts between
+        bands on cancel (generation bump); GPU renders are discarded
+        post-render, like take_photo staleness."""
+        if getattr(self, "_export_running", False):
             return
-        w, h = self.pil.size
+        opt = self._export_ask()
+        if opt is None:
+            return
+        W, H, k = opt
+        ok, why = _photo_mem_ok(k, W, H)
+        if not ok:
+            self.status.config(text=why, foreground=ERR_FG)
+            return
+        view = (self.cx, self.cy, self.half, self.eff_mi(),
+                S._PALETTE, S._ACTIVE, S._PREC, W, H, k)
+        self._gen += 1
+        S._GEN[0] = self._gen
+        gen = self._gen
+        self._export_running = True
+        self._export_cancel = False
+        self._export_result = None
+        self._export_finished = False
+        if self._full_timer is not None:
+            self.root.after_cancel(self._full_timer)
+            self._full_timer = None
+        self._busy_on()
+        self.status.config(text=_("p.busy").format(W, H, k))
+        prog = tk.Toplevel(self.root)
+        prog.title(_("p.title"))
+        tk.Label(prog, text=_("p.busy").format(W, H, k),
+                 padx=26, pady=(18, 6)).pack()
+        bar = ttk.Progressbar(prog, mode="indeterminate", length=320)
+        bar.pack(padx=26, pady=(0, 6))
+        bar.start(30)
+        btns = tk.Frame(prog)
+        btns.pack(pady=(0, 16))
+
+        def cancel(_e=None):
+            self._export_cancel = True
+            self._gen += 1
+            S._GEN[0] = self._gen
+
+        tk.Button(btns, text=_("b.cancel"), command=cancel).pack()
+        prog.protocol("WM_DELETE_WINDOW", cancel)
+        prog.bind("<Escape>", cancel)
+        prog.transient(self.root)
+        prog.update_idletasks()
+        pw, ph = prog.winfo_width(), prog.winfo_height()
+        px = self.root.winfo_rootx() + (self.root.winfo_width() - pw) // 2
+        py = self.root.winfo_rooty() + max((self.root.winfo_height() - ph) // 3, 0)
+        prog.geometry(f"+{max(px, 0)}+{max(py, 0)}")
+        self._export_prog = prog
+        threading.Thread(target=self._export_worker,
+                         args=(view, W, H, k, gen), daemon=True).start()
+        self._export_poll()
+
+    def _export_ask(self):
+        """Modal export options: (W, H, k) with the size presets and the
+        AA choice (As view = the persistent recalc scale), or None."""
+        cw, ch = self.canvas_size()
+        win, body = self._dialog(_("p.title"), _("p.title"))
+        row1 = tk.Frame(body)
+        row1.pack(fill="x", pady=(2, 8))
+        tk.Label(row1, text=_("p.size")).pack(side="left")
+        labels = [_("p.current").format(cw, ch)]
+        labels += [f"{w}x{h}" for w, h in self._EXPORT_PRESETS]
+        size_var = tk.StringVar(value=labels[0])
+        tk.OptionMenu(row1, size_var, *labels).pack(side="left", padx=(10, 0))
+        row2 = tk.Frame(body)
+        row2.pack(fill="x", pady=(0, 12))
+        tk.Label(row2, text=_("p.aa")).pack(side="left")
+        aa_var = tk.StringVar(value=_("p.asview"))
+        tk.OptionMenu(row2, aa_var, _("p.asview"),
+                      "1x", "2x", "4x", "8x").pack(side="left", padx=(10, 0))
+        btns = tk.Frame(win)
+        btns.pack(fill="x", padx=26, pady=(0, 18))
+
+        def go(_e=None):
+            win._annullato = False
+            win.destroy()
+
+        def cancel(_e=None):
+            win._annullato = True
+            win.destroy()
+
+        tk.Button(btns, text=_("b.cancel"), command=cancel).pack(side="right")
+        exp = tk.Button(btns, text=_("b.go"), command=go)
+        exp.pack(side="right", padx=(0, 10))
+        win.bind("<Return>", go)
+        exp.focus_set()
+        if not self._modal(win):
+            return None
+        try:
+            i = labels.index(size_var.get())
+        except ValueError:
+            i = 0
+        W, H = (cw, ch) if i == 0 else self._EXPORT_PRESETS[i - 1]
+        a = aa_var.get()
+        k = self._recalc_n() if a == _("p.asview") else int(a[0])
+        # SPEC 6.2: current view clamped to >= 320x240.
+        return max(320, W), max(240, H), max(1, min(8, k))
+
+    def _export_worker(self, view, W, H, k, gen):
+        # Same box-filter code-path as take_photo (all backends color on
+        # RGB); the CPU render aborts between bands when the generation
+        # moves (cancel or newer job), the GPU result is discarded below.
+        t0 = time.perf_counter()
+        try:
+            big = compute(view[0], view[1], view[2], k * W, k * H, view[3],
+                          my_gen=gen)
+            if self._export_cancel or S._GEN[0] != gen:
+                raise CancelledExport()
+            if k > 1:
+                if big.size != (k * W, k * H):
+                    big = big.resize((k * W, k * H), Image.BILINEAR)
+                a = np.asarray(big)
+                small = (a.reshape(H, k, W, k, 3).mean(axis=(1, 3)) + 0.5).astype(np.uint8)
+                img = Image.fromarray(small, "RGB")
+            else:
+                img = big if big.size == (W, H) else big.resize((W, H), Image.BILINEAR)
+            self._export_result = (img, view, W, H, k, time.perf_counter() - t0, None)
+        except CancelledExport:
+            self._export_result = (None, view, W, H, k, 0.0, None)
+        except MemoryError:
+            self._export_result = (None, view, W, H, k, 0.0,
+                                   "memoria insufficiente: riduci la dimensione o l'AA")
+        except Exception as ex:
+            self._export_result = (None, view, W, H, k, 0.0, str(ex))
+        finally:
+            try:
+                S._CPU_WS.pop((k * W, k * H, "f32"), None)
+                S._CPU_WS.pop((k * W, k * H, "f64"), None)
+            except Exception:
+                pass
+        self._export_finished = True
+
+    def _export_poll(self):
+        try:
+            if not getattr(self, "_export_running", False):
+                return
+        except Exception:
+            return
+        if not getattr(self, "_export_finished", False):
+            try:
+                self.root.after(100, self._export_poll)
+            except Exception:
+                pass
+            return
+        self._export_running = False
+        prog = getattr(self, "_export_prog", None)
+        self._export_prog = None
+        if prog is not None:
+            try:
+                prog.destroy()
+            except Exception:
+                pass
+        self._busy_off()
+        img, view, W, H, k, rt, err = self._export_result
+        self._export_result = None
+        if img is None and err is None:
+            self.status.config(text=_("p.cancelled"))
+            return
+        if err:
+            self.status.config(text=_("p.fail") + err, foreground=ERR_FG)
+            return
+        if (self.cx, self.cy, self.half, self.eff_mi(),
+                S._PALETTE, S._ACTIVE, S._PREC, W, H, k) != view:
+            self.status.config(text=_("st.photostale"))
+            return
         uniq = "%08x" % (int(time.time() * 1000) & 0xFFFFFFFF)
-        default = f"mandelf-{w}x{h}-aa{self._recalc_n()}x-{uniq}.png"
-        path = tk.filedialog.asksaveasfilename(
-            parent=self.root, defaultextension=".png", initialfile=default,
-            filetypes=[(_("ft.png"), "*.png")])
+        default = f"mandelf-{W}x{H}-aa{k}x-{uniq}.png"
+        try:
+            path = tk.filedialog.asksaveasfilename(
+                parent=self.root, defaultextension=".png", initialfile=default,
+                filetypes=[(_("ft.png"), "*.png")])
+        except Exception:
+            return
         if not path:
             return
         try:
-            self.pil.save(path, "PNG")
+            img.save(path, "PNG")
             self.status.config(text=_("st.saved") + path)
         except Exception as ex:
             self.status.config(text=_("st.saveerr") + str(ex),
-                                   foreground=ERR_FG)
+                               foreground=ERR_FG)
 
     def save_zone(self):
         if self.view_file:
@@ -1011,16 +1308,14 @@ class MandelbrotApp:
             self.cx = float(c["cx"])
             self.cy = float(c["cy"])
             self.half = max(float(c["half"]), MIN_HALF)
-            self.mi = min(100000, max(50, int(c.get("mi", self.mi))))
+            self.mi = min(50000, max(50, int(c.get("mi", self.mi))))
             self.mi_auto = bool(c.get("mi_auto", self.mi_auto))
         except Exception as ex:
             self.status.config(text=_("st.zloaderr") + str(ex),
                                    foreground=ERR_FG)
             return
         self.mi_auto_var.set(self.mi_auto)
-        st = "disabled" if self.mi_auto else "normal"
-        self.mi_minus.config(state=st)
-        self.mi_plus.config(state=st)
+        self._update_mi_label()
         self.view_file = path
         self._refresh_title()
         self._update_save_zone_state()

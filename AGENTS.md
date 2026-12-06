@@ -90,7 +90,7 @@ code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.7.0` on windows-c, `7.6.0` on linux-c, `7.4.0` on
+- Current: mixed — `7.7.0` on windows-c, `7.6.0` on linux-c, `7.6.0` on
   generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
@@ -885,7 +885,11 @@ handlers.
 + a static hint label (gray, the standard UI font at 8 pt):
 `"Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save"`.
 
-**Tooltips** (required, on every control/menu item):
+**Tooltips** (required on every interactive control and every action menu
+item — static labels, the status strip, the view surfaces, top-level menu
+names, `E&xit`, the log/diagnostics item and the `Language` submenu with its
+language children carry none; dynamic favorite entries carry the full path
+as tooltip):
 - Home: "Back to set with RealTime animation (Ctrl+Shift+R)"
 - Reset: "Restore the initial set view (R key)"
 - Benchmark: "Open the standard benchmark (Ctrl+B)"
@@ -895,9 +899,15 @@ handlers.
 - AA: "Antialiasing: 1x disabled, 2x/4x/8x average of nearby pixels"
 - GPU: "Video card to use (Auto = the most powerful)"
 - 32/64: "CPU/GPU precision 32-bit (float): faster, less precise." / "...64-bit (double): more precise, slower."
+  (implementations with named backend radios substitute the backend names and
+  note backend limits; reference: "CPU/CUDA precision 32-bit (float): faster,
+  less precise. Ignored with DirectX." / "...64-bit (double): more precise,
+  slower. Ignored with DirectX.")
 - CPU: "CPU multicore engine (always available)"
 - GPU: "GPU engine: real-time GPU rendering (float/double, uses the GPU
-  available on this machine)"
+  available on this machine)" (reference with named backends: "CUDA engine:
+  NVIDIA GPU via native kernels (float/double)" / "DirectX engine: real-time
+  GPU (float)")
 - File items: load zone "Reload the view saved in a JSON file (Ctrl+O)"; save
   zone "Save the current view (center, scale, iterations) to a JSON file (Ctrl+S)";
   save image "Save the current image as PNG (Ctrl+Shift+S)"; benchmark
