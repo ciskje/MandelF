@@ -247,3 +247,5 @@ zone constants) stays in `TODO.md` with its verdicts in `SPECS.md`.
   All user-visible 7.6.0 intents (wallpaper-size export with progress +
   cancel, centered dialogs, AA text, zoom video, menu parity) were already
   present, so 7.6.0 is stamped on equal intents.
+
+- **Which windows-c deviations from SPEC §5–§8 are accepted (not bugs)?** — answered. Structural: separate CUDA/DirectX engine radios (SPEC §5.2 allows several GPU backends), Engine setting `Cpu|Cuda|DirectX` (default `Cuda`), per-backend CLI flags (`--bench-cuda/--bench-dx/--diag-dx`), log sections `DirectX (D3D11)` + `CUDA (native)` instead of one `GPU engine` section. Minor: benchmark info tail always says `(DirectX offscreen, no Present)`; chart left margin 168 (fits AVX512 bar labels) with 3 gridlines; non-DirectX result detail omits the `(fps frame/s)` parenthetical; video-blocked and back-to-set texts carry an extra clause; export/video offer `64-bit (slow)`; save dialogs default to `favorite.json`/`benchmark.csv` for favorites/CSV (SPEC only pins `zone.json`). None change the rendered math or the file schemas.

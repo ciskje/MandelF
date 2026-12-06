@@ -4,6 +4,12 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.6.x — MandelF lockstep
+- **v7.6.2** — UI wording alignment: GPU fallback message in English
+  (`DirectX on '…'`), `[beyond float!]` also on the CUDA status path;
+  SPEC §5.2 now allows several GPU backends, accepted windows-c deviations
+  recorded in QUESTIONS.md. No behavior change otherwise.
+  Files: `MandelbrotForm.cs`, `QUESTIONS.md`,
+  `AppVersion.cs`, `.csproj`, `TODO.md`, `CHANGELOG.md`, `README.md`.
 - **v7.6.1** — Aligned file naming (SPEC §5.7/§6.2/§6.3): screenshot defaults
   (quick-save and export) are `mandelf-{w}x{h}-aa{k}x-{hash}.png` via a shared
   helper, zoom-video default is `mandelf-zoom.mp4`, video temp dirs are

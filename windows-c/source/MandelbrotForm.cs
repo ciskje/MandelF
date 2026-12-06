@@ -165,8 +165,9 @@ public partial class MandelbrotForm : Form
             old?.Dispose();
 
             string engineLabel = useCuda ? $"CUDA-{(gpuDouble ? "double" : "float")} {GpuMandelbrot.DeviceShortName}" : $"CPU-{(UseDoublePrecision ? "double" : "float")} {Mandelbrot.CpuSimdLabel}";
+            string beyond = (useCuda && GpuMandelbrot.WantsDouble(scale)) ? " [beyond float!]" : "";
             string juliaLabel = _julia ? $" | Julia c={_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
-            lblStatus.Text = $"Center {cx:+0.000000;-0.000000} {cy:+0.000000;-0.000000}i | width {scale:E2} | iter {maxIter}{(chkIterAuto.Checked ? " (auto)" : "")} | {ActivePalette}{(aa > 1 ? $" AA{aa}x" : "")} | engine {engineLabel}{juliaLabel}{(preview ? " (preview)" : "")}";
+            lblStatus.Text = $"Center {cx:+0.000000;-0.000000} {cy:+0.000000;-0.000000}i | width {scale:E2} | iter {maxIter}{(chkIterAuto.Checked ? " (auto)" : "")} | {ActivePalette}{(aa > 1 ? $" AA{aa}x" : "")} | engine {engineLabel}{beyond}{juliaLabel}{(preview ? " (preview)" : "")}";
         }
         catch (OperationCanceledException) { /* rendering superseded, ignore */ }
         finally
@@ -927,7 +928,7 @@ public partial class MandelbrotForm : Form
             }
             else
             {
-                FallbackToCpu($"DirectX su '{name}': {DxMandelbrot.LastError}");
+                FallbackToCpu($"DirectX on '{name}': {DxMandelbrot.LastError}");
             }
         }
         else if (_engine == RenderEngine.Cuda)
