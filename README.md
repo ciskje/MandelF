@@ -3,16 +3,15 @@
 ![windows-c: deep zoom, Thermal palette, CUDA-double on RTX 4070 SUPER](windows-c/screenshots/dialog-benchmarkV2.png)
 
 Interactive Mandelbrot set viewer — **one repo, one native build per
-platform and environment**, all implementing the same app.
+hardware platform**, all implementing the same app.
 
-| Environment | Stack | Platform |
+| Hardware | Environment | Stack |
 |---|---|---|
-| `windows-c/` | C# / WinForms / .NET 8 | Windows only |
-| `macos-avalonia/` | C# / Avalonia 11 / .NET 8 | macOS arm64 |
-| `macos-swift/` | native SwiftUI / Swift 6 | macOS 14+, Apple Silicon |
-| `generic-python/` + `windows-python/` | Python / Tkinter, CPU+CUDA+Vulkan | Windows 64-bit |
-| `generic-python/` + `macos-python/` | Python / Tkinter, CPU+Metal | macOS arm64 |
-| `linux-c/` | C11 / X11 + pthreads, CPU f64+f32 | Linux x86-64 |
+| Windows x86-64 | `windows-c/` | C# / WinForms / .NET 8 |
+| Windows x86-64 | `windows-python/` (+ `generic-python/`) | Python / Tkinter, CPU+CUDA+Vulkan |
+| macOS arm64 | `macos-swift/` | native SwiftUI / Swift 6, macOS 14+ |
+| macOS arm64 | `macos-python/` (+ `generic-python/`) | Python / Tkinter, CPU+Metal |
+| Linux x86-64 | `linux-c/` | C11 / X11 + pthreads, CPU f64+f32 |
 
 What is shared: the math, the behavior and the constants — the full
 normative contract lives in `AGENTS.md` §1–§8 (rendering model, CPU/GPU
@@ -36,7 +35,7 @@ Every environment folder follows the same layout:
 Rules: build only for the local platform (`windows-c` builds on Windows,
 `macos-*` on Mac); build outputs (`bin/`, `obj/`, `.build/`, `published/`,
 `dist/`) are gitignored and regenerated; tags carry the env prefix
-(`windows-c-vX.Y.Z`, `macos-avalonia-vX.Y.Z`, `macos-swift-vX.Y.Z`,
+(`windows-c-vX.Y.Z`, `macos-swift-vX.Y.Z`,
 `windows-python-vX.Y.Z`, `macos-python-vX.Y.Z`, `linux-c-vX.Y.Z`);
 release notes in English. Details in `AGENTS.md`.
 
@@ -45,14 +44,6 @@ release notes in English. Details in `AGENTS.md`.
 ```powershell
 # windows-c (Windows, .NET 8 SDK)
 dotnet build "windows-c\source\MandelbrotViewer.csproj"
-```
-
-```sh
-# macos-avalonia (macOS, .NET 8 SDK)
-cd macos-avalonia
-export PATH="$HOME/.dotnet:$PATH"
-dotnet build source && dotnet test source.tests
-./packaging/make-app-dmg.sh <version>   # .app + DMG in dist/
 ```
 
 ```sh
@@ -79,7 +70,6 @@ One channel per environment (see `AGENTS.md` Tags & releases); keep the
 last 2 per environment:
 
 - `windows-c-vX.Y.Z` + `MandelF-Setup-X.Y.Z-win-x64.exe`
-- `macos-avalonia-vX.Y.Z` + `MandelF-avalonia-X.Y.Z-arm64.dmg`
 - `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg`
 - `windows-python-vX.Y.Z` + `MandelF-python-X.Y.Z-win64.zip`
 - `macos-python-vX.Y.Z` + `MandelF-python-X.Y.Z-arm64.dmg`

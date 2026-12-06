@@ -1,9 +1,10 @@
-# AGENTS.md — MandelF (windows-c + macos-avalonia + macos-swift)
+# AGENTS.md — MandelF (windows-c + windows-python + macos-swift + macos-python + linux-c)
 
 ## Standing decisions (how the owner wants this repo — never regress)
 
 - One repo, one folder per dev environment, named `<platform>-<stack>`
-  lowercase (`windows-c`, `macos-avalonia`, `macos-swift`).
+  lowercase (`windows-c`, `windows-python`, `macos-swift`, `macos-python`,
+  `linux-c`).
 - Same folder scheme everywhere: docs at env root, `source/` for code
   (`source.tests/` for C# tests), `packaging/`, `dist/`, `screenshots/`.
   Toolchain defaults never override this (SPM paths mapped explicitly).
@@ -17,13 +18,17 @@ One repo, native builds of the same Mandelbrot viewer:
 
 - `windows-c/` — C# / WinForms / .NET 8, Windows only (imported from MandelC,
   history preserved).
-- `macos-avalonia/` — C# / Avalonia 11 / .NET 8, macOS arm64 (copied from the
-  unversioned MandelMET folder).
+- `windows-python/` (+ `generic-python/`) — Python / Tkinter, Windows 64-bit
+  (CPU+CUDA+Vulkan).
 - `macos-swift/` — native SwiftUI / Swift 6, macOS 14+, Apple Silicon.
+- `macos-python/` (+ `generic-python/`) — Python / Tkinter, macOS arm64
+  (CPU+Metal).
+- `linux-c/` — C11 / X11 + pthreads, Linux x86-64.
 
 Normative contracts for all environments: §1–§8 below (formulas, constants,
 behavior). Platform details (build, gotchas, paths) live in
-`windows-c/AGENTS.md`, `macos-avalonia/AGENTS.md` and `macos-swift/AGENTS.md`.
+each environment's `AGENTS.md` (`windows-c/`, `windows-python/`,
+`macos-swift/`, `macos-python/`, `linux-c/`, plus shared `generic-python/`).
 This file holds the shared workflow, versioning, releases, and the full
 normative specification. Build on each machine **only for its own platform(s)**.
 
@@ -56,8 +61,8 @@ on the Windows machine (see TODO.md).
 ## TODO.md (classify first)
 
 On every change request, first decide the scope — `generic`, `windows-c`,
-`macos-avalonia` or `macos-swift` — and append a row to `TODO.md` with the platform note
-before implementing:
+`windows-python`, `macos-swift`, `macos-python` or `linux-c` — and append
+a row to `TODO.md` with the platform note before implementing:
 
 - `generic`: implement locally now; the row stays open until every environment
   has it (next build on another platform picks it up from TODO.md).
@@ -66,8 +71,8 @@ before implementing:
 - Done rows are archived (deleted here) at each release; history lives in
   tags and release notes, not in TODO.md.
 
-Legend per row: `win-c:[x]` / `mac-avalonia:[x]` / `mac-swift:[x]` = shipped
-in that environment.
+Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
+`linux-c:[ ]` = shipped in that environment.
 
 ## Versioning (lockstep X.Y.Z)
 
@@ -79,7 +84,7 @@ code does not have).
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
 - Current: mixed — `7.6.0` on linux-c, `7.3.2` on generic-python, `7.3.1` on
-  windows-c, macos-avalonia, macos-swift (a lagging env's release waits,
+  windows-c, macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
@@ -91,8 +96,6 @@ One channel per environment, tags always carry the environment prefix:
 
 - `windows-c`: tag `windows-c-vX.Y.Z` + `MandelF-Setup-X.Y.Z-win-x64.exe`
   (Inno Setup, per-machine install). Command in `windows-c/AGENTS.md`.
-- `macos-avalonia`: tag `macos-avalonia-vX.Y.Z` + `MandelF-avalonia-X.Y.Z-arm64.dmg`.
-  Command in `macos-avalonia/AGENTS.md`.
 - `macos-swift`: tag `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg`
   (`.app` bundle + Applications symlink, ad-hoc signed). Command in `macos-swift/AGENTS.md`.
 - `windows-python`: tag `windows-python-vX.Y.Z` + `MandelF-python-X.Y.Z-win64.zip`.
@@ -109,7 +112,7 @@ One channel per environment, tags always carry the environment prefix:
 
 "Generate the application" always means: build **only for the platform(s) of the
 machine the agent runs on**, never the other one(s). Commands in
-`windows-c/AGENTS.md` (Build/run) and `macos-avalonia/AGENTS.md` (Build/run).
+each environment's `AGENTS.md` (Build/run).
 Don't touch the version (except releases), don't publish
 to GitHub unless explicitly requested.
 
@@ -384,7 +387,8 @@ AutoIterForScale(scale) = clamp( 2000 * (1 + log10(1.5 / (scale/2))), 50, 50000 
   evaluates to 1011 at scale 9.36, not ≈1944; sibling replicas implement the
   formula exactly (`AutoIterForScale(9.36) = 1011`,
   `AutoIterForScale(1.0453474311811176e-04) = 10915`) and never adjust
-  constants to match prose — see `macos-avalonia/QUESTIONS.md`.
+  constants to match prose — see the former macos-avalonia QUESTIONS.md
+  (removed with that env; history in git).
 
 ### 2.4 Smooth coloring and palette LUT
 
