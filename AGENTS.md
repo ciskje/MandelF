@@ -83,8 +83,8 @@ code does not have).
 
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
-- Current: mixed — `7.6.0` on linux-c, `7.3.2` on generic-python, `7.3.1` on
-  windows-c, macos-swift (a lagging env's release waits,
+- Current: mixed — `7.6.0` on linux-c and windows-c, `7.3.2` on
+  generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
@@ -895,7 +895,7 @@ handlers.
   screenshot "Screenshot at view resolution with optional AA (Ctrl+Shift+E)";
   video "MP4 zoom video with optional AA (Ctrl+Shift+V, requires ffmpeg)";
   back to set "Back to set with RealTime animation (Esc to stop, Ctrl+Shift+R)"
-- About: "About MandelC# (F1)"
+- About: "About MandelF (F1)"
 
 ### 5.3 Menus
 
