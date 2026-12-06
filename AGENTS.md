@@ -83,7 +83,7 @@ code does not have).
 
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
-- Current: mixed — `7.6.1` on windows-c, `7.6.0` on linux-c, `7.3.3` on
+- Current: mixed — `7.6.2` on windows-c, `7.6.0` on linux-c, `7.3.3` on
   generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
@@ -863,7 +863,10 @@ Desert, Forest`, index 0 default) → "AA:" + a combo box (width 60, items
 checked by default**; applies to the CPU and GPU engines) → "GPU:" label +
 a combo box (width 200; initially hidden with the CPU engine, visible with
 the GPU engine; item 0 = `Auto` plus the sorted device list from the GPU
-engine, filled on first show).
+engine, filled on first show). An implementation may expose several GPU
+backends (e.g. CUDA and DirectX) as separate engine radios with per-backend
+CLI flags; the Engine setting value, status engine labels and log section
+names then follow the backend names.
 
 **View area**: two overlapping surfaces that fill the remaining space — an
 image view (black background, crosshair cursor, content scaled to fill) for
