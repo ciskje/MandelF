@@ -3,6 +3,18 @@
 Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
+## v7.6.x — MandelF lockstep
+- **v7.6.0** — Parity with linux-c 7.6.0 (same user-visible intents, hence
+  the lockstep number): leftover `MandelC` strings renamed to `MandelF`
+  (About tooltip, zoom-video temp folder prefix); SPEC §5.2 tooltip updated
+  accordingly. linux-c's 7.6.0 optimizations intentionally not ported and
+  recorded in QUESTIONS.md (symmetry mirror is inexact on the SPEC edge
+  grid, fast `t^0.35` is LUT-only here, no PGO step on .NET); wallpaper-size
+  export with progress + cancel, centered dialogs, zoom video and menu
+  parity were already present. No behavior change otherwise.
+  Files: `MandelbrotForm.Designer.cs`, `ZoomVideoForm.cs`,
+  `AppVersion.cs`, `.csproj`, `TODO.md`, `QUESTIONS.md`, `CHANGELOG.md`,
+  `README.md`.
 ## v7.3.x — MandelF lockstep
 - **v7.3.1** — Ponytail-audit refactor, no behavior change: removed dead code,
   shared duplicated row/tail helpers, unified short-name/warmup/dialog

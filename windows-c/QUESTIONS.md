@@ -230,3 +230,20 @@ zone constants) stays in `TODO.md` with its verdicts in `SPECS.md`.
   consequence; (5) optionally note that the §4.7 "swapchain or equivalent"
   maps to X11/Wayland presentation (or frame copy into the toolkit) on
   Linux. No math, constants, or GPU contract changes.
+
+- **Why does windows-c 7.6.0 not port the linux-c symmetry shortcut, fast
+  t^0.35 and PGO?** — answered. No behavior gap: the three 7.6.0 items are
+  platform-internal optimizations with identical output.
+  (1) Symmetry (render top half, mirror when centered on the real axis) is
+  exact only on linux-c's pixel-centered grid; on the SPEC §2.2 edge grid
+  (`origin + gb*pixelSize`, integer `gb`) the mirrored rows are off by one
+  subsample step (row `j` vs mirror row: `{sy}` vs `{k-sy'}` = `{0..k-1}`
+  vs `{1..k}`), so a row mirror here would NOT be pixel-identical.
+  Re-gridding to centered pixels would change every rendered pixel vs the
+  CPU-double reference — rejected. (2) Fast `t^0.35` via log2/exp2 is
+  pointless here: the power runs once per `(palette, maxIter)` LUT build
+  (4096 entries), never per pixel. (3) PGO has no C# equivalent step:
+  .NET already ships tiered JIT; no `make pgo` counterpart is kept.
+  All user-visible 7.6.0 intents (wallpaper-size export with progress +
+  cancel, centered dialogs, AA text, zoom video, menu parity) were already
+  present, so 7.6.0 is stamped on equal intents.
