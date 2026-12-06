@@ -106,6 +106,7 @@ One channel per environment, tags always carry the environment prefix:
   Command in `linux-c/AGENTS.md`.
 - Every version bump is published (tag + release with artifact), otherwise
   Latest lags behind the code. Keep the **last 2 releases per environment**.
+  Release title is `{env} vX.Y.Z` (the tag with a space instead of the dash).
 - Release notes **always in English**.
 
 ## "Generate the application" (build for the current environment)
