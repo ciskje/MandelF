@@ -99,6 +99,8 @@ One channel per environment, tags always carry the environment prefix:
   Command in `windows-python/AGENTS.md`.
 - `macos-python`: tag `macos-python-vX.Y.Z` + `MandelF-python-X.Y.Z-arm64.dmg`.
   Command in `macos-python/AGENTS.md`.
+- `linux-c`: tag `linux-c-vX.Y.Z` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`.
+  Command in `linux-c/AGENTS.md`.
 - Every version bump is published (tag + release with artifact), otherwise
   Latest lags behind the code. Keep the **last 2 releases per environment**.
 - Release notes **always in English**.
