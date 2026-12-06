@@ -61,11 +61,7 @@ public partial class ZoomVideoForm : Form
         btnStart.Text = Lang.Get(_rendering ? "b.cancel" : "b.start");
         btnClose.Text = Lang.Get("b.close");
         btnOpen.Text = Lang.Get("v.open");
-        int aaSel = cmbAAVid.SelectedIndex;
-        cmbAAVid.Items.Clear();
-        cmbAAVid.Items.Add(Lang.Get("e.a0"));
-        foreach (string a in new[] { "1x", "2x", "4x", "8x" }) cmbAAVid.Items.Add(a);
-        cmbAAVid.SelectedIndex = aaSel;
+        ExportForm.FillAaCombo(cmbAAVid);
     }
 
     // AA chosen in the dialog (As view = the active one) or of the view.

@@ -1011,7 +1011,7 @@ class MandelbrotApp:
             self.cx = float(c["cx"])
             self.cy = float(c["cy"])
             self.half = max(float(c["half"]), MIN_HALF)
-            self.mi = int(c.get("mi", self.mi))
+            self.mi = min(100000, max(50, int(c.get("mi", self.mi))))
             self.mi_auto = bool(c.get("mi_auto", self.mi_auto))
         except Exception as ex:
             self.status.config(text=_("st.zloaderr") + str(ex),
@@ -1045,8 +1045,11 @@ class MandelbrotApp:
             d = os.path.dirname(CONFIG_PATH)
             if d:
                 os.makedirs(d, exist_ok=True)
-            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            # crash-safe come linux-c: tmp + rename atomica, mai config troncata
+            _tmp = CONFIG_PATH + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as f:
                 json.dump(c, f, indent=2)
+            os.replace(_tmp, CONFIG_PATH)
         except Exception:
             pass
 

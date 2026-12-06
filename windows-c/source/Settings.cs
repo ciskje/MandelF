@@ -57,6 +57,10 @@ public sealed class AppSettings
         string path = FilePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(path, json);
+        // Crash-safe: write temp + rename, so a kill mid-write never leaves
+        // a truncated settings.json behind (linux-c does the same).
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, path, overwrite: true);
     }
 }

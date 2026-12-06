@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] audit 6+9+10: crash-safe settings write, French plural for 0, shared AA-combo helper — completed (tmp+rename both envs, build 0 errors, py_compile ok)
 - [x] audit 2: --diag-gpu fallback to temp when the exe folder is read-only (no crash for installed users) — completed (temp fallback + console note, build 0 errors)
 - [x] audit 5: installer must not ship published/ junk (exclude diag_gpu.txt + strays) — completed (.iss Excludes)
 - [x] v7.7.0: EFIGS UI (Lang.cs, all forms, settings, View→Language, bump + release) — completed (215 keys × 5 langs, build 0 warnings 0 errors, smoke it/de/auto + --diag-gpu exit 0, installer built)

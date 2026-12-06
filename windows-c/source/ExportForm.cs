@@ -31,6 +31,16 @@ public partial class ExportForm : Form
         return $"mandelf-{w}x{h}-aa{aa}x-{hash}.png";
     }
 
+    // Shared AA dropdown contents (As view + 1x..8x), preserving selection.
+    internal static void FillAaCombo(ComboBox cmb)
+    {
+        int sel = cmb.SelectedIndex;
+        cmb.Items.Clear();
+        cmb.Items.Add(Lang.Get("e.a0"));
+        foreach (string a in new[] { "1x", "2x", "4x", "8x" }) cmb.Items.Add(a);
+        cmb.SelectedIndex = sel;
+    }
+
     public ExportForm(double cx, double cy, double scale, int maxIter, Palette palette, int aa,
         RenderEngine engine, bool useCuda, bool useDouble, Size viewSize,
         bool julia = false, double juliaCx = 0, double juliaCy = 0, int presetDefault = -1)
@@ -80,11 +90,7 @@ public partial class ExportForm : Form
         cmbPreset.Items.Clear();
         for (int i = 0; i <= 6; i++) cmbPreset.Items.Add(Lang.Get("e.p" + i));
         cmbPreset.SelectedIndex = preset;
-        int aaSel = cmbAAExp.SelectedIndex;
-        cmbAAExp.Items.Clear();
-        cmbAAExp.Items.Add(Lang.Get("e.a0"));
-        foreach (string a in new[] { "1x", "2x", "4x", "8x" }) cmbAAExp.Items.Add(a);
-        cmbAAExp.SelectedIndex = aaSel;
+        FillAaCombo(cmbAAExp);
     }
 
     // Precision selected in this dialog (read on the UI thread; the render

@@ -37,7 +37,10 @@ internal static class Lang
     }
 
     public static string Plural(string singular, string plural, long n) =>
-        string.Format(Get(n == 1 ? singular : plural), n);
+        string.Format(Get(IsSingular(n) ? singular : plural), n);
+
+    // French uses the singular for 0 too; the other EFIGS languages only for 1.
+    private static bool IsSingular(long n) => n == 1 || (_code == "fr" && n == 0);
 
     private static void Add(Dictionary<string, string[]> t,
         string key, string en, string fr, string it, string de, string es) =>

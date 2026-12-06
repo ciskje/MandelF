@@ -1,0 +1,31 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: repo conformance (i18n tables, AGENTS Current line vs tags)
+        run: python tools/check-i18n.py
+      - name: python syntax
+        run: python -m py_compile generic-python/source/mandelbrot/app.py generic-python/source/mandelbrot/l10n.py generic-python/source/mandelbrot/expert.py
+
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: build windows-c
+        run: dotnet build "windows-c\source\MandelbrotViewer.csproj" -v q
