@@ -1,4 +1,4 @@
-# MAB - Mandelbrot Ai benchmark per LLM agentica — v7.3.2
+# MAB - Mandelbrot Ai benchmark per LLM agentica — v7.4.0
 
 Questo repo è un **benchmark per testare le capacità agentiche e di
 programmazione di una LLM** su un progetto software reale e vivo: un
@@ -14,12 +14,12 @@ bit-identico prima di ogni commit (vedi sotto).
 
 | Piattaforma | File |
 |---|---|
-| Windows 64-bit (v7.3.2) | [MandelF-python-7.3.2-win64.zip](https://github.com/ciskje/MandelF/releases/download/windows-python-v7.3.2/MandelF-python-7.3.2-win64.zip) |
+| Windows 64-bit (v7.4.0) | [MandelF-python-7.4.0-win64.zip](https://github.com/ciskje/MandelF/releases/download/windows-python-v7.4.0/MandelF-python-7.4.0-win64.zip) |
 | macOS (v7.3.2) | [MandelF-python-7.3.2-arm64.dmg](https://github.com/ciskje/MandelF/releases/download/macos-python-v7.3.2/MandelF-python-7.3.2-arm64.dmg) |
 
 Vulkan incluso ovunque; CUDA richiede driver NVIDIA + runtime utente
 (scaricabile da [NVIDIA CUDA Downloads](https://developer.nvidia.com/cuda-downloads)).
-Altre versioni nella pagina [Releases](https://github.com/ciskje/MAB/releases).
+Altre versioni nella pagina [Releases](https://github.com/ciskje/MandelF/releases).
 
 **macOS — ATTENZIONE al primo avvio**: l'app è firmata ad-hoc e **Apple non
 l'ha approvata** (nessun certificato Developer ID), quindi Gatekeeper la

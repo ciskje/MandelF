@@ -1186,9 +1186,17 @@ static int fav_pick(char *out, size_t n, const char *title) {
     if (!p) return 0;
     if (!fgets(line, sizeof line, p)) { pclose(p); return 0; }
     pclose(p);
+    /* Exact match on the picked row: zenity prints "TRUE|<name>", so take
+       the text after the last '|' and compare exactly. The old strstr picked
+       the first name that is a substring of the output (a.json won over
+       ab.json), opening or even deleting the wrong favorite. A name with '|'
+       in it matches nothing and the pick is ignored (fail closed). */
+    char *sel = strrchr(line, '|');
+    sel = sel ? sel + 1 : line;
+    size_t L = strlen(sel);
+    while (L && (sel[L - 1] == '\n' || sel[L - 1] == '\r')) sel[--L] = 0;
     for (int i = 0; i < nf; i++)
-        if (strstr(line, names[i])) {
-            size_t L = strlen(names[i]);
+        if (!strcmp(sel, names[i])) {
             if (L >= n) L = n - 1;
             memcpy(out, names[i], L);
             out[L] = 0;
@@ -2537,14 +2545,28 @@ static int video_make_frames(const char *dir, double sx, double sy,
 /* Assemble dir/f%04d.png into an H.264 MP4 (even-size pad for yuv420p).
  * Returns 0 ok (dir removed), 1 cancelled n/a here, -1 failed (dir kept,
  * tail in err). */
+/* Quote a user path for use inside double quotes in a shell command:
+ * backslash-escape ", $, ` and \ so a hostile file name cannot break out
+ * (single quotes cannot be used: $HOME itself may contain one). */
+static void shell_dq_escape(const char *in, char *out, size_t n) {
+    size_t o = 0;
+    for (size_t i = 0; in[i] && o + 2 < n; i++) {
+        if (in[i] == '"' || in[i] == '$' || in[i] == '`' || in[i] == '\\')
+            out[o++] = '\\';
+        out[o++] = in[i];
+    }
+    out[o] = 0;
+}
+
 static int video_assemble(const char *dir, int n, int fps,
                           const char *out, char *err, size_t errn) {
-    char cmd[2304];
+    char cmd[2304], eout[2048];
+    shell_dq_escape(out, eout, sizeof eout);
     snprintf(cmd, sizeof cmd,
              "ffmpeg -y -v error -framerate %d -i \"%s/f%%04d.png\" "
              "-frames:v %d -vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" "
              "-c:v libx264 -pix_fmt yuv420p -crf 18 \"%s\" 2>&1",
-             fps, dir, n, out);
+             fps, dir, n, eout);
     FILE *p = popen(cmd, "r");
     if (!p) {
         snprintf(err, errn, "cannot run ffmpeg");
