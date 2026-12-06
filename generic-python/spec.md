@@ -510,7 +510,7 @@ CUDA (solo per CUDA; Vulkan bundled).
   installazione utente, trovato via cuda-pathfinder); darwin `collect_all(objc/Foundation/Metal)` +
   `collect_all(wgpu/cffi)`, `libomp.dylib` da `torch/lib`, `BUNDLE` (icona
   `.icns`, bundle_id, plist).
-- Ritenzione: `KEEP_N = 3` versioni per piattaforma in `dist/` (zip e dmg
+- Ritenzione: `KEEP_N = 2` versioni per piattaforma in `dist/` (zip e dmg
   separatamente; rimozione automatica delle più vecchie per numero di
   versione, anche a 2 parti es. `v6.0`).
 - Icona `make_icon.py`: render 1024x1024 (CPU f64, `termal`, `mi = 800`,

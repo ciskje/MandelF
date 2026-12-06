@@ -25,8 +25,9 @@ DISTDIR = os.path.join(tempfile.gettempdir(), "mandelbrot_dist")
 DMGDIR = os.path.join(tempfile.gettempdir(), "mandelbrot_dmg")
 # Regola generale: su dist/ (progetto/NAS) tenere le ultime KEEP_N versioni
 # PER PIATTAFORMA (win64.zip e macos.dmg separatamente); le piu' vecchie
-# vengono rimosse automaticamente a fine build.
-KEEP_N = 3
+# vengono rimosse automaticamente a fine build. KEEP_N = 2: sempre e solo
+# le ultime 2 per piattaforma-linguaggio (regola standing, vedi root AGENTS.md).
+KEEP_N = 2
 
 with open(os.path.join(HERE, "..", "source", "mandel.py"), encoding="utf-8") as _f:
     _head = _f.read(4096)

@@ -67,7 +67,7 @@ automatico (istruzione permanente: niente commit/push di iniziativa).
 
 Note: intermedie (`mandelbrot_build`) e app stanno in temp utente (il progetto
 può stare su share lenta); Vulkan bundled out-of-the-box, CUDA richiede
-driver + runtime utente (cuda-pathfinder); ritenzione `KEEP_N = 3` versioni
+driver + runtime utente (cuda-pathfinder); ritenzione `KEEP_N = 2` versioni
 per piattaforma in `dist/` (rimozione automatica delle più vecchie).
 README per le release (istruzione permanente): a ogni bump di versione
 aggiornare in `README.md` il numero nel titolo e, se si pubblica una
