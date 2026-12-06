@@ -90,7 +90,7 @@ code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.6.2` on windows-c, `7.6.0` on linux-c, `7.3.3` on
+- Current: mixed — `7.7.0` on windows-c, `7.6.0` on linux-c, `7.4.0` on
   generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
@@ -918,7 +918,8 @@ Back (Alt+Left) | Forward (Alt+Right) | — | &Julia mode (Ctrl+J, checkable ite
 checked state persisted) | — | Save favorite zone… (Ctrl+D) | Favorite zones
 (submenu, rebuilt on open: `*.json` files in the zones dir, ordered
 insensitively, `(none)` disabled placeholder) | Delete favorite (submenu,
-same list).
+same list) | — | &Language (submenu: System default + English, Français,
+Italiano, Deutsch, Español as autonyms, checkmark persisted; applies live).
 
 **&Generate**: &Screenshot... (Ctrl+Shift+E) | &Zoom video... (Ctrl+Shift+V) |
 Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
@@ -1049,6 +1050,18 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
   (finite check, else defaults), GPU selection, window bounds/maximized.
 - **The current view is NOT persisted** — every launch starts at the full set.
 - On close (best effort, never blocks): write the full settings JSON.
+
+### 5.13 UI language (EFIGS)
+
+- Every user-visible string exists in five languages: English, Français,
+  Italiano, Deutsch, Español. Language names always appear as autonyms
+  (untranslated). System file dialogs always use the OS language.
+- Selection: View → Language submenu (System default + the five autonyms,
+  checkmark persisted in the `Language` setting, applied live without
+  restart). `auto` (default) follows the system UI language when it is one
+  of the five, else English; an explicit code (`en|fr|it|de|es`) overrides it.
+- A missing translation falls back to English. Language never affects file
+  schemas, settings keys, CLI flags or the benchmark CSV format.
 
 ---
 
@@ -1222,6 +1235,7 @@ Jcx        double(-0.7)           // Julia constant real
 Jcy        double(0.27015)        // Julia constant imaginary
 WinX/WinY/WinW/WinH int (0)       // window bounds
 Maximized  bool  (false)
+Language   string("auto")        // auto = system UI language when EFIGS, else English; en|fr|it|de|es
 ```
 
 - **Load tolerance**: missing or corrupt file → defaults, no error. Loaded
