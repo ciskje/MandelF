@@ -83,6 +83,13 @@ code does not have).
 
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
+- Bump rule (standing): an environment bumps — moves to a new number —
+  only when it implements spec intents (features) the other environments
+  do not have yet: either brand-new intents (it takes the lead) or
+  catch-up intents (it joins the leader's number). Wording, fixes,
+  refactors, internal optimizations with identical output, docs-only and
+  build-only changes never bump alone; they ride along with the next
+  feature bump.
 - Current: mixed — `7.6.2` on windows-c, `7.6.0` on linux-c, `7.3.3` on
   generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).

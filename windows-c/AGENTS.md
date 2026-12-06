@@ -43,10 +43,14 @@ dotnet publish "source\MandelbrotViewer.csproj" -c Release -r win-x64 --self-con
   `Major`, `Minor`, `Patch`) + `<Version>` in the `.csproj`. The two must match.
 - Format `X.Y.Z`. The UI shows `AppVersion.Display`: if `Z` is 0 use the
   short notation `X.Y`.
-- Bump rules based on the importance of the change:
-  - `Z` (patch): fixes, refactors, docs, minor changes.
+- Bump rules (repo policy: the version is the implemented spec intent set —
+  bump only for intents the other envs do not have yet, new or catch-up):
+  - `Z` (patch): small new behavior/tweak.
   - `Y` (minor): new backward-compatible features.
   - `X` (major): breaking change / rewrites.
+- Never bump alone for: fixes, wording, refactors, docs, internal
+  optimizations with identical output, build-only changes — they ride
+  along with the next feature bump.
 - Exception: `.md`/docs-only changes (README, TODO, SPECS, CHANGELOG,
   QUESTIONS) do NOT bump the version; they ride along with the next
   code version.
