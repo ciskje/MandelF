@@ -83,7 +83,7 @@ code does not have).
 
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
-- Current: mixed — `7.6.0` on linux-c and windows-c, `7.3.2` on
+- Current: mixed — `7.6.1` on windows-c, `7.6.0` on linux-c, `7.3.3` on
   generic-python, `7.3.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
@@ -964,8 +964,9 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
   reset `c` to `(-0.7, 0.27015)` (the mode stays on).
 - **Save PNG** (S / File menu): capture the current image (GPU engine:
   on-screen frame capture; bitmap: the last rendered bitmap) via a save
-  dialog (filter PNG, default name `mandelbrot.png`); failures show a warning
-  dialog.
+  dialog (filter PNG, default name `mandelf-{w}x{h}-aa{k}x-{hash}.png` —
+  output width/height in px, AA factor, and a short unique hash so repeated
+  saves never overwrite); failures show a warning dialog.
 
 ### 5.8 History
 
@@ -1120,7 +1121,7 @@ workload with its own history, like GPU 32-bit vs 64-bit.
   with full-image tile parameters — pixel-identical to a whole render),
   copied row-by-row into the result bitmap; cancellable between tiles
   (progress label `"Rendering {w}×{h} AA{k}x…"`); then a PNG save dialog
-  (default `mandelbrot.png`).
+  (default `mandelf-{w}x{h}-aa{k}x-{hash}.png`, same scheme as §5.7).
 - Info line shows engine, mode (Mandelbrot / `Julia c=... i`), palette,
   iterations, and the sample budget: `"{w}×{h} ({MPixel} MPixel), AA{k}x —
   {w*k*h*k/1e6} MPixel of samples."`.
@@ -1136,14 +1137,15 @@ workload with its own history, like GPU 32-bit vs 64-bit.
   `scale = startScale * (9.36/startScale)^te`, center linear in scale toward
   `(-0.5, 0)`, iterations = `AutoIterForScale(scale)` per frame.
 - Frames render on the active engine, saved as `f0000.png ... f{N-1:0000}.png`
-  in a temp folder `MandelC#-video-{guid8}`; progress bar +
+  in a temp folder `mandelf-video-{unique8}` (8 unique chars); progress bar +
   `"Frame {i+1}/{N}…"`; cancellable; the temp folder is deleted on success
   or failure, **kept** when ffmpeg is absent (it is then the result, with an
   Open button).
 - **ffmpeg** lookup: an `ffmpeg` executable found on the system.
   Encoding (worker thread, cancellable, kill tree on cancel):
   `-y -framerate {fps} -i f%04d.png -frames:v {N} -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p -crf 18 {out}`
-  (pad to even dimensions for yuv420p). stderr drained asynchronously during
+  (pad to even dimensions for yuv420p). The `{out}` path comes from a save
+  dialog (default `mandelf-zoom.mp4`); stderr drained asynchronously during
   the wait (reading after `WaitForExit` deadlocks once the pipe fills);
   non-zero exit → error with the last 10 stderr lines.
 
