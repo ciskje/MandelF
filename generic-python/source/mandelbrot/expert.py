@@ -12,6 +12,8 @@ SHA256 sulla stringa canonica di tutti i campi). Nessun segreto incorporato.
 """
 import hashlib
 
+from .l10n import _
+
 _RPS_BITS = 24
 _HW_BITS = 16
 _CHK_BITS = 24
@@ -73,17 +75,15 @@ def verify_code(code, hw_name, backend, prec, version, mi, secs):
     rps = rps_q / _RPS_SCALE
     hw = norm_hw(hw_name)
     if not hw:
-        return ("HW DIVERSO", rps, "nome hardware vuoto")
+        return ("HW DIVERSO", rps, _("x.emptyhw"))
     hw_fp2 = int.from_bytes(_digest(hw)[:2], "big") & ((1 << _HW_BITS) - 1)
     if hw_fp2 != hw_fp:
         return ("HW DIVERSO", rps,
-                "impronta %04X, nel codice %04X: nome digitato male o "
-                "screenshot di un'altra macchina" % (hw_fp2, hw_fp))
+                _("x.badfp").format("%04X" % hw_fp2, "%04X" % hw_fp))
     chk2 = int.from_bytes(
         _digest(_canon(rps_q, hw, backend, prec, version, mi, secs))[:3],
         "big") & ((1 << _CHK_BITS) - 1)
     if chk2 != chk:
         return ("MANOMESSO", rps,
-                "checksum %06X, nel codice %06X: almeno un campo "
-                "(rps, motore, versione, mi, secs) non corrisponde" % (chk2, chk))
-    return ("OK", rps, "codice coerente con tutti i campi")
+                _("x.badchk").format("%06X" % chk2, "%06X" % chk))
+    return ("OK", rps, _("x.okdetail"))

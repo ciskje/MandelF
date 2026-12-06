@@ -58,9 +58,33 @@ public partial class ExportForm : Form
         _viewH0 = Math.Max(240, viewSize.Height);
         txtW.Text = _viewW0.ToString();
         txtH.Text = _viewH0.ToString();
+        ApplyLang();
         UpdateCustomEnabled();
         UpdateEngineLabel();
         UpdateInfo();
+    }
+
+    private void ApplyLang()
+    {
+        Text = Lang.Get("e.title");
+        lblPreset.Text = Lang.Get("e.preset");
+        lblCustom.Text = Lang.Get("e.size");
+        lblX.Text = Lang.Get("e.by");
+        lblAA.Text = Lang.Get("e.aa");
+        lblPrec.Text = Lang.Get("e.prec");
+        radPrec32.Text = Lang.Get("e.p32");
+        radPrec64.Text = Lang.Get("e.p64");
+        btnStart.Text = Lang.Get(_rendering ? "b.cancel" : "b.start");
+        btnClose.Text = Lang.Get("b.close");
+        int preset = cmbPreset.SelectedIndex;
+        cmbPreset.Items.Clear();
+        for (int i = 0; i <= 6; i++) cmbPreset.Items.Add(Lang.Get("e.p" + i));
+        cmbPreset.SelectedIndex = preset;
+        int aaSel = cmbAAExp.SelectedIndex;
+        cmbAAExp.Items.Clear();
+        cmbAAExp.Items.Add(Lang.Get("e.a0"));
+        foreach (string a in new[] { "1x", "2x", "4x", "8x" }) cmbAAExp.Items.Add(a);
+        cmbAAExp.SelectedIndex = aaSel;
     }
 
     // Precision selected in this dialog (read on the UI thread; the render
@@ -74,9 +98,9 @@ public partial class ExportForm : Form
     {
         string engineLabel = _useCuda ? $"CUDA {(UseDouble ? "64-bit" : "32-bit")}"
             : _useDirectX ? "DirectX" : $"CPU {(UseDouble ? "64-bit" : "32-bit")} {Mandelbrot.CpuSimdLabel}";
-        string modeLabel = _julia ? $"Julia c={_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "Mandelbrot";
-        lblInfo.Text = $"Engine: {engineLabel} — {modeLabel}, {_palette}, {_maxIter} iterations. " +
-            $"Render tiled {TileSize}×{TileSize}: AA unchanged even at high resolutions.";
+        string modeLabel = _julia ? string.Format(Lang.Get("e.julia"), _jcx.ToString("+0.000000;-0.000000"), _jcy.ToString("+0.000000;-0.000000")) : Lang.Get("e.mandel");
+        lblInfo.Text = string.Format(Lang.Get("e.engline"), engineLabel, modeLabel, _palette, _maxIter) +
+            Lang.Get("e.tilenote");
     }
 
     private void Prec_CheckedChanged(object? sender, EventArgs e) => UpdateEngineLabel();
@@ -109,12 +133,12 @@ public partial class ExportForm : Form
     {
         if (!ResolveSettings(out int w, out int h, out int reqAa, out int effAa))
         {
-            lblResult.Text = "Custom dimensions: integers 320…16384 px.";
+            lblResult.Text = Lang.Get("e.invalid");
             return;
         }
         double mpixel = w * (double)h / 1e6;
-        lblResult.Text = $"{w}×{h} ({mpixel:0.#} MPixel), AA{effAa}x — " +
-            $"{w * (long)effAa * h * effAa / 1e6:0.#} MPixel of samples.";
+        lblResult.Text = string.Format(Lang.Get("e.info"), w, h, mpixel.ToString("0.#"),
+            effAa, (w * (long)effAa * h * effAa / 1e6).ToString("0.#"));
     }
 
     private void CmbPreset_Changed(object? sender, EventArgs e)
@@ -137,7 +161,7 @@ public partial class ExportForm : Form
         if (_rendering) { _cts?.Cancel(); return; }
         if (!ResolveSettings(out int w, out int h, out _, out int effAa))
         {
-            lblResult.Text = "Custom dimensions: integers 320…16384 px.";
+            lblResult.Text = Lang.Get("e.invalid");
             return;
         }
 
@@ -145,10 +169,10 @@ public partial class ExportForm : Form
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         bool useDouble = UseDouble; // capture on the UI thread (worker must not touch controls)
-        btnStart.Text = "Cancel";
+        btnStart.Text = Lang.Get("b.cancel");
         btnClose.Enabled = false;
         progressBar.Visible = true;
-        lblResult.Text = $"Rendering {w}×{h} AA{effAa}x…";
+        lblResult.Text = string.Format(Lang.Get("e.rendering"), w, h, effAa);
 
         try
         {
@@ -159,7 +183,7 @@ public partial class ExportForm : Form
                 token.ThrowIfCancellationRequested();
                 if (bmp == null)
                 {
-                    lblResult.Text = "Render failed (DirectX not ready?).";
+                    lblResult.Text = Lang.Get("e.failed");
                     return;
                 }
                 using var dlg = new SaveFileDialog
@@ -170,7 +194,7 @@ public partial class ExportForm : Form
                 };
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 bmp.Save(dlg.FileName, ImageFormat.Png);
-                lblResult.Text = $"Saved {w}×{h} AA{effAa}x to {Path.GetFileName(dlg.FileName)}";
+                lblResult.Text = string.Format(Lang.Get("e.saved"), w, h, effAa, Path.GetFileName(dlg.FileName));
             }
             finally
             {
@@ -179,18 +203,18 @@ public partial class ExportForm : Form
         }
         catch (OperationCanceledException)
         {
-            lblResult.Text = "Cancelled.";
+            lblResult.Text = Lang.Get("e.cancelled");
         }
         catch (Exception ex)
         {
-            lblResult.Text = "Error: " + ex.Message;
+            lblResult.Text = string.Format(Lang.Get("e.error"), ex.Message);
         }
         finally
         {
             _cts?.Dispose();
             _cts = null;
             _rendering = false;
-            btnStart.Text = "Start";
+            btnStart.Text = Lang.Get("b.start");
             btnClose.Enabled = true;
             progressBar.Visible = false;
         }

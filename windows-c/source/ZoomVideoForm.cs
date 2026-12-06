@@ -45,7 +45,27 @@ public partial class ZoomVideoForm : Form
         _viewW = Math.Max(320, viewSize.Width);
         _viewH = Math.Max(240, viewSize.Height);
 
+        ApplyLang();
         UpdateInfo();
+    }
+
+    private void ApplyLang()
+    {
+        Text = Lang.Get("v.title");
+        lblFrames.Text = Lang.Get("v.frames");
+        lblFps.Text = Lang.Get("v.fps");
+        lblAA.Text = Lang.Get("v.aa");
+        lblPrec.Text = Lang.Get("v.prec");
+        radPrec32.Text = Lang.Get("e.p32");
+        radPrec64.Text = Lang.Get("e.p64");
+        btnStart.Text = Lang.Get(_rendering ? "b.cancel" : "b.start");
+        btnClose.Text = Lang.Get("b.close");
+        btnOpen.Text = Lang.Get("v.open");
+        int aaSel = cmbAAVid.SelectedIndex;
+        cmbAAVid.Items.Clear();
+        cmbAAVid.Items.Add(Lang.Get("e.a0"));
+        foreach (string a in new[] { "1x", "2x", "4x", "8x" }) cmbAAVid.Items.Add(a);
+        cmbAAVid.SelectedIndex = aaSel;
     }
 
     // AA chosen in the dialog (As view = the active one) or of the view.
@@ -58,9 +78,8 @@ public partial class ZoomVideoForm : Form
             : _useDirectX ? "DirectX" : $"CPU {(UseDouble ? "64-bit" : "32-bit")} {Mandelbrot.CpuSimdLabel}";
         string mode = _julia ? "Julia" : "Mandelbrot";
         int effAa = SelectedAa();
-        lblInfo.Text = $"From the current view to the full set ({_viewW}×{_viewH} AA{effAa}x, {mode}, " +
-            $"{engineLabel}, auto iter): ffmpeg " +
-            (FindFfmpeg() != null ? "found → direct MP4." : "absent → PNG sequence remains.");
+        lblInfo.Text = string.Format(Lang.Get("v.info"), _viewW, _viewH, effAa, mode,
+            engineLabel, FindFfmpeg() != null ? Lang.Get("v.ffound") : Lang.Get("v.fnofound"));
     }
 
     private void CmbAAVid_Changed(object? sender, EventArgs e) => UpdateInfo();
@@ -102,8 +121,8 @@ public partial class ZoomVideoForm : Form
         if (MandelbrotForm.StartScale / _endScale < 2.0)
         {
             MessageBox.Show(this,
-                "You are already at the full set: frame a region first to generate the video.",
-                "Zoom video", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Lang.Get("v.blocked"),
+                Lang.Get("d.video"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -122,9 +141,9 @@ public partial class ZoomVideoForm : Form
         var progress = new Progress<int>(i =>
         {
             progressBar.Value = Math.Clamp((i + 1) * 100 / frames, 0, 100);
-            lblResult.Text = $"Frame {i + 1}/{frames}…";
+            lblResult.Text = string.Format(Lang.Get("v.progress"), i + 1, frames);
         });
-        btnStart.Text = "Cancel";
+        btnStart.Text = Lang.Get("b.cancel");
         btnClose.Enabled = false;
         btnOpen.Enabled = false;
         _resultPath = "";
@@ -145,23 +164,24 @@ public partial class ZoomVideoForm : Form
             {
                 _resultPath = tmpDir;
                 btnOpen.Enabled = true;
-                lblResult.Text = $"ffmpeg absent: PNG sequence in {tmpDir}";
+                lblResult.Text = string.Format(Lang.Get("v.noffmpeg"), tmpDir);
                 tmpDir = ""; // do not delete: it is the result
                 return;
             }
-            lblResult.Text = "Encoding MP4…";
+            lblResult.Text = Lang.Get("v.encoding");
             await Task.Run(() => RunFfmpeg(ffmpeg, tmpDir, frames, fps, dlg.FileName, token), token);
             _resultPath = dlg.FileName;
             btnOpen.Enabled = true;
-            lblResult.Text = $"Video saved: {Path.GetFileName(dlg.FileName)} ({frames} frames, {fps} fps)";
+            lblResult.Text = string.Format(Lang.Get("v.saved"), Path.GetFileName(dlg.FileName),
+                frames, Lang.Plural("b.frame1", "b.framen", frames), fps);
         }
         catch (OperationCanceledException)
         {
-            lblResult.Text = "Cancelled.";
+            lblResult.Text = Lang.Get("v.cancelled");
         }
         catch (Exception ex)
         {
-            lblResult.Text = "Error: " + ex.Message;
+            lblResult.Text = string.Format(Lang.Get("e.error"), ex.Message);
         }
         finally
         {
@@ -172,7 +192,7 @@ public partial class ZoomVideoForm : Form
             _cts?.Dispose();
             _cts = null;
             _rendering = false;
-            btnStart.Text = "Start";
+            btnStart.Text = Lang.Get("b.start");
             btnClose.Enabled = true;
             progressBar.Value = 0;
         }
@@ -252,7 +272,7 @@ public partial class ZoomVideoForm : Form
     {
         // Pre-flight: without frames the encode fails with "no packets".
         if (Directory.GetFiles(tmpDir, "f*.png").Length == 0)
-            throw new InvalidOperationException("No rendered frames to encode.");
+            throw new InvalidOperationException(Lang.Get("v.noframes"));
         using var proc = new System.Diagnostics.Process();
         proc.StartInfo.FileName = ffmpeg;
         // pad to even dimensions: the view often has odd sides and yuv420p/libx264
@@ -280,7 +300,7 @@ public partial class ZoomVideoForm : Form
         }
         if (proc.ExitCode != 0)
             throw new InvalidOperationException(
-                "ffmpeg failed (exit " + proc.ExitCode + "): " + LastLines(stderr.ToString(), 10));
+                string.Format(Lang.Get("v.ffail"), proc.ExitCode, LastLines(stderr.ToString(), 10)));
     }
 
     private static string LastLines(string text, int n)
@@ -302,7 +322,7 @@ public partial class ZoomVideoForm : Form
         }
         catch (Exception ex)
         {
-            lblResult.Text = "Open failed: " + ex.Message;
+            lblResult.Text = string.Format(Lang.Get("v.openerr"), ex.Message);
         }
     }
 

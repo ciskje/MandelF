@@ -20,6 +20,6 @@ internal static class AppLog
     public static string GetText()
     {
         lock (_gate)
-            return _lines.Count > 0 ? string.Join(Environment.NewLine, _lines) + Environment.NewLine : "(empty)" + Environment.NewLine;
+            return _lines.Count > 0 ? string.Join(Environment.NewLine, _lines) + Environment.NewLine : Lang.Get("l.empty") + Environment.NewLine;
     }
 }

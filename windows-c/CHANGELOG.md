@@ -3,6 +3,15 @@
 Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
+## v7.7.x — MandelF lockstep
+- **v7.7.0** — EFIGS UI (SPEC §5.13): every user-visible string in English,
+  Français, Italiano, Deutsch, Español (`Lang.cs`, 215 keys); View → Language
+  submenu (System default + autonyms, persisted, applied live); `Language`
+  setting (`auto` default). No behavior change otherwise.
+  Files: `Lang.cs` (new), `MandelbrotForm.cs`, `BenchmarkForm.cs`,
+  `ExportForm.cs`, `ZoomVideoForm.cs`, `LogForm.cs`, `AppLog.cs`,
+  `Settings.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`, `CHANGELOG.md`,
+  `README.md`.
 ## v7.6.x — MandelF lockstep
 - **v7.6.2** — UI wording alignment: GPU fallback message in English
   (`DirectX on '…'`), `[beyond float!]` also on the CUDA status path;

@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] v7.7.0: EFIGS UI (Lang.cs, all forms, settings, View→Language, bump + release) — completed (215 keys × 5 langs, build 0 warnings 0 errors, smoke it/de/auto + --diag-gpu exit 0, installer built)
 - [x] v7.6.2: UI wording alignment (`su`→`on`, CUDA `[beyond float!]`, SPEC multi-backend note, QUESTIONS deviations, bump + release) — completed (build 0 warnings 0 errors, --diag-gpu exit 0, installer built)
 - [x] v7.6.1: aligned file naming (SPEC §5.7/§6.2/§6.3: shot helper, video/temp names, bump + release) — completed (build 0 warnings 0 errors, installer built)
 - [x] v7.6.0: parity with linux-c 7.6.0 (MandelC#→MandelF rename, QUESTIONS parity notes, version bump + CHANGELOG + release) — completed (build 0 warnings 0 errors, --diag-gpu exit 0 CUDA Ready, installer built)

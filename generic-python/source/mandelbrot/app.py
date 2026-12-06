@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageTk
 from . import state as S
 from . import VERSION, HISTORY
+from .l10n import _, set_lang, get_code, CODES, NAMES
 from .config import (INIT_W, INIT_H, CX0, CY0, HALF0, MI0,
     MIN_HALF, MIN_DIM, CONFIG_PATH, BENCH, BENCH_REF,
     BENCH_GPU_SCALE, METAL_TIMEOUT_S, BENCH_RENDER_LIMIT_S, ERR_FG,
@@ -35,6 +36,9 @@ class MandelbrotApp:
     def __init__(self, root):
         self.root = root
         self._setup_fonts()
+        self.language = "auto"
+        set_lang("auto")
+        self._i18n = []
         self.cx, self.cy, self.half = CX0, CY0, HALF0
         self.mi = MI0
         self.mi_auto = True
@@ -47,9 +51,36 @@ class MandelbrotApp:
         self._start_pipeline()
         self._refresh_title()
         if self.load_config():
-            self.request_render("config caricata")
+            self.request_render(_("q.config"))
         else:
-            self.request_render("iniziale")
+            self.request_render(_("q.init"))
+        self._apply_static_texts()
+
+    # i18n: register a widget whose text follows the language (SPEC 5.13).
+    def _T(self, cls, parent, key, **kw):
+        w = cls(parent, text=_(key), **kw)
+        self._i18n.append((w, key))
+        return w
+
+    def _apply_static_texts(self):
+        for w, key in self._i18n:
+            try:
+                w.config(text=_(key))
+            except Exception:
+                pass
+        for n, b in self.pal_btns.items():
+            b.config(text=_(f"pal.{n}"))
+        self.mi_caption.config(text=_("mi.auto") if self.mi_auto else _("mi.man"))
+        self._build_menu()
+        self._refresh_gpu_menu()
+        self._refresh_title()
+
+    def apply_language(self, code):
+        self.language = code if code in ("auto",) + tuple(CODES) else "auto"
+        set_lang(self.language)
+        self.save_config()
+        self._apply_static_texts()
+        self.request_render(_("q.lang"))
 
     def _setup_fonts(self):
         # UI piu leggibile: ingrandisce il font default di tutti i widget
@@ -67,7 +98,7 @@ class MandelbrotApp:
         self.ctl.pack(fill="x")
         bk = tk.Frame(self.ctl)
         bk.pack(side="left", padx=(8, 12))
-        tk.Label(bk, text="Motore:").pack(side="left")
+        self._T(tk.Label, bk, "m.motore").pack(side="left")
         # v5.6.0: 4 radio (CPU/CUDA/Metal/Vulkan) nel MESSIMO frame = gruppo
         # radio unico (Tkinter li raggruppa da solo, senza 'variable'). I
         # backend non disponibili restano visibili ma DISABILITATI (grigi).
@@ -89,18 +120,18 @@ class MandelbrotApp:
         self.gpu_cal_btn = None
         pl = tk.Frame(self.ctl)
         pl.pack(side="left", padx=12)
-        tk.Label(pl, text="Palette:").pack(side="left")
+        self._T(tk.Label, pl, "m.palette").pack(side="left")
         # Pulsanti generati dal registro PALETTES (ordine = indice kernel).
         self.pal_btns = {}
         for _name in PALETTES:
-            _b = tk.Checkbutton(pl, text=_name.capitalize(),
+            _b = tk.Checkbutton(pl, text=_(f"pal.{_name}"),
                                 command=lambda n=_name: self.choose_palette(n))
             _b.pack(side="left", padx=2, pady=3)
             self.pal_btns[_name] = _b
         self.pal_btns["fuoco"].select()
         pc = tk.Frame(self.ctl)
         pc.pack(side="left", padx=12)
-        tk.Label(pc, text="Precisione:").pack(side="left")
+        self._T(tk.Label, pc, "m.prec").pack(side="left")
         self.f32_btn = tk.Checkbutton(pc, text="f32", command=lambda: self.set_precision("f32"))
         self.f32_btn.pack(side="left", padx=2, pady=3)
         self.f64_btn = tk.Checkbutton(pc, text="f64", command=lambda: self.set_precision("f64"))
@@ -112,14 +143,14 @@ class MandelbrotApp:
         self._sync_precision_buttons()
         mif = tk.Frame(self.ctl)
         mif.pack(side="left", padx=12)
-        tk.Label(mif, text="Iter:").pack(side="left")
+        self._T(tk.Label, mif, "m.iter").pack(side="left")
         self.mi_auto_var = tk.BooleanVar(value=True)
-        self.auto_btn = tk.Checkbutton(mif, text="Auto", variable=self.mi_auto_var,
+        self.auto_btn = tk.Checkbutton(mif, text=_("m.auto"), variable=self.mi_auto_var,
                                         command=self.toggle_auto_mi)
         self.auto_btn.pack(side="left", padx=2, pady=3)
         self.btns = tk.Frame(self.root)
         self.btns.pack(fill="x")
-        self.mi_caption = tk.Label(self.btns, text="Iterazioni:")
+        self.mi_caption = tk.Label(self.btns, text=_("mi.man"))
         self.mi_caption.pack(side="left", padx=(8, 2), pady=3)
         self.mi_entry = tk.Entry(self.btns, width=7, justify="right")
         self.mi_entry.pack(side="left", padx=2, pady=3)
@@ -132,13 +163,13 @@ class MandelbrotApp:
         self.mi_plus.pack(side="left", padx=2, pady=3)
         self.mi_minus.config(state="disabled")
         self.mi_plus.config(state="disabled")
-        self.bench_btn = tk.Button(self.btns, text="Benchmark", command=self.run_benchmark)
+        self.bench_btn = self._T(tk.Button, self.btns, "m.bench", command=self.run_benchmark)
         self.bench_btn.pack(side="right", padx=(16, 8), pady=3)
-        self.reset_btn = tk.Button(self.btns, text="Reset", command=self.reset)
+        self.reset_btn = self._T(tk.Button, self.btns, "m.reset", command=self.reset)
         self.reset_btn.pack(side="right", padx=2, pady=3)
         # v6.2.5: GPU selettore nella seconda riga (a destra, prima di Benchmark).
         self.gpu_frame = tk.Frame(self.btns)
-        tk.Label(self.gpu_frame, text="GPU:").pack(side="left")
+        self._T(tk.Label, self.gpu_frame, "m.gpu").pack(side="left")
         self._refresh_gpu_menu()
         # v5.11.0: scala esplicita sempre visibile (1x1 = vista corrente,
         # NxN = antialiasing NxN). Sostituisce i 3 pulsanti separati
@@ -151,7 +182,7 @@ class MandelbrotApp:
         self.recalc_menu = tk.OptionMenu(self.btns, self.recalc_var,
                                          "1x1", "2x2", "4x4", "8x8")
         self.recalc_menu.pack(side="right", padx=2, pady=3)
-        self.recalc_btn = tk.Button(self.btns, text="Ricalcola", command=self.recalc_scaled)
+        self.recalc_btn = self._T(tk.Button, self.btns, "m.ricalcola", command=self.recalc_scaled)
         self.recalc_btn.pack(side="right", padx=2, pady=3)
         self.recalc_var.trace_add("write", lambda *_: self.recalc_scaled())
 
@@ -160,27 +191,39 @@ class MandelbrotApp:
         self.accent = tk.Frame(self.root, height=3, bg=_backend_fg())
         self.accent.pack(fill="x")
         self.canvas.pack(fill="both", expand=True)
-        self.status = tk.Label(self.root, text="render...")
+        self.status = tk.Label(self.root, text=_("m.status0"))
         self.status.pack(fill="x")
 
     def _build_menu(self):
+        if getattr(self, "menu", None) is not None:
+            try:
+                self.menu.destroy()
+            except Exception:
+                pass
         self.menu = tk.Menu(self.root)
         self.mfile = tk.Menu(self.menu, tearoff=0)
-        self.mfile.add_command(label="Salva immagine... (Ctrl+S)", command=self.save_png)
-        self.mfile.add_command(label="Carica zona...", command=self.load_zone_as)
-        self.mfile.add_command(label="Salva zona", command=self.save_zone)
+        self.mfile.add_command(label=_("m.saveimg"), command=self.save_png)
+        self.mfile.add_command(label=_("m.loadzone"), command=self.load_zone_as)
+        self.mfile.add_command(label=_("m.savezone"), command=self.save_zone)
         self.save_zone_entry = self.mfile.index(tk.END)
-        self.mfile.add_command(label="Salva zona con nome...", command=self.save_zone_as)
+        self.mfile.add_command(label=_("m.savezoneas"), command=self.save_zone_as)
         self.mfile.add_separator()
-        self.mfile.add_command(label="Esci", command=self.on_exit)
-        self.menu.add_cascade(label="File", menu=self.mfile)
+        self.mfile.add_command(label=_("m.exit"), command=self.on_exit)
+        self.menu.add_cascade(label=_("m.file"), menu=self.mfile)
         self.mhelp = tk.Menu(self.menu, tearoff=0)
-        self.mhelp.add_command(label="Istruzioni...", command=self.show_help)
-        self.mhelp.add_command(label="Novità recenti...", command=self.show_recent)
-        self.mhelp.add_command(label="Verifica benchmark...", command=self.show_verify)
+        self.mhelp.add_command(label=_("m.instr"), command=self.show_help)
+        self.mhelp.add_command(label=_("m.recent"), command=self.show_recent)
+        self.mhelp.add_command(label=_("m.verify"), command=self.show_verify)
+        self.mlang = tk.Menu(self.mhelp, tearoff=0)
+        self.lang_var = tk.StringVar(value=get_code())
+        self.mlang.add_command(label=_("m.langsys"), command=lambda: self.apply_language("auto"))
+        for _code, _name in zip(CODES, NAMES):
+            self.mlang.add_radiobutton(label=_name, variable=self.lang_var, value=_code,
+                                       command=lambda c=_code: self.apply_language(c))
+        self.mhelp.add_cascade(label=_("m.lingua"), menu=self.mlang)
         self.mhelp.add_separator()
-        self.mhelp.add_command(label="Informazioni...", command=self.show_about)
-        self.menu.add_cascade(label="Help", menu=self.mhelp)
+        self.mhelp.add_command(label=_("m.about"), command=self.show_about)
+        self.menu.add_cascade(label=_("m.help"), menu=self.mhelp)
         self.root.config(menu=self.menu)
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
         self._update_save_zone_state()
@@ -208,52 +251,18 @@ class MandelbrotApp:
         def chiudi(_e=None):
             win._annullato = False
             win.destroy()
-        tk.Button(win, text="Chiudi", command=chiudi).pack(pady=(18, 20))
+        tk.Button(win, text=_("d.chiudi"), command=chiudi).pack(pady=(18, 20))
         win.bind("<Return>", chiudi)
         self._modal(win)
 
     def show_help(self):
-        win, body = self._dialog("Istruzioni",
-                                 "Insieme di Mandelbrot \u2014 istruzioni",
-                                 fg=_backend_fg())
-        text = (
-            "Navigazione: rotella per zoomare al cursore (x1.25 / x0.8), "
-            "click per zoom x2 al cursore, click destro (due dita sul trackpad) "
-            "per zoom x0.5 al cursore, trascinamento per spostare la vista, "
-            "tasti + / - per zoom x2 / x0.5 al centro (funzionano sempre, "
-            "tranne mentre si scrive nelle caselle), r per il reset.\n\n"
-            "Motore e precisione: toolbar Motore (CPU / CUDA / Metal / Vulkan) "
-            "e Precisione (f32 / f64); i backend non disponibili restano grigi. "
-            "Con piu' GPU, il dropdown GPU sceglie device/adapter del motore, "
-            "o Entrambe per spartire il render sulle 2 CUDA (rapporto "
-            "auto-calibrato; il benchmark resta sulla singola selezionata). "
-            "CUDA richiede driver NVIDIA + runtime; Vulkan funziona out-of-the-box.\n\n"
-            "Iterazioni: Auto calcola mi dallo zoom; in manuale si imposta il "
-            "valore (Invio) o lo si cambia di \u00b11000.\n\n"
-            "Palette, file, foto e benchmark: palette dal registro (default fuoco); "
-            "menu File per salvare PNG (Ctrl+S) e zone JSON; Ricalcola + scala "
-            "1x1 (default, vista corrente) / 2x2 / 4x4 / 8x8: la selezione "
-            "ricalcola subito e resta attiva (ogni vista successiva e' "
-            "calcolata in quel modo); NxN ricalcola a N volte per lato con "
-            "antialiasing (media NxN; 4x4 = 16x pixel, 8x8 = 64x pixel, "
-            "molto piu' lenti; se VRAM/RAM libere non bastano vengono "
-            "rifiutati); "
-            "Benchmark esegue "
-            "il test standardizzato di 8 s nella vista corrente (Standard), "
-            "oppure 3 prove da 8 s di cui vale la migliore (Esperta). Su GPU "
-            "il test renderizza a 4x area (2x per lato) e riporta il "
-            "risultato normalizzato x4: diluisce l'overhead fisso per "
-            "iterazione; la CPU resta 1x. "
-            "Il risultato mostra un codice di autenticità a 64 bit che lega "
-            "rendering/s + hardware + resto dei campi: smaschera il ritocco "
-            "dello screenshot (Help > Verifica benchmark... per "
-            "controllarlo)."
-        )
+        win, body = self._dialog(_("h.title"), _("h.head"), fg=_backend_fg())
+        text = _("h.body")
         tk.Label(body, text=text, wraplength=460, justify="left").pack(anchor="w", pady=(8, 0))
         self._run_close_dialog(win)
 
     def show_recent(self):
-        win, body = self._dialog("Novità recenti", "Ultime modifiche", fg=_backend_fg())
+        win, body = self._dialog(_("r.title"), _("r.head"), fg=_backend_fg())
         rows = tk.Frame(body)
         rows.pack(fill="x", pady=(8, 0))
         for i, (ver, date, desc) in enumerate(HISTORY[:10]):
@@ -264,12 +273,12 @@ class MandelbrotApp:
         self._run_close_dialog(win)
 
     def show_about(self):
-        win, body = self._dialog("Informazioni", "Insieme di Mandelbrot", fg=_backend_fg())
-        tk.Label(body, text=f"Versione {VERSION}").pack(anchor="w", pady=(6, 0))
+        win, body = self._dialog(_("a.title"), _("a.head"), fg=_backend_fg())
+        tk.Label(body, text=_("a.version").format(VERSION)).pack(anchor="w", pady=(6, 0))
         tk.Label(body, text=f"{backend()} ({hw_name()})").pack(anchor="w")
         import platform
         tk.Label(body, text="OS: %s" % platform.platform()).pack(anchor="w")
-        tk.Label(body, text="Autore: Francesco Ferrara").pack(anchor="w", pady=(10, 0))
+        tk.Label(body, text=_("a.author")).pack(anchor="w", pady=(10, 0))
         tk.Label(body, text="Email: occhiobello@gmail.com").pack(anchor="w")
         tk.Label(body, text="CPU: " + _numba_diag(), wraplength=460,
                  justify="left").pack(anchor="w", pady=(10, 0))
@@ -279,10 +288,10 @@ class MandelbrotApp:
         self._run_close_dialog(win)
 
     def show_verify(self):
-        win, body = self._dialog("Verifica benchmark",
-                                 "Verifica codice di autenticità",
+        win, body = self._dialog(_("v.title"),
+                                 _("v.head"),
                                  fg=_backend_fg())
-        tk.Label(body, text="Digita codice e dati letti dallo screenshot:",
+        tk.Label(body, text=_("v.prompt"),
                  wraplength=460, justify="left").pack(anchor="w", pady=(6, 10))
         b = self.bench
         fields = {}
@@ -295,38 +304,41 @@ class MandelbrotApp:
             e.insert(0, default)
             e.grid(row=i, column=1, sticky="w", padx=(10, 0), pady=3)
             fields[label] = e
-        _row(0, "Codice", "")
-        _row(1, "Hardware", hw_name(), width=34)
-        _row(2, "Motore", backend())
-        _row(3, "Precisione", S._PREC, width=10)
-        _row(4, "Versione", VERSION, width=10)
-        _row(5, "Iterazioni", str(auto_mi(b["half"])), width=10)
-        _row(6, "Secondi", str(float(b["secs"])), width=10)
+        _row(0, _("v.code"), "")
+        _row(1, _("v.hw"), hw_name(), width=34)
+        _row(2, _("v.engine"), backend())
+        _row(3, _("v.prec"), S._PREC, width=10)
+        _row(4, _("v.ver"), VERSION, width=10)
+        _row(5, _("v.iter"), str(auto_mi(b["half"])), width=10)
+        _row(6, _("v.secs"), str(float(b["secs"])), width=10)
         out = tk.Label(body, text="", wraplength=460, justify="left",
                        font=("Segoe UI", 12, "bold"))
         out.pack(anchor="w", pady=(14, 0))
         det = tk.Label(body, text="", wraplength=460, justify="left")
         det.pack(anchor="w")
         def verifica(_e=None):
-            v, rps, msg = verify_code(fields["Codice"].get(),
-                                      fields["Hardware"].get(),
-                                      fields["Motore"].get(),
-                                      fields["Precisione"].get(),
-                                      fields["Versione"].get(),
-                                      fields["Iterazioni"].get(),
-                                      fields["Secondi"].get())
+            v, rps, msg = verify_code(fields[_("v.code")].get(),
+                                      fields[_("v.hw")].get(),
+                                      fields[_("v.engine")].get(),
+                                      fields[_("v.prec")].get(),
+                                      fields[_("v.ver")].get(),
+                                      fields[_("v.iter")].get(),
+                                      fields[_("v.secs")].get())
             col = {"OK": "#2ea44f", "HW DIVERSO": "#d97706",
                    "MANOMESSO": "#e5534b",
                    "FORMATO INVALIDO": "#e5534b"}.get(v, "#e5534b")
+            vd = {"OK": _("v.ok"), "HW DIVERSO": _("v.hwdiv"),
+                  "MANOMESSO": _("v.tamper"),
+                  "FORMATO INVALIDO": _("v.badfmt")}.get(v, v)
             if rps is None:
-                out.config(text=v, foreground=col)
+                out.config(text=vd, foreground=col)
             else:
-                out.config(text=f"{v} \u2014 {rps:.2f} rendering/s", foreground=col)
+                out.config(text=f"{vd} — {rps:.2f} {_('b.rps')}", foreground=col)
             det.config(text=msg)
         btns = tk.Frame(win)
         btns.pack(fill="x", padx=26, pady=(16, 20))
-        tk.Button(btns, text="Verifica", command=verifica).pack(side="right")
-        tk.Button(btns, text="Chiudi",
+        tk.Button(btns, text=_("v.verify"), command=verifica).pack(side="right")
+        tk.Button(btns, text=_("d.chiudi"),
                   command=lambda: (setattr(win, "_annullato", False),
                                    win.destroy())).pack(side="right", padx=(0, 10))
         win.bind("<Return>", verifica)
@@ -377,7 +389,7 @@ class MandelbrotApp:
 
     # ---------------- Helper UI ----------------
     def _refresh_title(self):
-        t = f"Insieme di Mandelbrot v{VERSION} - {backend()} ({hw_name()})"
+        t = f"{_('app.name')} v{VERSION} - {backend()} ({hw_name()})"
         if self.view_file:
             t += " - " + os.path.basename(self.view_file)
         self.root.title(t)
@@ -424,7 +436,7 @@ class MandelbrotApp:
         (self.f32_btn if S._PREC == "f32" else self.f64_btn).select()
 
     def _update_mi_label(self):
-        self.mi_caption.config(text="Iterazioni (auto):" if self.mi_auto else "Iterazioni:")
+        self.mi_caption.config(text=_("mi.auto") if self.mi_auto else _("mi.man"))
         # ATTENZIONE: in Tkinter delete/insert su Entry disabilitato sono no-op
         # silenziosi -> riabilitare PRIMA di scrivere, poi disabilitare di nuovo
         # (il widget arriva gia' disabilitato dalla chiamata precedente).
@@ -451,7 +463,7 @@ class MandelbrotApp:
         self.cx += (ux - self.cx) * (1 - 1 / f)
         self.cy += (uy - self.cy) * (1 - 1 / f)
         self.half = max(self.half / f, MIN_HALF)
-        self.request_render("zoom")
+        self.request_render(_("q.zoom"))
 
     def zoom_center(self, f):
         self.zoom_at(self.cx, self.cy, f)
@@ -475,7 +487,7 @@ class MandelbrotApp:
         self.cy -= (e.y - y0) / (h / 2) * self.half * (h / w)
         self.press_pos = (e.x, e.y)
         self.dragged = True
-        self.request_render("pan")
+        self.request_render(_("q.pan"))
 
     def on_release(self, e):
         if self.press_pos is not None and not self.dragged:
@@ -492,7 +504,7 @@ class MandelbrotApp:
         self._size = (e.width, e.height)
         if e.width < MIN_DIM or e.height < MIN_DIM:
             return
-        self.request_render("ridimensionata")
+        self.request_render(_("q.resize"))
 
     # ---------------- Controlli (MI, motore, palette, precisione, reset) ----------------
     def eff_mi(self):
@@ -514,12 +526,12 @@ class MandelbrotApp:
         self.mi_minus.config(state=st)
         self.mi_plus.config(state=st)
         self._update_mi_label()
-        self.request_render("MI: auto" if self.mi_auto else "MI: fissi")
+        self.request_render(_("q.miauto") if self.mi_auto else _("q.mifix"))
 
     def change_mi(self, d):
         self.mi = max(50, self.mi + d)
         self._update_mi_label()
-        self.request_render("iterazioni modificate")
+        self.request_render(_("q.michg"))
 
     def _commit_mi_entry(self, e=None):
         if self.mi_auto:
@@ -530,7 +542,7 @@ class MandelbrotApp:
         except ValueError:
             v = 0
         if v < 50 or v > 100000:
-            self.status.config(text="MI invalidi: intero tra 50 e 100000",
+            self.status.config(text=_("mi.invalid"),
                                    foreground=ERR_FG)
             self.mi_entry.delete(0, "end")
             self.mi_entry.insert(0, str(self.mi))
@@ -538,7 +550,7 @@ class MandelbrotApp:
         if v == self.mi:
             return
         self.mi = v
-        self.request_render("iterazioni modificate")
+        self.request_render(_("q.michg"))
 
     def set_backend(self, b):
         if not self._select_backend(b):
@@ -551,7 +563,7 @@ class MandelbrotApp:
         self._refresh_gpu_menu()
         self._sync_precision_buttons()
         self._refresh_title()
-        self.request_render("motore: " + b.upper())
+        self.request_render(_("q.engine").format(b.upper()))
 
     def _gpu_labels(self):
         # v5.9.2: voci del dropdown per il motore attivo (vuoto = nascosto).
@@ -559,7 +571,7 @@ class MandelbrotApp:
         # calibrate (dropdown gpu1/gpu2/both).
         if S._ACTIVE == "cuda" and len(S._CUDA_DEVICES) > 1:
             labs = [_cuda_label(i) for i in range(len(S._CUDA_DEVICES))]
-            labs.append("Entrambe (split)")
+            labs.append(_("m.split"))
             return labs
         if S._ACTIVE == "vulkan" and len(S._VULKAN_ADAPTERS) > 1:
             return [_vulkan_label(i) for i in range(len(S._VULKAN_ADAPTERS))]
@@ -634,14 +646,14 @@ class MandelbrotApp:
         S._CUDA_SPLIT_RATIO = _p / 100.0
         self._update_ratio_lbl()
         self._refresh_title()
-        self.request_render("split ratio: " + label)
+        self.request_render(_("st.splitratio").format(label))
 
     def _recalibrate_split(self):
         """Ricalibra il rapporto split + parity (background)."""
         if S._CUDA_SPLIT_CALIBRATING:
-            self.status.config(text="calibrazione gia' in corso...")
+            self.status.config(text=_("st.calib"))
             return
-        self.status.config(text="ricalibrating split...")
+        self.status.config(text=_("st.recalib"))
         threading.Thread(target=self._recalibrate_split_worker,
                          daemon=True).start()
 
@@ -652,7 +664,7 @@ class MandelbrotApp:
             self._update_ratio_lbl()
             self._refresh_title()
             self._sync_gpu_menu()
-            self.request_render("split ricalibrato")
+            self.request_render(_("q.split"))
         self.root.after(0, _ui)
 
     def _sync_gpu_menu(self):
@@ -678,21 +690,21 @@ class MandelbrotApp:
         # v5.9.0/v5.9.2: cambio GPU dal dropdown ("<id>: <nome>").
         # v6.2: "Entrambe (split...)" attiva lo split sulle prime 2 CUDA
         # (il benchmark resta comunque sul device singolo S._CUDA_DEV).
-        if S._ACTIVE == "cuda" and str(label).startswith("Entrambe"):
+        if S._ACTIVE == "cuda" and str(label) == _("m.split"):
             # v6.2.1: se la parity ha bocciato lo split, rifiuto esplicito.
             if S._CUDA_SPLIT_PARITY_OK is False:
                 self._sync_gpu_menu()
                 self.status.config(
-                    text=("split disabilitato: parity fallita (diff %.1f%%%s)"
-                          % (S._CUDA_SPLIT_PARITY_DIFF * 100.0,
-                             S._CUDA_SPLIT_PARITY_INFO)),
+                    text=(_("st.splitparity").format(
+                        "%.1f" % (S._CUDA_SPLIT_PARITY_DIFF * 100.0),
+                        S._CUDA_SPLIT_PARITY_INFO)),
                     foreground=ERR_FG)
                 return
             if set_cuda_split(True):
                 self._refresh_title()
                 self._sync_gpu_menu()
                 self._sync_split_widgets()
-                self.request_render("gpu: entrambe (split)")
+                self.request_render(_("q.gpu").format(_("m.split")))
             else:
                 self._sync_gpu_menu()
             return
@@ -707,8 +719,8 @@ class MandelbrotApp:
                 self._refresh_title()
                 threading.Thread(target=_warmup_active_gpu,
                                  daemon=True).start()
-                self.request_render("gpu: " + _vulkan_short_name(
-                    S._VULKAN_ADAPTERS[S._VULKAN_DEV][1]))
+                self.request_render(_("q.gpu").format(_vulkan_short_name(
+                    S._VULKAN_ADAPTERS[S._VULKAN_DEV][1])))
             else:
                 self._sync_gpu_menu()
             return
@@ -721,7 +733,7 @@ class MandelbrotApp:
         self._refresh_title()
         self._sync_split_widgets()
         threading.Thread(target=_warmup_active_gpu, daemon=True).start()
-        self.request_render("gpu: " + _cuda_short_name(S._CUDA_DEVICES[S._CUDA_DEV][1]))
+        self.request_render(_("q.gpu").format(_cuda_short_name(S._CUDA_DEVICES[S._CUDA_DEV][1])))
 
     def _sync_split_widgets(self):
         """Mostra/nasconde ratio+calibra in base a 'Entrambe' selezionata."""
@@ -738,13 +750,13 @@ class MandelbrotApp:
 
     def choose_palette(self, name):
         self._select_palette(name)
-        self.request_render("palette: " + S._PALETTE)
+        self.request_render(_("q.pal").format(S._PALETTE))
 
     def set_precision(self, p):
         if not self._select_precision(p):
             return
         self._refresh_title()
-        self.request_render("precisione: " + p)
+        self.request_render(_("q.prec").format(p))
 
     def reset(self):
         self.cx, self.cy, self.half = CX0, CY0, HALF0
@@ -766,7 +778,7 @@ class MandelbrotApp:
         self._refresh_title()
         self._cfg_dirty = True
         self._update_mi_label()
-        self.request_render("reset totale")
+        self.request_render(_("q.reset"))
 
     # ---------------- Pipeline rendering (asincrona latest-wins) ----------------
     def _start_pipeline(self):
@@ -918,9 +930,9 @@ class MandelbrotApp:
         # v5.9.5: se la CPU resta in single-core, avviso persistente (rosso)
         # col rimando al motivo (si auto-cancella al passaggio a multi-core).
         _single = (S._ACTIVE == "cpu" and not S._NUMBA_OK.get(S._PREC))
-        _suffix = (" \u00b7 single-core: motivo in Help > Informazioni"
+        _suffix = (_("st.single").format(_("m.help"), _("m.about"))
                    if _single else "")
-        self.status.config(text=f"{msg} | {backend()} \u00b7 {hw_name()} | palette: {S._PALETTE} | render: {rt*1000:.0f} ms{_suffix}",
+        self.status.config(text=f"{msg} | {backend()} \u00b7 {hw_name()} | {_('st.palette')}: {S._PALETTE} | {_('st.render')}: {rt*1000:.0f} ms{_suffix}",
                            foreground=ERR_FG if _single else _backend_fg())
         # v5.8.10: il titolo segue il warmup Numba (single->multi a warmup
         # concluso); backend() e' ricalcolato a ogni frame, il titolo no.
@@ -929,7 +941,7 @@ class MandelbrotApp:
     # ---------------- File: PNG, zona (JSON), config ----------------
     def save_png(self):
         if getattr(self, "pil", None) is None:
-            self.status.config(text="niente immagine da salvare",
+            self.status.config(text=_("st.nopil"),
                                    foreground=ERR_FG)
             return
         w, h = self.pil.size
@@ -937,14 +949,14 @@ class MandelbrotApp:
         default = f"mandelf-{w}x{h}-aa{self._recalc_n()}x-{uniq}.png"
         path = tk.filedialog.asksaveasfilename(
             parent=self.root, defaultextension=".png", initialfile=default,
-            filetypes=[("Immagini PNG", "*.png")])
+            filetypes=[(_("ft.png"), "*.png")])
         if not path:
             return
         try:
             self.pil.save(path, "PNG")
-            self.status.config(text="salvata: " + path)
+            self.status.config(text=_("st.saved") + path)
         except Exception as ex:
-            self.status.config(text="errore salvataggio: " + str(ex),
+            self.status.config(text=_("st.saveerr") + str(ex),
                                    foreground=ERR_FG)
 
     def save_zone(self):
@@ -957,7 +969,7 @@ class MandelbrotApp:
         default = "zone.json"
         path = tk.filedialog.asksaveasfilename(
             parent=self.root, defaultextension=".json", initialfile=default,
-            filetypes=[("File JSON", "*.json"), ("Tutti i file", "*.*")])
+            filetypes=[(_("ft.json"), "*.json"), (_("ft.all"), "*.*")])
         if not path:
             return
         self._save_zone_to(path)
@@ -979,15 +991,15 @@ class MandelbrotApp:
             self.view_file = path
             self._refresh_title()
             self._update_save_zone_state()
-            self.status.config(text="zona salvata: " + path)
+            self.status.config(text=_("st.zsaved") + path)
         except Exception as ex:
-            self.status.config(text="errore salvataggio zona: " + str(ex),
+            self.status.config(text=_("st.zsaveerr") + str(ex),
                                    foreground=ERR_FG)
 
     def load_zone_as(self):
         path = tk.filedialog.askopenfilename(
-            parent=self.root, title="Carica zona",
-            filetypes=[("File JSON", "*.json"), ("Tutti i file", "*.*")])
+            parent=self.root, title=_("st.loadtitle"),
+            filetypes=[(_("ft.json"), "*.json"), (_("ft.all"), "*.*")])
         if not path:
             return
         self._load_zone_from(path)
@@ -1002,7 +1014,7 @@ class MandelbrotApp:
             self.mi = int(c.get("mi", self.mi))
             self.mi_auto = bool(c.get("mi_auto", self.mi_auto))
         except Exception as ex:
-            self.status.config(text="errore caricamento zona: " + str(ex),
+            self.status.config(text=_("st.zloaderr") + str(ex),
                                    foreground=ERR_FG)
             return
         self.mi_auto_var.set(self.mi_auto)
@@ -1022,7 +1034,7 @@ class MandelbrotApp:
         # il nome finche' non si carica/salva una zona in quella sessione.
         # v5.6.0: salvo il backend ATTIVO per nome (cpu/cuda/metal/vulkan).
         c = dict(precision=S._PREC, palette=S._PALETTE,
-                 backend=S._ACTIVE,
+                 backend=S._ACTIVE, language=getattr(self, "language", "auto"),
                  cuda_device=S._CUDA_DEV,
                  cuda_split=S._CUDA_SPLIT_ON,
                  cuda_split_ratio=S._CUDA_SPLIT_RATIO,
@@ -1052,6 +1064,11 @@ class MandelbrotApp:
         # ignorati; la vista si recupera solo con 'Carica zona...'.
         # v5.1.1: view_file non viene ripristinato: 'Salva zona' chiede sempre
         # il nome finche' non si carica/salva una zona in questa sessione.
+        # EFIGS (SPEC 5.13): la lingua invece viene ripristinata.
+        self.language = c.get("language", "auto")
+        if self.language not in ("auto",) + tuple(CODES):
+            self.language = "auto"
+        set_lang(self.language)
         self._load_bench(c.get("bench"))
         # v7.2.0: modalita' benchmark memorizzata (solo standard/esperto).
         bm = c.get("bench_mode", "standard")
@@ -1137,22 +1154,21 @@ class MandelbrotApp:
         # v7.2.0: metodo di misura (GPU diluizione 4x area, CPU 1x).
         scale = BENCH_GPU_SCALE if S._ACTIVE != "cpu" else 1
         rows = [
-            ("Regione", f"c = ({b['cx']}, {b['cy']})"),
-            ("Met\u00e0 lato", f"{b['half']:.3e}"),
-            ("Iterazioni", f"{mi}\u00a0 (formula auto)"),
-            ("Risoluzione", f"{b['w']} \u00d7 {b['h']} px"
-             + (f" \u00d7{scale:g} per lato ({b['w']*scale}\u00d7{b['h']*scale})"
+            (_("r.region"), f"c = ({b['cx']}, {b['cy']})"),
+            (_("r.half"), f"{b['half']:.3e}"),
+            (_("r.iter"), f"{mi} {_('r.auto')}"),
+            (_("r.res"), f"{b['w']} × {b['h']} px"
+             + (f"{_('r.perside')}{scale:g} ({b['w']*scale}×{b['h']*scale})"
                 if scale > 1 else "")),
-            ("Metodo", "GPU: diluizione 4x area, rps \u00d74"
-                     if scale > 1 else "CPU: 1x (no diluizione)"),
-            ("Motore", f"{backend()} (corrente)"),
-            ("Hardware", hw_name()),
-            ("Durata", f"{b['secs']:.0f} s"),
+            (_("r.method"), _("r.gpu4x") if scale > 1 else _("r.cpu1x")),
+            (_("r.engine"), f"{backend()} {_('r.current')}"),
+            (_("r.hw"), hw_name()),
+            (_("r.dur"), _("r.secs").format(f"{b['secs']:.0f}")),
         ]
         if mode == "esperto":
-            rows.append(("Modalit\u00e0", "Esperta: 3 \u00d7 8 s, vale la migliore"))
+            rows.append((_("r.mode"), _("r.expv")))
         elif mode == "standard":
-            rows.append(("Modalit\u00e0", "Standard: 8 s"))
+            rows.append((_("r.mode"), _("r.stdv")))
         return rows
 
     def _bench_chart(self, parent, rps):
@@ -1229,8 +1245,8 @@ class MandelbrotApp:
 
     def _bench_ask(self):
         """Dialog di conferma personalizzato: 'standard'/'esperto' o None."""
-        win, body = self._dialog("Benchmark Mandelbrot", "Benchmark standardizzato")
-        tk.Label(body, text="Parametri del test (regione e durata comparabili tra versioni):").pack(anchor="w", pady=(2, 12))
+        win, body = self._dialog(_("b.title"), _("b.std"))
+        tk.Label(body, text=_("b.params")).pack(anchor="w", pady=(2, 12))
         rows = tk.Frame(body)
         rows.pack(fill="x")
         for i, (k, v) in enumerate(self._bench_rows()):
@@ -1239,9 +1255,9 @@ class MandelbrotApp:
                      font=("Consolas", 12)).grid(row=i, column=1, sticky="e",
                                                   padx=(18, 0), pady=3)
         mode_var = tk.StringVar(value=getattr(self, "_bench_mode", "standard"))
-        tk.Radiobutton(body, text="Standard: 1 prova da 8 s",
+        tk.Radiobutton(body, text=_("b.modeStd"),
                        variable=mode_var, value="standard").pack(anchor="w", pady=(12, 0))
-        tk.Radiobutton(body, text="Esperta: 3 prove da 8 s, vale la migliore",
+        tk.Radiobutton(body, text=_("b.modeExp"),
                        variable=mode_var, value="esperto").pack(anchor="w")
         btns = tk.Frame(win)
         btns.pack(fill="x", padx=26, pady=(16, 18))
@@ -1253,8 +1269,8 @@ class MandelbrotApp:
         def cancel(_e=None):
             win._annullato = True
             win.destroy()
-        tk.Button(btns, text="Annulla", command=cancel).pack(side="right")
-        avvia = tk.Button(btns, text="Avvia", command=go)
+        tk.Button(btns, text=_("b.cancel"), command=cancel).pack(side="right")
+        avvia = tk.Button(btns, text=_("b.go"), command=go)
         avvia.pack(side="right", padx=(0, 10))
         win.bind("<Return>", go)
         avvia.focus_set()
@@ -1264,7 +1280,7 @@ class MandelbrotApp:
 
     def _bench_result_dialog(self, count, secs, err, factor=1.0):
         """Dialog risultato: rendering/s grande e evidente come vero risultato."""
-        win, body = self._dialog("Benchmark \u2014 risultato", "Risultato", padx=30, pady=22)
+        win, body = self._dialog(_("b.restitle"), _("b.reshead"), padx=30, pady=22)
         mode = getattr(self, "_bench_mode", "standard")
         if count > 0:
             rps = count / secs * factor  # v7.2.0: rps equivalenti a 1x
@@ -1272,20 +1288,19 @@ class MandelbrotApp:
             tk.Label(body, text=f"{rps:.2f}",
                      font=("Segoe UI", 42, "bold"),
                      foreground="#2ea44f").pack(pady=(16, 0))
-            tk.Label(body, text="rendering / secondo",
+            tk.Label(body, text=_("b.rps"),
                      font=("Segoe UI", 13, "bold"),
                      foreground="#2ea44f").pack(pady=(0, 8))
             if factor > 1:
                 n_eff = count * factor
-                stat = (f"{count} rendering {factor:g}x in {secs:.1f} s   \u00b7   "
-                        f"= {n_eff:.0f} equivalenti ({secs*1000/n_eff:.0f} ms "
-                        f"ciascuno)")
+                stat = (_("b.runcount").format(count, f"{factor:g}", f"{secs:.1f}")
+                        + _("b.equiv").format(f"{n_eff:.0f}", f"{secs*1000/n_eff:.0f}"))
             else:
-                stat = (f"{count} rendering in {secs:.1f} s   \u00b7   "
-                        f"{secs/count*1000:.0f} ms ciascuno")
+                stat = _("b.rendercount").format(count, f"{secs:.1f}",
+                                                f"{secs/count*1000:.0f}")
             tk.Label(body, text=stat).pack(pady=(0, 8))
             if mode == "esperto":
-                tk.Label(body, text="migliore di 3 prove da 8 s",
+                tk.Label(body, text=_("b.bestof"),
                          font=("Segoe UI", 11, "italic")).pack(pady=(0, 8))
             # v7.1.0: codice di autenticità (tamper-evident): lega rps +
             # hardware + resto dei campi; verificabile in Help > Verifica.
@@ -1293,7 +1308,7 @@ class MandelbrotApp:
             b = self.bench
             code = make_code(rps, hw_name(), backend(), S._PREC,
                              VERSION, auto_mi(b["half"]), b["secs"])
-            tk.Label(body, text="Codice di autenticità:",
+            tk.Label(body, text=_("b.auth"),
                      ).pack(anchor="w", pady=(0, 2))
             crow = tk.Frame(body)
             crow.pack(anchor="w", pady=(0, 16))
@@ -1309,15 +1324,15 @@ class MandelbrotApp:
             def copia():
                 win.clipboard_clear()
                 win.clipboard_append(fmt_code(code))
-                copied.config(text="copiato!")
-            tk.Button(crow, text="Copia", command=copia).pack(side="left",
+                copied.config(text=_("v.copied"))
+            tk.Button(crow, text=_("v.copy"), command=copia).pack(side="left",
                                                               padx=(10, 0))
             copied.pack(side="left", padx=(8, 0))
-            tk.Label(body, text="Confronto coi riferimenti storici (rendering/s):",
+            tk.Label(body, text=_("b.compare"),
                      ).pack(anchor="w", pady=(0, 4))
             self._bench_chart(body, rps).pack(anchor="w", pady=(2, 14))
         else:
-            tk.Label(body, text="BENCHMARK FALLITO",
+            tk.Label(body, text=_("b.failed"),
                      font=("Segoe UI", 20, "bold"),
                      foreground="#e5534b").pack(pady=(16, 6))
             tk.Label(body, text=str(err), foreground="#e5534b",
@@ -1325,11 +1340,10 @@ class MandelbrotApp:
             # v5.9.1: hint operativo se il device e' occupato o in reset (TDR).
             if err is not None and ("DevicesUnavailable" in str(err)
                                     or "busy or unavailable" in str(err)):
-                tk.Label(body, text="Device CUDA occupato o in reset: riprova "
-                         "tra poco o riavvia l'app prima di rilanciare.",
+                tk.Label(body, text=_("b.cudabusy"),
                          wraplength=420, justify="left").pack(anchor="w",
                                                              pady=(0, 16))
-        tk.Label(body, text="Parametri del test:").pack(anchor="w", pady=(0, 4))
+        tk.Label(body, text=_("b.testparams")).pack(anchor="w", pady=(0, 4))
         rows = tk.Frame(body)
         rows.pack(fill="x", anchor="w")
         for i, (k, v) in enumerate(self._bench_rows(mode=mode)):
@@ -1341,11 +1355,11 @@ class MandelbrotApp:
 
     def run_benchmark(self):
         if getattr(self, "_bench_running", False):
-            self.status.config(text="benchmark gia' in corso")
+            self.status.config(text=_("st.bbusy"))
             return
         mode = self._bench_ask()
         if mode is None:
-            self.status.config(text="benchmark annullato")
+            self.status.config(text=_("st.bcancel"))
             return
         self._bench_mode = mode
         # v7.2.0: modalita' scelta memorizzata (flush config entro 1 s / exit).
@@ -1356,7 +1370,7 @@ class MandelbrotApp:
         if getattr(self, "_photo_running", False):
             self._bench_after_photo = True
             self._photo_pending = False
-            self.status.config(text="ricalcolo in corso: il benchmark parte appena pronto...")
+            self.status.config(text=_("st.bphoto"))
             return
         self._start_bench()
 
@@ -1369,8 +1383,8 @@ class MandelbrotApp:
         self._bench_running = True
         self._busy_on()
         _n = 3 if getattr(self, "_bench_mode", "standard") == "esperto" else 1
-        self.status.config(text=f"benchmark in corso ({self.bench['secs']:.0f} s"
-                                + (f" \u00d7 {_n}..." if _n > 1 else "...") + ")")
+        self.status.config(text=f"{_('st.brun')} ({self.bench['secs']:.0f} s"
+                                + (f" × {_n}..." if _n > 1 else "...") + ")")
         threading.Thread(target=self._bench_worker, daemon=True).start()
 
     def _bench_worker(self):
@@ -1440,7 +1454,7 @@ class MandelbrotApp:
         for run in range(runs):
             if runs > 1:
                 self.root.after(0, lambda r=run: self.status.config(
-                    text=f"benchmark esperto in corso (prova {r + 1}/{runs})..."))
+                    text=_("st.bexp").format(r + 1, runs)))
             t_end = time.perf_counter() + b["secs"]
             count = 0
             ok = True
@@ -1510,14 +1524,14 @@ class MandelbrotApp:
     def _bench_done(self, count, secs, err, factor=1.0):
         self._bench_running = False
         self._busy_off()
-        self.status.config(text="benchmark completato")
+        self.status.config(text=_("st.bdone"))
         self._bench_result_dialog(count, secs, err, factor)
         self.recalc_scaled()
 
     def recalc_scaled(self):
         n = self._recalc_n()
         if n <= 1:
-            self.request_render("ricalcolo manuale")
+            self.request_render(_("q.manual"))
         else:
             self.take_photo(n)
 
@@ -1542,11 +1556,11 @@ class MandelbrotApp:
         # (pending latest-wins: _photo_done rilancia sulla vista corrente).
         # v6.1.1: durante il benchmark niente foto (GPU in esclusiva al bench).
         if getattr(self, "_bench_running", False):
-            self.status.config(text="benchmark in corso (ricalcolo sospeso)")
+            self.status.config(text=_("st.bphotoff"))
             return
         if getattr(self, "_photo_running", False):
             self._photo_pending = True
-            self.status.config(text="ricalcolo accodato (parte appena pronto)...")
+            self.status.config(text=_("st.photoq"))
             return
         try:
             n = int(n)
@@ -1570,7 +1584,7 @@ class MandelbrotApp:
         self._photo_running = True
         self.recalc_btn.config(state="disabled")
         self._busy_on()
-        self.status.config(text=f"ricalcolo in corso (antialiasing {n}x{n}, non toccare)...")
+        self.status.config(text=_("st.photobusy").format(n, n))
         threading.Thread(target=self._photo_worker, args=(view, w, h, n),
                          daemon=True).start()
 
@@ -1622,12 +1636,12 @@ class MandelbrotApp:
             self.recalc_scaled()
             return
         if err:
-            self.status.config(text=f"ricalcolo fallito: {err}")
+            self.status.config(text=_("st.photofail") + err)
         elif (self.cx, self.cy, self.half, self.eff_mi(),
                 S._PALETTE, S._ACTIVE, S._PREC, *self.canvas_size()) != view:
-            self.status.config(text="ricalcolo scartato (vista cambiata)")
+            self.status.config(text=_("st.photostale"))
         else:
-            self._show(img, f"ricalcolo antialiasing {n}x{n}", rt)
+            self._show(img, _("q.aaphoto").format(n, n), rt)
 def main():
     root = tk.Tk()
     MandelbrotApp(root)

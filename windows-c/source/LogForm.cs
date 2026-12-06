@@ -5,7 +5,7 @@ internal sealed class LogForm : Form
 {
     public LogForm(string text)
     {
-        Text = "Log / Diagnostics";
+        Text = Lang.Get("l.title");
         Program.ApplyIcon(this);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
@@ -26,12 +26,12 @@ internal sealed class LogForm : Form
             Text = text,
         };
 
-        var closeBtn = new Button { Text = "Close", Dock = DockStyle.Right, Width = 90, DialogResult = DialogResult.OK };
-        var copyBtn = new Button { Text = "Copy to clipboard", Dock = DockStyle.Right, Width = 165 };
+        var closeBtn = new Button { Text = Lang.Get("b.close"), Dock = DockStyle.Right, Width = 90, DialogResult = DialogResult.OK };
+        var copyBtn = new Button { Text = Lang.Get("l.copy"), Dock = DockStyle.Right, Width = 165 };
         copyBtn.Click += (s, e) =>
         {
             Clipboard.SetText(txt.Text);
-            copyBtn.Text = "Copied!";
+            copyBtn.Text = Lang.Get("l.copied");
         };
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(6) };

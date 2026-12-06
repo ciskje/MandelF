@@ -286,11 +286,22 @@ Sotto solo scarti + gotcha API.
    Menu Help: `Istruzioni...` (guida rapida: navigazione, motore/precisione,
    iterazioni, palette, file, foto, benchmark), `Novità recenti...` (ultime 10
    modifiche da tupla embedded `HISTORY`, righe versione/data/descrizione),
-   separatore, `Informazioni...` (versione, backend/hardware attivi, autore
+   `Lingua` (sottomenu: Sistema + English/Français/Italiano/Deutsch/Español,
+   applicata live, persistita in config `language`), separatore, `Informazioni...` (versione, backend/hardware attivi, autore
    Francesco Ferrara `<occhiobello@gmail.com>`, diagnostica CPU/Numba da
    `_numba_diag()`). Dialog `Toplevel` modali centrati via `_modal`. `HISTORY` è embedded (non STORICO commentato, che
    PyInstaller scarta): va aggiornata a ogni bump (voce in testa, max 10).
-- Titolo: `Insieme di Mandelbrot v<VER> - <backend()> (<hw>)`
+- EFIGS (v7.4.0, SPEC root §5.13): tutte le stringhe UI in `l10n.py`
+  (`STRINGS`, chiavi stabili, 5 tuple ordinate en/fr/it/de/es; l'italiano
+  conserva i testi storici, l'inglese e' il fallback). `_()` ovunque nei
+  widget/menu/dialoghi/status; `_T()` registra i widget statici per
+  l'applicazione live (`_apply_static_texts` + rebuild menu/GPU/title);
+  i dialoghi leggono `_()` all'apertura (modali: nessun live-update interno).
+  Selezione: `auto` (locale di sistema se EFIGS, senno' inglese) o codice
+  esplicito; persistita in config `language`. Formati numerici e nomi file
+  invariati (schemi SPEC gia' allineati).
+- Titolo: `<appname> v<VER> - <backend()> (<hw>)` (`appname` localizzato:
+  `Mandelbrot Set`/`Ensemble de Mandelbrot`/`Insieme di Mandelbrot`/`Mandelbrot-Menge`/`Conjunto de Mandelbrot`)
   + ` - <basename zona>` se presente; ricalcolato a ogni frame in `_show`
   così segue la transizione warmup `single-core` → `multi-core`.
 - Status: `<msg> | <backend> · <hw> | <palette> | render: <N> ms`
@@ -352,7 +363,7 @@ Sotto solo scarti + gotcha API.
 | file | path | chiavi | note |
 |---|---|---|---|
 | zona (JSON indentato) | a scelta, default `zone.json` | `app, versione, cx, cy, half, mi, mi_auto` | `Carica` ripristina vista+MI (clamp `half`), rende file corrente (titolo). `Salva zona` voce disabilitata se nessun file corrente; `save_zone()` senza file ricade su `save_as`. PNG usa pattern `mandelf-{w}x{h}-aa{k}x-{hash}.png` |
-| config | `~/.mandelbrot/config.json` (v7.3.0; prima `~/mandelbrot/`) | `precision, palette, backend, cuda_device, cuda_split, cuda_split_ratio, vulkan_adapter, bench` | vista e `view_file` mai persistiti (vecchi valori ignorati); backend legacy `"gpu"` → default, ignoto → default; `cuda_device`/`vulkan_adapter` clampati al range (default 0), `cuda_split_ratio` clampato 0.1–0.9 (default 0.5); salvataggio all'uscita + throttle 1 s (`after(1000)`; `request_render` marca dirty anche per sola vista); v7.3.0: migrazione one-shot — se la nuova config non esiste e la vecchia sì, `config.json` viene copiata in `~/.mandelbrot/` (vecchia cartella non toccata, silenziosa) |
+| config | `~/.mandelbrot/config.json` (v7.3.0; prima `~/mandelbrot/`) | `precision, palette, backend, language, cuda_device, cuda_split, cuda_split_ratio, vulkan_adapter, bench` | vista e `view_file` mai persistiti (vecchi valori ignorati); backend legacy `"gpu"` → default, ignoto → default; `cuda_device`/`vulkan_adapter` clampati al range (default 0), `cuda_split_ratio` clampato 0.1–0.9 (default 0.5); salvataggio all'uscita + throttle 1 s (`after(1000)`; `request_render` marca dirty anche per sola vista); v7.3.0: migrazione one-shot — se la nuova config non esiste e la vecchia sì, `config.json` viene copiata in `~/.mandelbrot/` (vecchia cartella non toccata, silenziosa) |
 
 - Avvio sempre da default (insieme intero + MI auto); vista precedente solo via
   `Carica zona...`.

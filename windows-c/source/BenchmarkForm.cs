@@ -32,19 +32,31 @@ public partial class BenchmarkForm : Form
         _deviceLabel = _useCuda ? GpuMandelbrot.DeviceShortName
             : _useDirectX ? DxMandelbrot.ShortAdapterName(DxMandelbrot.AdapterName)
             : Diagnostics.CpuName();
+        ApplyLang();
         string note = engine switch
         {
-            RenderEngine.Cuda when !_useCuda => " (CUDA not ready, using CPU)",
-            RenderEngine.DirectX when !_useDirectX => " (DirectX not ready, using CPU)",
+            RenderEngine.Cuda when !_useCuda => Lang.Get("b.noteCuda"),
+            RenderEngine.DirectX when !_useDirectX => Lang.Get("b.noteDx"),
             _ => "",
         };
         string precision = _useCuda ? $"CUDA {(_useDouble ? "64-bit" : "32-bit")}" : _useDirectX ? "DirectX float" : $"CPU {(_useDouble ? "64-bit" : "32-bit")} {Mandelbrot.CpuSimdLabel}";
-        lblInfo.Text = $"Engine: {RenderEngineInfo.DisplayName(_engine)}{note}\n" +
-            $"Zone {BenchmarkStandard.Width}x{BenchmarkStandard.Height} {BenchmarkStandard.Aa}x AA = {BenchmarkStandard.Width * BenchmarkStandard.Aa}x{BenchmarkStandard.Height * BenchmarkStandard.Aa} elementary samples without averaging, " +
-            $"{BenchmarkStandard.MaxIter} max iterations, scale {BenchmarkStandard.Scale}, precision {precision} — " +
-            $"minimum duration {BenchmarkStandard.Budget.TotalSeconds:F0} seconds (DirectX offscreen, no Present).";
+        lblInfo.Text = string.Format(Lang.Get("b.info"),
+            RenderEngineInfo.DisplayName(_engine), note,
+            BenchmarkStandard.Width, BenchmarkStandard.Height, BenchmarkStandard.Aa,
+            BenchmarkStandard.Width * BenchmarkStandard.Aa, BenchmarkStandard.Height * BenchmarkStandard.Aa,
+            BenchmarkStandard.MaxIter, BenchmarkStandard.Scale, precision,
+            BenchmarkStandard.Budget.TotalSeconds.ToString("F0"));
+        ApplyLang();
         lblResult.Text = "—";
         chartPanel.Invalidate();
+    }
+
+    private void ApplyLang()
+    {
+        Text = Lang.Get("b.title");
+        btnStart.Text = Lang.Get(_running ? "b.cancel" : "b.start");
+        btnClose.Text = Lang.Get("b.close");
+        btnCsv.Text = Lang.Get("b.csv");
     }
 
     protected override void OnShown(EventArgs e)
@@ -71,11 +83,11 @@ public partial class BenchmarkForm : Form
 
         _running = true;
         _cts = new CancellationTokenSource();
-        btnStart.Text = "Cancel";
+        btnStart.Text = Lang.Get("b.cancel");
         btnClose.Enabled = false;
         lblResult.Text = "…";
         lblDetail.Text = "";
-        lblLive.Text = "0%  |  —";
+        lblLive.Text = Lang.Get("b.live0");
         lblLive.Refresh();
 
         // First frame of the benchmark zone made visible for all engines:
@@ -123,20 +135,23 @@ public partial class BenchmarkForm : Form
             _lastSeconds = seconds;
             btnCsv.Enabled = true;
             lblResult.Text = FormatPixels(_measuredMpixel * 1e6);
+            string funit = Lang.Plural("b.frame1", "b.framen", frames);
             lblDetail.Text = _useDirectX
-                ? $"{frames} frame ({frames / seconds:F1} frame/s) {BenchmarkStandard.Width}x{BenchmarkStandard.Height} AA{BenchmarkStandard.Aa}x in {seconds:F1} s on {_deviceLabel}"
-                : $"{frames} frame {BenchmarkStandard.Width}x{BenchmarkStandard.Height} AA{BenchmarkStandard.Aa}x in {seconds:F1} s on {_deviceLabel}";
+                ? string.Format(Lang.Get("b.detailDx"), funit, string.Format(Lang.Get("b.fps"), frames / seconds),
+                    BenchmarkStandard.Width, BenchmarkStandard.Height, BenchmarkStandard.Aa, seconds.ToString("F1"), _deviceLabel)
+                : string.Format(Lang.Get("b.detail"), funit,
+                    BenchmarkStandard.Width, BenchmarkStandard.Height, BenchmarkStandard.Aa, seconds.ToString("F1"), _deviceLabel);
             lblLive.Text = "";
             chartPanel.Invalidate();
         }
         catch (OperationCanceledException)
         {
-            lblResult.Text = "Cancelled";
+            lblResult.Text = Lang.Get("s.cancelled");
         }
         catch (Exception ex)
         {
             AppLog.Add("Benchmark " + (_useDirectX ? "DirectX" : (_useCuda ? "CUDA" : "CPU")) + ": " + ex.Message);
-            lblResult.Text = "Error";
+            lblResult.Text = Lang.Get("d.error");
             lblDetail.Text = ex.Message;
             lblLive.Text = "";
             chartPanel.Invalidate();
@@ -146,7 +161,7 @@ public partial class BenchmarkForm : Form
             _cts?.Dispose();
             _cts = null;
             _running = false;
-            btnStart.Text = "Start";
+            btnStart.Text = Lang.Get("b.start");
             btnClose.Enabled = true;
         }
     }
@@ -250,11 +265,11 @@ public partial class BenchmarkForm : Form
             var (engine, device, precision) = LastResultId();
             BenchmarkCsv.AppendRow(dlg.FileName, engine, device, precision,
                 run: 1, _lastFrames, _lastSeconds, _measuredMpixel);
-            lblLive.Text = $"CSV: row appended to {Path.GetFileName(dlg.FileName)}";
+            lblLive.Text = string.Format(Lang.Get("b.csvok"), Path.GetFileName(dlg.FileName));
         }
         catch (Exception ex)
         {
-            lblLive.Text = $"CSV failed: {ex.Message}";
+            lblLive.Text = string.Format(Lang.Get("b.csverr"), ex.Message);
         }
     }
 

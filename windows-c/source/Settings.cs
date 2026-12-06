@@ -26,6 +26,9 @@ public sealed class AppSettings
     public int WinW { get; set; }
     public int WinH { get; set; }
     public bool Maximized { get; set; }
+    // UI language: "auto" = system UI language when EFIGS, else English;
+    // or an explicit "en|fr|it|de|es" code (SPEC §5.13).
+    public string Language { get; set; } = "auto";
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

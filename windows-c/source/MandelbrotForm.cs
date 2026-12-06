@@ -59,6 +59,8 @@ public partial class MandelbrotForm : Form
         LoadSettings();
         _suspendRender = false;
         BuildViewMenu();
+        Lang.Set(_settings.Language);
+        ApplyLang();
 
         Shown += async (s, e) =>
         {
@@ -89,8 +91,8 @@ public partial class MandelbrotForm : Form
             }
             // If a GPU engine is not available, show the reason (previously it stayed gray).
             var issues = new List<string>();
-            if (!dxOk) issues.Add("DirectX: " + (DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : "initialization failed"));
-            if (!gpu) issues.Add("CUDA: " + (GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : "no device available"));
+            if (!dxOk) issues.Add("DirectX: " + (DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : Lang.Get("s.initfail")));
+            if (!gpu) issues.Add("CUDA: " + (GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : Lang.Get("s.nodev")));
             if (issues.Count > 0 && !IsDisposed)
                 lblStatus.Text = string.Join("   |   ", issues);
         };
@@ -143,7 +145,7 @@ public partial class MandelbrotForm : Form
         if (chkIterAuto.Checked)
             numIter.Value = maxIter; // in auto the number is disabled but shows the value used
 
-        lblStatus.Text = $"Computing {(preview ? "preview " : "")}{w}x{h}, iter={maxIter}...";
+        lblStatus.Text = string.Format(Lang.Get(preview ? "s.compPrev" : "s.comp"), w, h, maxIter);
         SetBusyCursor(true);
 
         try
@@ -165,9 +167,11 @@ public partial class MandelbrotForm : Form
             old?.Dispose();
 
             string engineLabel = useCuda ? $"CUDA-{(gpuDouble ? "double" : "float")} {GpuMandelbrot.DeviceShortName}" : $"CPU-{(UseDoublePrecision ? "double" : "float")} {Mandelbrot.CpuSimdLabel}";
-            string beyond = (useCuda && GpuMandelbrot.WantsDouble(scale)) ? " [beyond float!]" : "";
-            string juliaLabel = _julia ? $" | Julia c={_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
-            lblStatus.Text = $"Center {cx:+0.000000;-0.000000} {cy:+0.000000;-0.000000}i | width {scale:E2} | iter {maxIter}{(chkIterAuto.Checked ? " (auto)" : "")} | {ActivePalette}{(aa > 1 ? $" AA{aa}x" : "")} | engine {engineLabel}{beyond}{juliaLabel}{(preview ? " (preview)" : "")}";
+            string beyond = (useCuda && GpuMandelbrot.WantsDouble(scale)) ? Lang.Get("s.beyond") : "";
+            string juliaLabel = _julia ? $"{Lang.Get("s.julia")}{_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
+            string autoMk = chkIterAuto.Checked ? Lang.Get("s.auto") : "";
+            string prevMk = preview ? Lang.Get("s.prev") : "";
+            lblStatus.Text = $"{Lang.Get("s.center")} {cx:+0.000000;-0.000000} {cy:+0.000000;-0.000000}i | {Lang.Get("s.width")} {scale:E2} | {Lang.Get("s.iter")} {maxIter}{autoMk} | {ActivePalette}{(aa > 1 ? $" AA{aa}x" : "")} | {Lang.Get("s.engine")} {engineLabel}{beyond}{juliaLabel}{prevMk}";
         }
         catch (OperationCanceledException) { /* rendering superseded, ignore */ }
         finally
@@ -263,9 +267,10 @@ public partial class MandelbrotForm : Form
 
     private void UpdateDxStatus()
     {
-        string warn = GpuMandelbrot.WantsDouble(_scale) ? " [beyond float!]" : "";
-        string juliaLabel = _julia ? $" | Julia c={_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
-        lblStatus.Text = $"Center {_centerX:+0.000000;-0.000000} {_centerY:+0.000000;-0.000000}i | width {_scale:E2} | iter {MaxIter}{(chkIterAuto.Checked ? " (auto)" : "")} | {ActivePalette} | engine DirectX (float){warn}{juliaLabel}";
+        string warn = GpuMandelbrot.WantsDouble(_scale) ? Lang.Get("s.beyond") : "";
+        string juliaLabel = _julia ? $"{Lang.Get("s.julia")}{_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
+        string autoMk = chkIterAuto.Checked ? Lang.Get("s.auto") : "";
+        lblStatus.Text = $"{Lang.Get("s.center")} {_centerX:+0.000000;-0.000000} {_centerY:+0.000000;-0.000000}i | {Lang.Get("s.width")} {_scale:E2} | {Lang.Get("s.iter")} {MaxIter}{autoMk} | {ActivePalette} | {Lang.Get("s.engine")} DirectX (float){warn}{juliaLabel}";
     }
 
     private void FallbackToCpu(string reason)
@@ -278,7 +283,7 @@ public partial class MandelbrotForm : Form
             radioCpu.Checked = true;
         }
         ApplyEngineVisibility();
-        lblStatus.Text = reason + " — falling back to CPU";
+        lblStatus.Text = reason + Lang.Get("s.fallback");
     }
 
     // ---------- Coordinates ----------
@@ -344,13 +349,13 @@ public partial class MandelbrotForm : Form
             if (dlg.ShowDialog() == DialogResult.OK)
             {
                 src.Save(dlg.FileName, System.Drawing.Imaging.ImageFormat.Png);
-                lblStatus.Text = $"Saved to {dlg.FileName}";
+                lblStatus.Text = string.Format(Lang.Get("s.savedto"), dlg.FileName);
             }
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Save failed:\n{ex.Message}",
-                "Save PNG", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, string.Format(Lang.Get("g.saveerr"), ex.Message),
+                Lang.Get("d.savePng"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
         {
@@ -377,7 +382,7 @@ public partial class MandelbrotForm : Form
         if (dlg.ShowDialog() != DialogResult.OK) return;
         string json = JsonSerializer.Serialize(zone, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(dlg.FileName, json);
-        lblStatus.Text = $"Zone saved to {dlg.FileName}";
+        lblStatus.Text = string.Format(Lang.Get("s.zsaved"), dlg.FileName);
     }
 
     private void LoadZone()
@@ -395,17 +400,17 @@ public partial class MandelbrotForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            WarnZone("Load zone", ex.Message);
+            WarnZone(Lang.Get("d.loadzone"), ex.Message);
             return;
         }
         if (!TryParseZone(json, out var zone, out string error) || zone == null)
         {
-            WarnZone("Load zone", error);
+            WarnZone(Lang.Get("d.loadzone"), error);
             return;
         }
         PushHistory();
         ApplyZone(zone);
-        lblStatus.Text = $"Zone loaded from {dlg.FileName}";
+        lblStatus.Text = string.Format(Lang.Get("s.zloaded"), dlg.FileName);
     }
 
     private static bool TryParseZone(string json, out ViewZone? zone, out string error)
@@ -424,14 +429,14 @@ public partial class MandelbrotForm : Form
         if (zone == null || !double.IsFinite(zone.CenterX) || !double.IsFinite(zone.CenterY)
             || !double.IsFinite(zone.Scale) || zone.Scale <= 0)
         {
-            error = "The file does not contain a valid zone.";
+            error = Lang.Get("g.zonebad");
             return false;
         }
         return true;
     }
 
     private void WarnZone(string title, string message) =>
-        MessageBox.Show(this, $"Cannot load zone:\n{message}",
+        MessageBox.Show(this, string.Format(Lang.Get("g.zoneerr"), message),
             title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
     // Applies a zone (history, favorites, file): explicit iterations.
@@ -500,49 +505,145 @@ public partial class MandelbrotForm : Form
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MandelbrotViewer", "zone");
 
-    // View menu: history + favorites (built in code because
-    // the favorites list is dynamic).
+    // View menu: history + favorites + language (built in code because
+    // the favorites list is dynamic and all texts are localized).
+    private ToolStripMenuItem _langMenu = null!;
     private void BuildViewMenu()
     {
-        var viewMenu = new ToolStripMenuItem("&View");
-        _backItem = new ToolStripMenuItem("Back", null, (s, e) => GoBack())
+        var viewMenu = new ToolStripMenuItem(Lang.Get("m.view")) { Name = "viewMenu" };
+        _backItem = new ToolStripMenuItem(Lang.Get("m.back"), null, (s, e) => GoBack())
         {
             ShortcutKeys = Keys.Alt | Keys.Left,
-            ToolTipText = "Go to previous view",
+            ToolTipText = Lang.Get("tt.vback"),
         };
-        _forwardItem = new ToolStripMenuItem("Forward", null, (s, e) => GoForward())
+        _forwardItem = new ToolStripMenuItem(Lang.Get("m.fwd"), null, (s, e) => GoForward())
         {
             ShortcutKeys = Keys.Alt | Keys.Right,
-            ToolTipText = "Go to next view",
+            ToolTipText = Lang.Get("tt.vfwd"),
         };
-        _juliaItem = new ToolStripMenuItem("&Julia mode", null, (s, e) => ToggleJulia())
+        _juliaItem = new ToolStripMenuItem(Lang.Get("m.julia"), null, (s, e) => ToggleJulia())
         {
             ShortcutKeys = Keys.Control | Keys.J,
-            ToolTipText = "Julia set with fixed c (click = sets c, rest unchanged)",
+            ToolTipText = Lang.Get("tt.julia"),
             Checked = _julia,
             CheckOnClick = true,
         };
-        var addFav = new ToolStripMenuItem("Save favorite zone…", null, (s, e) => SaveFavorite())
+        var addFav = new ToolStripMenuItem(Lang.Get("m.addfav"), null, (s, e) => SaveFavorite())
         {
+            Name = "addFav",
             ShortcutKeys = Keys.Control | Keys.D,
-            ToolTipText = "Save current view to favorites (JSON file)",
+            ToolTipText = Lang.Get("tt.addfav"),
         };
-        _favoritesMenu = new ToolStripMenuItem("Favorite zones")
+        _favoritesMenu = new ToolStripMenuItem(Lang.Get("m.favs"))
         {
-            ToolTipText = "Go to a saved favorite zone",
+            Name = "favsMenu",
+            ToolTipText = Lang.Get("tt.favs"),
         };
         _favoritesMenu.DropDownOpening += (s, e) => RebuildFavoritesMenu(_favoritesMenu, delete: false);
-        _removeFavMenu = new ToolStripMenuItem("Delete favorite")
+        _removeFavMenu = new ToolStripMenuItem(Lang.Get("m.delfav"))
         {
-            ToolTipText = "Delete a favorite zone file",
+            Name = "delFavMenu",
+            ToolTipText = Lang.Get("tt.delfav"),
         };
         _removeFavMenu.DropDownOpening += (s, e) => RebuildFavoritesMenu(_removeFavMenu, delete: true);
+        _langMenu = new ToolStripMenuItem(Lang.Get("m.lang")) { Name = "langMenu" };
         viewMenu.DropDownItems.AddRange(new ToolStripItem[] {
             _backItem, _forwardItem, new ToolStripSeparator(),
             _juliaItem, new ToolStripSeparator(),
-            addFav, _favoritesMenu, _removeFavMenu });
+            addFav, _favoritesMenu, _removeFavMenu,
+            new ToolStripSeparator(), _langMenu });
         menuStrip.Items.Insert(1, viewMenu);
+        RebuildLanguageMenu();
         UpdateHistoryMenu();
+    }
+
+    private void RebuildLanguageMenu()
+    {
+        _langMenu.DropDownItems.Clear();
+        void AddLang(string code, string name)
+        {
+            var item = new ToolStripMenuItem(name, null, (s, e) => SelectLanguage(code))
+            {
+                Checked = _settings.Language == code,
+            };
+            _langMenu.DropDownItems.Add(item);
+        }
+        AddLang("auto", Lang.Get("m.langsys"));
+        for (int i = 0; i < Lang.Codes.Length; i++)
+            AddLang(Lang.Codes[i], Lang.Names[i]);
+    }
+
+    private void SelectLanguage(string code)
+    {
+        _settings.Language = code;
+        Lang.Set(code);
+        ApplyLang();
+    }
+
+    // Re-applies every localizable main-window string (SPEC §5.13, live switch).
+    private void ApplyLang()
+    {
+        fileMenu.Text = Lang.Get("m.file");
+        loadZoneItem.Text = Lang.Get("m.load");
+        saveZoneItem.Text = Lang.Get("m.save");
+        saveImageItem.Text = Lang.Get("m.image");
+        benchmarkItem.Text = Lang.Get("m.bench");
+        exitItem.Text = Lang.Get("m.exit");
+        generaMenu.Text = Lang.Get("m.gen");
+        exportItem.Text = Lang.Get("m.shot");
+        videoItem.Text = Lang.Get("m.video");
+        realTimeItem.Text = _realTimeActive ? Lang.Get("m.stop") : Lang.Get("m.backset");
+        helpMenu.Text = Lang.Get("m.help");
+        aboutItem.Text = Lang.Get("m.about");
+        logItem.Text = Lang.Get("m.log");
+        var viewMenu = menuStrip.Items.Find("viewMenu", false).FirstOrDefault() as ToolStripMenuItem;
+        if (viewMenu != null) viewMenu.Text = Lang.Get("m.view");
+        _backItem.Text = Lang.Get("m.back"); _backItem.ToolTipText = Lang.Get("tt.vback");
+        _forwardItem.Text = Lang.Get("m.fwd"); _forwardItem.ToolTipText = Lang.Get("tt.vfwd");
+        _juliaItem.Text = Lang.Get("m.julia"); _juliaItem.ToolTipText = Lang.Get("tt.julia");
+        if (viewMenu != null)
+        {
+            var addFav = viewMenu.DropDownItems.Find("addFav", false).FirstOrDefault();
+            if (addFav != null) { addFav.Text = Lang.Get("m.addfav"); addFav.ToolTipText = Lang.Get("tt.addfav"); }
+        }
+        _favoritesMenu.Text = Lang.Get("m.favs"); _favoritesMenu.ToolTipText = Lang.Get("tt.favs");
+        _removeFavMenu.Text = Lang.Get("m.delfav"); _removeFavMenu.ToolTipText = Lang.Get("tt.delfav");
+        _langMenu.Text = Lang.Get("m.lang");
+        RebuildLanguageMenu();
+        btnHome.Text = Lang.Get("t.home");
+        btnReset.Text = Lang.Get("t.reset");
+        btnBenchmark.Text = Lang.Get("t.bench");
+        lblIter.Text = Lang.Get("t.iter");
+        chkIterAuto.Text = Lang.Get("t.auto");
+        lblPalette.Text = Lang.Get("t.pal");
+        lblAA.Text = Lang.Get("t.aa");
+        lblEngine.Text = Lang.Get("t.eng");
+        lblPrec.Text = Lang.Get("t.prec");
+        lblGpu.Text = Lang.Get("t.gpu");
+        if (cmbGpu.Items.Count > 0) cmbGpu.Items[0] = Lang.Get("t.autodev");
+        statusHelp.Text = Lang.Get("s.hint");
+        toolTip.SetToolTip(btnHome, Lang.Get("tt.home"));
+        toolTip.SetToolTip(btnReset, Lang.Get("tt.reset"));
+        toolTip.SetToolTip(btnBenchmark, Lang.Get("tt.bench"));
+        toolTip.SetToolTip(numIter, Lang.Get("tt.iter"));
+        toolTip.SetToolTip(chkIterAuto, Lang.Get("tt.auto"));
+        toolTip.SetToolTip(cmbPalette, Lang.Get("tt.pal"));
+        toolTip.SetToolTip(cmbAA, Lang.Get("tt.aa"));
+        toolTip.SetToolTip(cmbGpu, Lang.Get("tt.gpu"));
+        toolTip.SetToolTip(radPrec32, Lang.Get("tt.p32"));
+        toolTip.SetToolTip(radPrec64, Lang.Get("tt.p64"));
+        toolTip.SetToolTip(radioCpu, Lang.Get("tt.cpu"));
+        toolTip.SetToolTip(radioCuda, Lang.Get("tt.cuda"));
+        toolTip.SetToolTip(radioDx, Lang.Get("tt.dx"));
+        loadZoneItem.ToolTipText = Lang.Get("tt.fload");
+        saveZoneItem.ToolTipText = Lang.Get("tt.fsave");
+        saveImageItem.ToolTipText = Lang.Get("tt.fimg");
+        benchmarkItem.ToolTipText = Lang.Get("tt.fbench");
+        generaMenu.ToolTipText = Lang.Get("tt.gen");
+        exportItem.ToolTipText = Lang.Get("tt.shot");
+        videoItem.ToolTipText = Lang.Get("tt.vid");
+        realTimeItem.ToolTipText = Lang.Get("tt.back");
+        aboutItem.ToolTipText = Lang.Get("tt.about");
     }
 
     private void SaveFavorite()
@@ -561,19 +662,19 @@ public partial class MandelbrotForm : Form
             if (!Path.GetFullPath(dlg.FileName).StartsWith(
                     Path.GetFullPath(ZonesDir), StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(this, "Choose a folder inside:\n" + ZonesDir,
-                    "Favorite zone", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, string.Format(Lang.Get("g.favdir"), ZonesDir),
+                    Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string json = JsonSerializer.Serialize(CurrentZone(),
                 new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(dlg.FileName, json);
-            lblStatus.Text = $"Favorite saved: {Path.GetFileName(dlg.FileName)}";
+            lblStatus.Text = string.Format(Lang.Get("s.favsaved"), Path.GetFileName(dlg.FileName));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"Cannot save favorite:\n{ex.Message}",
-                "Favorite zone", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, string.Format(Lang.Get("g.faverr"), ex.Message),
+                Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
@@ -597,7 +698,7 @@ public partial class MandelbrotForm : Form
         string[] files = FavoriteFiles();
         if (files.Length == 0)
         {
-            menu.DropDownItems.Add(new ToolStripMenuItem("(none)") { Enabled = false });
+            menu.DropDownItems.Add(new ToolStripMenuItem(Lang.Get("m.none")) { Enabled = false });
             return;
         }
         foreach (string file in files)
@@ -610,12 +711,12 @@ public partial class MandelbrotForm : Form
                 try
                 {
                     File.Delete(captured);
-                    lblStatus.Text = $"Favorite deleted: {name}";
+                    lblStatus.Text = string.Format(Lang.Get("s.favdel"), name);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    MessageBox.Show(this, $"Cannot delete:\n{ex.Message}",
-                        "Favorite zone", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, string.Format(Lang.Get("g.favdel"), ex.Message),
+                        Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }) { ToolTipText = captured };
             menu.DropDownItems.Add(item);
@@ -631,39 +732,23 @@ public partial class MandelbrotForm : Form
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            WarnZone("Favorite zone", ex.Message);
+            WarnZone(Lang.Get("d.fav"), ex.Message);
             return;
         }
         if (!TryParseZone(json, out var zone, out string error) || zone == null)
         {
-            WarnZone("Favorite zone", error);
+            WarnZone(Lang.Get("d.fav"), error);
             return;
         }
         PushHistory();
         ApplyZone(zone);
-        lblStatus.Text = $"Favorite: {Path.GetFileNameWithoutExtension(path)}";
+        lblStatus.Text = string.Format(Lang.Get("s.favopen"), Path.GetFileNameWithoutExtension(path));
     }
 
     private void ShowAbout()
     {
-        MessageBox.Show(this,
-            $"Mandelbrot Set Viewer v{AppVersion.Display}\n" +
-            $"Engine: {EngineDescription()}\n\n" +
-            "Explore the fractal z = z² + c with smooth coloring.\n\n" +
-            "Left click: zoom in 2x at point\n" +
-            "Right click: zoom out 2x at point\n" +
-            "Wheel: zoom at cursor\n" +
-            "Drag: pan the view\n" +
-            "R: reset | S: save PNG | +/-: iterations | Arrows: pan\n" +
-            "Alt+Left/Right: view history | View menu: favorite zones (Ctrl+D)\n" +
-            "Ctrl+J: Julia mode (click = sets c, zoom/pan unchanged)\n" +
-            "Palette from dropdown (Fire, Ice, Thermal, Ocean, Violet, Desert, Forest)\n" +
-            "Auto iterations: checkbox, grow with zoom level\n" +
-            "AA: 1x off, 2x/4x/8x with nearby pixel averaging\n" +
-            "Engines: CPU, CUDA (compute) or DirectX (realtime, float)\n" +
-            "GPU: choose video card from dropdown (Auto = most powerful)\n\n" +
-            "File menu: save/load zone as JSON.",
-            "About", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(this, string.Format(Lang.Get("a.body"), AppVersion.Display, EngineDescription()),
+            Lang.Get("d.about"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private string EngineDescription() => _engine switch
@@ -755,8 +840,8 @@ public partial class MandelbrotForm : Form
         if (StartScale / _scale < 2.0)
         {
             MessageBox.Show(this,
-                "Already at the full set: frame a zone first.",
-                "Back to set", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Lang.Get("s.already"),
+                Lang.Get("d.backset"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -769,8 +854,8 @@ public partial class MandelbrotForm : Form
         double startCx = _centerX, startCy = _centerY, startScale = _scale;
         int savedAa = cmbAA.SelectedIndex;
         cmbAA.SelectedIndex = 0;
-        realTimeItem.Text = "Stop (Esc)";
-        lblStatus.Text = "Going back to set (AA 1x)... (Esc to stop)";
+        realTimeItem.Text = Lang.Get("m.stop");
+        lblStatus.Text = Lang.Get("s.backstart");
 
         try
         {
@@ -786,19 +871,19 @@ public partial class MandelbrotForm : Form
                 _centerY = startCy + (StartCenterY - startCy) * u;
                 _scale = scale;
                 InvalidateView();
-                lblStatus.Text = $"Back to set {i + 1}/{frames}... (Esc to stop)";
+                lblStatus.Text = string.Format(Lang.Get("s.backprog"), i + 1, frames);
                 if (i < frames - 1)
                     await Task.Delay(frameMs, token);
             }
-            lblStatus.Text = "Back to set: completed.";
+            lblStatus.Text = Lang.Get("s.backdone");
         }
         catch (OperationCanceledException)
         {
-            lblStatus.Text = "Back to set: interrupted.";
+            lblStatus.Text = Lang.Get("s.backint");
         }
         catch (Exception ex)
         {
-            lblStatus.Text = "Error: " + ex.Message;
+            lblStatus.Text = string.Format(Lang.Get("e.error"), ex.Message);
         }
         finally
         {
@@ -806,7 +891,7 @@ public partial class MandelbrotForm : Form
             _realTimeCts = null;
             _realTimeActive = false;
             cmbAA.SelectedIndex = savedAa;
-            realTimeItem.Text = "Back to set (&RealTime)";
+            realTimeItem.Text = Lang.Get("m.backset");
         }
     }
 
@@ -825,41 +910,41 @@ public partial class MandelbrotForm : Form
     private string BuildDiagnosticLog()
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine($"Mandelbrot Set Viewer   v{AppVersion.Full}");
-        sb.AppendLine($"Opened at: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"OS: {Environment.OSVersion.VersionString}");
-        sb.AppendLine($"Runtime .NET: {Environment.Version}");
+        sb.AppendLine(string.Format(Lang.Get("l.hdr"), AppVersion.Full));
+        sb.AppendLine(string.Format(Lang.Get("l.opened"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+        sb.AppendLine(string.Format(Lang.Get("l.os"), Environment.OSVersion.VersionString));
+        sb.AppendLine(string.Format(Lang.Get("l.rt"), Environment.Version));
         sb.AppendLine();
-        sb.AppendLine("=== Engine ===");
-        sb.AppendLine($"Selected: {RenderEngineInfo.DisplayName(_engine)}");
-        sb.AppendLine($"In use:   {EngineDescription()}");
-        sb.AppendLine($"CPU SIMD: {Mandelbrot.CpuSimdLabel}");
+        sb.AppendLine(Lang.Get("l.engine"));
+        sb.AppendLine(string.Format(Lang.Get("l.selected"), RenderEngineInfo.DisplayName(_engine)));
+        sb.AppendLine(string.Format(Lang.Get("l.inuse"), EngineDescription()));
+        sb.AppendLine(string.Format(Lang.Get("l.simd"), Mandelbrot.CpuSimdLabel));
         sb.AppendLine();
-        sb.AppendLine("=== DirectX (D3D11) ===");
-        sb.AppendLine($"Ready:        {(DxMandelbrot.IsReady ? "yes" : "NO")}");
-        sb.AppendLine($"Card in use: {(DxMandelbrot.AdapterName.Length > 0 ? DxMandelbrot.AdapterName : "(none)")}");
-        sb.AppendLine($"Last error:   {(DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : "(none)")}");
-        sb.AppendLine($"DXGI cards:   {JoinOrNone(DxMandelbrot.AdapterNames())}");
-        sb.AppendLine($"DXGI enum error: {(DxMandelbrot.EnumerationError.Length > 0 ? DxMandelbrot.EnumerationError : "(none)")}");
+        sb.AppendLine(Lang.Get("l.dx"));
+        sb.AppendLine(string.Format(Lang.Get("l.ready"), DxMandelbrot.IsReady ? Lang.Get("l.yes") : Lang.Get("l.no")));
+        sb.AppendLine(string.Format(Lang.Get("l.card"), DxMandelbrot.AdapterName.Length > 0 ? DxMandelbrot.AdapterName : Lang.Get("l.none")));
+        sb.AppendLine(string.Format(Lang.Get("l.lasterr"), DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : Lang.Get("l.none")));
+        sb.AppendLine(string.Format(Lang.Get("l.dxgi"), JoinOrNone(DxMandelbrot.AdapterNames())));
+        sb.AppendLine(string.Format(Lang.Get("l.denum"), DxMandelbrot.EnumerationError.Length > 0 ? DxMandelbrot.EnumerationError : Lang.Get("l.none")));
         sb.AppendLine();
-        sb.AppendLine("=== CUDA (native) ===");
-        sb.AppendLine($"Ready:         {(GpuMandelbrot.IsReady ? "yes" : "NO")}");
-        sb.AppendLine($"Device in use: {(GpuMandelbrot.DeviceName.Length > 0 ? GpuMandelbrot.DeviceName : "(none)")}");
-        sb.AppendLine($"Details:       {(GpuMandelbrot.DeviceDetails.Length > 0 ? GpuMandelbrot.DeviceDetails : "(none)")}");
-        sb.AppendLine($"Last error:    {(GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : "(none)")}");
-        sb.AppendLine($"Device CUDA:    {JoinOrNone(GpuMandelbrot.DeviceNames())}");
+        sb.AppendLine(Lang.Get("l.cuda"));
+        sb.AppendLine(string.Format(Lang.Get("l.ready"), GpuMandelbrot.IsReady ? Lang.Get("l.yes") : Lang.Get("l.no")));
+        sb.AppendLine(string.Format(Lang.Get("l.devuse"), GpuMandelbrot.DeviceName.Length > 0 ? GpuMandelbrot.DeviceName : Lang.Get("l.none")));
+        sb.AppendLine(string.Format(Lang.Get("l.details"), GpuMandelbrot.DeviceDetails.Length > 0 ? GpuMandelbrot.DeviceDetails : Lang.Get("l.none")));
+        sb.AppendLine(string.Format(Lang.Get("l.lasterr"), GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : Lang.Get("l.none")));
+        sb.AppendLine(string.Format(Lang.Get("l.devcuda"), JoinOrNone(GpuMandelbrot.DeviceNames())));
         sb.AppendLine();
-        sb.AppendLine("=== GPU selection ===");
-        sb.AppendLine($"Selected card: {(_gpuSelection ?? "Auto")}");
-        sb.AppendLine($"Precision (CPU/CUDA): {(UseDoublePrecision ? "64-bit (double)" : "32-bit (float)")}");
+        sb.AppendLine(Lang.Get("l.gpusel"));
+        sb.AppendLine(string.Format(Lang.Get("l.selcard"), (_gpuSelection ?? Lang.Get("t.autodev"))));
+        sb.AppendLine(string.Format(Lang.Get("l.selprec"), UseDoublePrecision ? "64-bit (double)" : "32-bit (float)"));
         sb.AppendLine();
-        sb.AppendLine("=== Saved settings ===");
-        sb.AppendLine($"Engine:     {_settings.Engine}");
-        sb.AppendLine($"GPU:        {(_settings.Gpu.Length > 0 ? _settings.Gpu : "Auto")}");
-        sb.AppendLine($"Palette:    {_settings.Palette}    AA: {_settings.AaIndex}    Iterations: {_settings.MaxIter} (auto = {_settings.IterAuto})");
-        sb.AppendLine($"Precision (Single): {_settings.Single}");
+        sb.AppendLine(Lang.Get("l.saved"));
+        sb.AppendLine(string.Format(Lang.Get("l.sengine"), _settings.Engine));
+        sb.AppendLine(string.Format(Lang.Get("l.sgpio"), _settings.Gpu.Length > 0 ? _settings.Gpu : Lang.Get("t.autodev")));
+        sb.AppendLine(string.Format(Lang.Get("l.spai"), _settings.Palette, _settings.AaIndex, _settings.MaxIter, _settings.IterAuto));
+        sb.AppendLine(string.Format(Lang.Get("l.ssingle"), _settings.Single));
         sb.AppendLine();
-        sb.AppendLine("=== Event log ===");
+        sb.AppendLine(Lang.Get("l.evlog"));
         sb.Append(AppLog.GetText());
         return sb.ToString();
     }
@@ -924,7 +1009,7 @@ public partial class MandelbrotForm : Form
             if (DxMandelbrot.TryInitialize(dxPanel.Handle, Math.Max(1, dxPanel.Width), Math.Max(1, dxPanel.Height), _gpuSelection))
             {
                 _dxDirty = true;
-                lblStatus.Text = $"GPU: {name} (DirectX)";
+                lblStatus.Text = string.Format(Lang.Get("s.gpudx"), name);
             }
             else
             {
@@ -936,20 +1021,20 @@ public partial class MandelbrotForm : Form
             if (GpuMandelbrot.TryInitialize(_gpuSelection))
             {
                 InvalidateView();
-                lblStatus.Text = $"GPU: {name} (CUDA {GpuMandelbrot.DeviceShortName})";
+                lblStatus.Text = string.Format(Lang.Get("s.gpucuda"), name, GpuMandelbrot.DeviceShortName);
             }
             else
             {
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
                 ApplyEngineVisibility();
-                lblStatus.Text = $"CUDA on '{name}': {GpuMandelbrot.LastError} — switching to CPU";
+                lblStatus.Text = $"CUDA on '{name}': {GpuMandelbrot.LastError}{Lang.Get("s.switch")}";
             }
         }
         else
         {
             // CPU engine: selection remembered, applied when engine changes.
-            lblStatus.Text = $"GPU: {name} ({RenderEngineInfo.DisplayName(_engine)} engine, will apply on engine change)";
+            lblStatus.Text = string.Format(Lang.Get("s.gpulate"), name, RenderEngineInfo.DisplayName(_engine));
         }
     }
 
@@ -971,7 +1056,7 @@ public partial class MandelbrotForm : Form
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
                 ApplyEngineVisibility();
-                lblStatus.Text = "CUDA not available: " + GpuMandelbrot.LastError;
+                lblStatus.Text = string.Format(Lang.Get("s.nocuda"), GpuMandelbrot.LastError);
                 return;
             }
         }
@@ -983,7 +1068,7 @@ public partial class MandelbrotForm : Form
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
                 ApplyEngineVisibility();
-                lblStatus.Text = "DirectX not available: " + DxMandelbrot.LastError;
+                lblStatus.Text = string.Format(Lang.Get("s.nodx"), DxMandelbrot.LastError);
                 return;
             }
         }
