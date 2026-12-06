@@ -192,8 +192,9 @@ window, and command-line diagnostics/benchmarks.
 | Packaging | Self-contained single-file publish for the chosen deployment platform; app icon embedded |
 
 Project-level settings: `OutputType=WinExe`, `Nullable=enable`,
-`ImplicitUsings=enable`, `InvariantGlobalization=true`, version `2.22.7`
-(`Major=2, Minor=22, Patch=7`; UI displays `X.Y` when `Patch==0`, else `X.Y.Z`).
+`ImplicitUsings=enable`, `InvariantGlobalization=true`, version `X.Y.Z`
+(lockstep, one number for all environments; UI displays `X.Y` when `Patch==0`,
+else `X.Y.Z`).
 
 ### 1.3 Source file map
 
@@ -208,7 +209,7 @@ MandelbrotViewer/
 │                         accept an optional device/card positional and
 │                         "--csv file"). Applies the embedded app icon to any
 │                         form.
-├── AppVersion.cs         Version constants (2.22.7), Full and Display strings.
+├── AppVersion.cs         Version constants (Major/Minor/Patch), Full and Display strings.
 ├── RenderEngine.cs       enum RenderEngine {Cpu, Gpu} +
 │                         RenderEngineInfo.IsAvailable / DisplayName.
 ├── AppLog.cs             In-memory ring of the last 200 timestamped log lines

@@ -48,31 +48,9 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 - [x] `generic-python`: SPEC palette + smooth parity with Swift
   (7x5 SPEC stops incl. 4 new palettes, 1-based smooth; python-vs-swift
   0.3 LSB mean, black 100%).
-
-## Done
-
 - [x] `generic`: bump `7.3.0` → `7.3.1` (ponytail-audit refactor, lockstep all envs) — shipped in all envs (windows-c / macos-swift / windows-python / macos-python 7.3.1 releases 2026-10-17).
-- [x] `windows-c`: publish `windows-c-v7.3.0` GitHub release with setup exe
-  (`dist/MandelF-Setup-7.3.0-win-x64.exe`, 47 MB, built + install-compiled
-  on Windows; tag moved to release commit).
-- [x] `windows-python`: publish `windows-python-v7.3.0` (win64 zip
-  `MandelF-python-7.3.0-win64.zip`, 139 MB: fixed `base_dir` pre-rename bug
-  + win32 anti-bloat slim in `.spec`; smoke-tested 15 s; tag moved to
-  release commit).
-
-## Done
-
-- [x] `windows-c`: adopt the repo layout scheme (`packaging/` + `dist/`
-  for the setup exe, scripts updated; built on Windows:
-  `dist/MandelF-Setup-7.3.0-win-x64.exe`, 3-part name via .iss strip).
-- [x] `windows-python`: CUDA backend detection verified on Windows (CuPy
-  14.2 `is_available=True`, 1 device RTX 4070 SUPER, f32+f64 kernels
-  compile, 320x200 render OK; ex-MandelPy issue #4 not reproduced —
-  no code change).
-
 - [x] `macos-python`: publish `macos-python-v7.3.0` (DMG built on this Mac,
   release with asset on GitHub).
-
 - [x] `macos-swift`: benchmark chart with windows-c reference bars
   (Risultato + CUDA/DirectX/CPU, no-overlap layout).
 - [x] `macos-swift`: full SPEC CPU parity + Metal GPU v0.3.0 (MSL float
