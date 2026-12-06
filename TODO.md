@@ -30,8 +30,7 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 - [ ] `linux-c`: EFIGS UI (tabelle C per menu/toolbar/status/dialoghi/messaggi per SPEC §5.13, View → Language, `Language` in settings.json) + rebuild + verify all 5 languages — on the Linux machine
 - [ ] `macos-swift`: apply aligned file naming (`Sheets.swift` screenshot ×2 + video name + temp prefix, `ViewModel.swift` screenshot) + rebuild + verify save dialogs
 - [ ] `linux-c`: UI/SPEC alignment — third menu `Export` → `Generate` (About box says `Bench`: pick one name), save-zone dialog default `zone.json`, palette popup names `Fire,Ice,Thermal,Ocean,Violet,Desert,Forest`, drag preview 80 ms; deliberate deviations stay or align: reset scale 3.0 vs 9.36, back-to-set 60 vs 120 frames, `s/b/v/a/p/1-4` shortcuts (record the kept ones in `linux-c/AGENTS.md` + QUESTIONS) — on the Linux machine
-- [ ] `macos-python`: publish `macos-python-v7.3.3` (generic-python 7.3.3 file naming; tag + `dist/` + GitHub release) — on the Mac
-- [ ] `windows-python` / `macos-python`: verify generic-python 7.3.3 file naming (save PNG dialog proposes `mandelf-{w}x{h}-aa{k}x-{hash}.png`, zone proposes `zone.json`) — each on its own machine + publish with its next tag
+- [ ] `macos-python`: publish `macos-python-v7.4.0` (generic-python 7.4.0 EFIGS; tag + `dist/` + GitHub release) + smoke all 5 languages — on the Mac
 - [x] `linux-c`: single-screen native save dialog (size + AA dropdowns, editable name with unique hash, worker render, progress bar + Cancel, Esc cancels) + `s` menu-close fix.
 - [x] `linux-c`: modern look, zero new deps (Helvetica 12 sans + bold centered titles, light palette + hairline borders, blue primary buttons, dialogs centered transient over main window, main window centered at first run) + readable menu text + rounded buttons/entry.
 - [x] `linux-c`: antialiased UI text via Xft dlopen (no build dep, DejaVu Sans, core fallback; `--diag-xft` invisible-pixmap smoke test).
