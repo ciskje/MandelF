@@ -1,10 +1,11 @@
-"""Mandelbrot v7.3.2 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.3.3 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.3.2"
+VERSION = "7.3.3"
 
 HISTORY = (
+    ("7.3.3", "2026-12-06", "Nomi file allineati agli altri env (SPEC): screenshot `mandelf-{w}x{h}-aa{k}x-{hash}.png` con suffisso unico anti-sovrascrittura, zone `zone.json`; nessun export video in questo env."),
     ("7.3.2", "2026-10-17", "Palette allineate a SPEC §2.4 normativa (stessi 7x5 stop degli altri env + ocean/violet/desert/forest nuove) e smooth 1-based come SPEC §2.1 (it conta gli update); mapping t=(smooth/mi)^0.35 e LUT 256 invariati. Python-vs-Swift: 0.3 LSB medi."),
     ("7.3.1", "2026-10-17", "Refactor ponytail-audit: rimossi ~1266 righe/-1 dipendenza senza cambio comportamento (dead code, wrapper, duplicati, scalar tail condivise, dialog chrome condiviso, short-name/latch unificati)."),
     ("7.3.0", "2026-09-04", "Config in cartella nascosta ~/.mandelbrot/ (prima ~/mandelbrot/), con migrazione automatica one-shot della vecchia config.json (vecchia cartella non toccata)."),
@@ -14,8 +15,6 @@ HISTORY = (
     ("7.1.5", "2026-09-04", "Cursore wait su root+canvas (su macOS il solo root non si vedeva sul canvas e restava appeso fino al movimento del mouse)."),
     ("7.1.4", "2026-09-04", "Cursore wait sempre ripristinato (anche su frame scartati); cambio motore riporta l'antialias a 1x1; nota README per il primo avvio su macOS."),
     ("7.1.3", "2026-09-04", "Storici benchmark GPU aggiornati ai valori verificati in modalita' Esperta."),
-    ("7.1.1", "2026-09-04", "Codice sicurezza copiabile (Entry + Copia); clamp valori bench in config (secs/w/h/half sempre sani)."),
-    ("7.1.0", "2026-09-04", "Benchmark Esperto (3x8 s, vale la migliore) + codice di sicurezza a 64 bit + Help Verifica benchmark."),
 )
 
 # Compat: make_icon.py e vecchi `import mandel` usano questi nomi.

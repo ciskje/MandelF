@@ -338,7 +338,7 @@ public partial class MandelbrotForm : Form
             using var dlg = new SaveFileDialog
             {
                 Filter = "PNG (*.png)|*.png",
-                FileName = "mandelbrot.png"
+                FileName = ExportForm.ShotFileName(src.Width, src.Height, AaFactor)
             };
             if (dlg.ShowDialog() == DialogResult.OK)
             {

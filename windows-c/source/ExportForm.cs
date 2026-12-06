@@ -22,6 +22,15 @@ public partial class ExportForm : Form
     private CancellationTokenSource? _cts;
     private bool _rendering;
 
+    // Default screenshot name shared by quick-save and export (§5.7):
+    // mandelf-{w}x{h}-aa{k}x-{hash}.png — output size, AA factor and a short
+    // unique suffix so repeated saves never overwrite.
+    internal static string ShotFileName(int w, int h, int aa)
+    {
+        string hash = Guid.NewGuid().ToString("N")[..8];
+        return $"mandelf-{w}x{h}-aa{aa}x-{hash}.png";
+    }
+
     public ExportForm(double cx, double cy, double scale, int maxIter, Palette palette, int aa,
         RenderEngine engine, bool useCuda, bool useDouble, Size viewSize,
         bool julia = false, double juliaCx = 0, double juliaCy = 0, int presetDefault = -1)
@@ -156,7 +165,7 @@ public partial class ExportForm : Form
                 using var dlg = new SaveFileDialog
                 {
                     Filter = "PNG (*.png)|*.png",
-                    FileName = "mandelbrot.png",
+                    FileName = ShotFileName(w, h, effAa),
                     DefaultExt = "png",
                 };
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;

@@ -932,7 +932,9 @@ class MandelbrotApp:
             self.status.config(text="niente immagine da salvare",
                                    foreground=ERR_FG)
             return
-        default = "mandelbrot_" + time.strftime("%Y%m%d_%H%M%S") + ".png"
+        w, h = self.pil.size
+        uniq = "%08x" % (int(time.time() * 1000) & 0xFFFFFFFF)
+        default = f"mandelf-{w}x{h}-aa{self._recalc_n()}x-{uniq}.png"
         path = tk.filedialog.asksaveasfilename(
             parent=self.root, defaultextension=".png", initialfile=default,
             filetypes=[("Immagini PNG", "*.png")])
@@ -952,7 +954,7 @@ class MandelbrotApp:
             self.save_zone_as()
 
     def save_zone_as(self):
-        default = "mandelbrot_" + time.strftime("%Y%m%d_%H%M%S") + ".json"
+        default = "zone.json"
         path = tk.filedialog.asksaveasfilename(
             parent=self.root, defaultextension=".json", initialfile=default,
             filetypes=[("File JSON", "*.json"), ("Tutti i file", "*.*")])

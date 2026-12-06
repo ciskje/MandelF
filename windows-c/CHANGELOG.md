@@ -4,6 +4,12 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.6.x — MandelF lockstep
+- **v7.6.1** — Aligned file naming (SPEC §5.7/§6.2/§6.3): screenshot defaults
+  (quick-save and export) are `mandelf-{w}x{h}-aa{k}x-{hash}.png` via a shared
+  helper, zoom-video default is `mandelf-zoom.mp4`, video temp dirs are
+  `mandelf-video-{guid8}` (lowercase). No behavior change otherwise.
+  Files: `ExportForm.cs`, `MandelbrotForm.cs`, `ZoomVideoForm.cs`,
+  `AppVersion.cs`, `.csproj`, `TODO.md`, `CHANGELOG.md`, `README.md`.
 - **v7.6.0** — Parity with linux-c 7.6.0 (same user-visible intents, hence
   the lockstep number): leftover `MandelC` strings renamed to `MandelF`
   (About tooltip, zoom-video temp folder prefix); SPEC §5.2 tooltip updated
