@@ -41,8 +41,14 @@ for key_raw, body in adds:
 print(f"Lang.cs: {len(seen)} keys checked")
 
 # --- 2. generic-python l10n.py: 5-tuple per key, same placeholders x5 ---
-sys.path.insert(0, "generic-python/source")
-from mandelbrot.l10n import STRINGS  # noqa: E402
+# Note: load l10n.py directly by file (not `from mandelbrot.l10n import`),
+# so the check does not execute mandelbrot/__init__.py (which needs numpy).
+import importlib.util
+_spec = importlib.util.spec_from_file_location(
+    "check_l10n", "generic-python/source/mandelbrot/l10n.py")
+_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mod)
+STRINGS = _mod.STRINGS
 for key, row in STRINGS.items():
     if len(row) != 5:
         fail(f"l10n.py: key {key} has {len(row)} translations, want 5")
