@@ -84,6 +84,37 @@ let sca = Fractal.render(RenderParams(width: 48, height: 32, centerX: -0.75,
 Fractal.simdAvailable = true
 check(vec == sca, "double vector bit-identical to scalar")
 
+// §5.7/§6.2/§6.3 file naming (7.6.0)
+let shot = Spec.shotName(w: 1920, h: 1080, aa: 2)
+check(shot.range(of: #"^mandelf-1920x1080-aa2x-[0-9a-f]{8}\.png$"#,
+                options: .regularExpression) != nil,
+      "shotName format: \(shot)")
+check(Spec.zoomMovieName == "mandelf-zoom.mp4", "zoomMovieName")
+let vdir = Spec.videoTempDir().lastPathComponent
+check(vdir.range(of: #"^mandelf-video-[0-9a-f]{8}$"#,
+                options: .regularExpression) != nil,
+      "videoTempDir prefix: \(vdir)")
+
+// §2.1/§2.5 Julia CPU render differs from Mandelbrot, honors c, deterministic
+let jm = Fractal.render(RenderParams(width: 32, height: 24, centerX: -0.5,
+                                     centerY: 0, scale: 3.0, maxIter: 200,
+                                     palette: 0, aa: 1, useDouble: true,
+                                     julia: true, jcx: -0.7, jcy: 0.27015))!
+let mm = Fractal.render(RenderParams(width: 32, height: 24, centerX: -0.5,
+                                     centerY: 0, scale: 3.0, maxIter: 200,
+                                     palette: 0, aa: 1, useDouble: true))!
+check(jm != mm, "julia render differs from mandelbrot")
+let jm2 = Fractal.render(RenderParams(width: 32, height: 24, centerX: -0.5,
+                                      centerY: 0, scale: 3.0, maxIter: 200,
+                                      palette: 0, aa: 1, useDouble: true,
+                                      julia: true, jcx: 0.3, jcy: 0.5))!
+check(jm != jm2, "julia c changes output")
+let jm3 = Fractal.render(RenderParams(width: 32, height: 24, centerX: -0.5,
+                                      centerY: 0, scale: 3.0, maxIter: 200,
+                                      palette: 0, aa: 1, useDouble: true,
+                                      julia: true, jcx: -0.7, jcy: 0.27015))!
+check(jm == jm3, "julia render deterministic")
+
 // §4: 88-byte view params, Metal adapters, GPU smoke render.
 check(MemoryLayout<GpuViewParams>.size == 88, "GpuViewParams 88 bytes")
 let adapters = MetalEngine.adapterNames()
