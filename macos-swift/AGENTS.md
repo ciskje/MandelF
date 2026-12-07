@@ -40,4 +40,6 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
   (pipelined 16 in-flight; chaotic-zone kernel is divergence-bound).
 - Deviations: window bounds not restored (SwiftUI default 1152x720);
   benchmark chart shows session runs only (SPEC examples are other
-  machines' values); no busy cursor (status text shows progress instead).
+  machines' values); no busy cursor (status text shows progress instead);
+  menu items carry no tooltips (SwiftUI `commands` has no tooltip API —
+  toolbar controls have the SPEC tooltips instead).

@@ -53,7 +53,7 @@ struct MandelApp: App {
                 Button("Forward") { goForward() }.keyboardShortcut("]", modifiers: .command)
                     .disabled(!model.canForward)
                 Divider()
-                Button("Julia mode") { toggleJulia() }
+                Button((model.julia ? "✓ " : "") + "Julia mode") { toggleJulia() }
                     .keyboardShortcut("j", modifiers: .command)
                 Divider()
                 Button("Save favorite zone...") { model.saveFavorite() }
@@ -67,7 +67,9 @@ struct MandelApp: App {
                 Button("Zoom video...") { sheet = .video }
                     .keyboardShortcut("V", modifiers: [.command, .shift])
                 Divider()
-                Button("Back to set (RealTime)") { model.backToSet() }
+                Button(model.backToSetRunning ? "Stop (Esc)" : "Back to set (RealTime)") {
+                    if model.backToSetRunning { model.cancelBackToSet() } else { model.backToSet() }
+                }
                     .keyboardShortcut("R", modifiers: [.command, .shift])
             }
             CommandMenu("Help") {
@@ -148,14 +150,14 @@ struct ContentView: View {
     private var toolbarRow0: some View {
         HStack(spacing: 8) {
             Button("↩ Home") { model.backToSet() }
-                .help("Back to set with RealTime animation (Ctrl+Shift+R)")
+                .help("Back to set with RealTime animation (Cmd+Shift+R)")
             Button("Reset") {
                 model.reset()
                 model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                     preview: false)
             }.help("Restore the initial set view (R key)")
             Button("Benchmark") { sheet = .benchmark }
-                .help("Open the standard benchmark (Ctrl+B)")
+                .help("Open the standard benchmark (Cmd+B)")
             Text("Iterations:")
             TextField("", value: $model.maxIterManual, format: .number)
                 .frame(width: 70)
@@ -253,7 +255,7 @@ struct ContentView: View {
         HStack {
             Text(model.status).font(.caption).lineLimit(1).truncationMode(.tail)
             Spacer()
-            Text("Click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save")
+            Text("Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 8)

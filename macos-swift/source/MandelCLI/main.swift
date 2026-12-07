@@ -54,8 +54,18 @@ case "--diag-gpu", "--bench-gpu":
         let p = RenderParams(width: 800, height: 600, centerX: -0.5, centerY: 0,
                              scale: Spec.fullScale, maxIter: 200,
                              palette: 0, aa: 1, useDouble: false)
-        print("test render: \(eng.render(p) != nil ? "ok" : "FAILED: \(eng.lastError)")")
-        exit(eng.render(p) != nil ? 0 : 1)
+        let ok = eng.render(p) != nil
+        // diag_gpu.txt next to the executable (§6.6).
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        let diag = ["devices: \(names.joined(separator: ", "))",
+                    "ready: true", "device: \(eng.deviceName)",
+                    "details: \(eng.details)", "error: \(eng.lastError)",
+                    "test render: \(ok ? "ok" : "FAILED: \(eng.lastError)")"]
+            .joined(separator: "\n").appending("\n")
+        try? diag.write(to: exe.appendingPathComponent("diag_gpu.txt"),
+                        atomically: true, encoding: .utf8)
+        print("test render: \(ok ? "ok" : "FAILED: \(eng.lastError)")")
+        exit(ok ? 0 : 1)
     }
     var best = 0.0
     for run in 1 ... 3 {

@@ -65,6 +65,7 @@ struct ExportSheet: View {
             Picker("Precision:", selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
+            .disabled(model.engineSel == .gpu) // GPU backend is 32-bit only
             if let (w, h) = size {
                 Text(String(format: "%d×%d (%.1f MPixel), AA%dx — %.1f MPixel of samples.",
                             w, h, Double(w * h) / 1e6, aa,
@@ -90,7 +91,8 @@ struct ExportSheet: View {
         working = true
         progress = "Rendering \(w)×\(h) AA\(aa)x…"
         let z = model.zone()
-        let pal = model.palette, dbl = useDouble, k = aa, it = model.effIter
+        let pal = model.palette, k = aa, it = model.effIter
+        let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
         let eng = model.activeMetal()
         let flag = Locked(false)
         let fb = Locked(false)
@@ -130,7 +132,7 @@ struct ExportSheet: View {
                 }
                 let panel = NSSavePanel()
                 panel.allowedContentTypes = [.png]
-                panel.nameFieldStringValue = "mandelbrot.png"
+                panel.nameFieldStringValue = Spec.shotName(w: w, h: h, aa: k)
                 if panel.runModal() == .OK, let url = panel.url {
                     progress = note + (Png.write(rgba: result, width: w, height: h, to: url)
                         ? "Saved \(url.lastPathComponent)" : "Save failed.")
@@ -201,20 +203,19 @@ struct VideoSheet: View {
         let h = max(240, Int(model.viewH))
         let k = aaSel == 0 ? model.aa : 1 << (aaSel - 1)
         let z = model.zone()
-        let pal = model.palette, dbl = useDouble
+        let pal = model.palette
+        let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
         let eng = model.activeMetal()
         let hasFfmpeg = Video.findFFmpeg() != nil
         var outURL: URL?
         if hasFfmpeg {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.mpeg4Movie]
-            panel.nameFieldStringValue = "mandelbrot.mp4"
+            panel.nameFieldStringValue = Spec.zoomMovieName
             guard panel.runModal() == .OK, let url = panel.url else { return }
             outURL = url
         }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MandelSwift-video-\(UUID().uuidString.prefix(8))",
-                                    isDirectory: true)
+        let dir = Spec.videoTempDir()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         working = true
         keptDir = nil

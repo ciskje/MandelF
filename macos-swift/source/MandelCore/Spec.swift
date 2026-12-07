@@ -37,4 +37,22 @@ public enum Spec {
     public static func clampIter(_ v: Int) -> Int {
         min(maxIterLimit, max(minIter, v))
     }
+
+    /// SPEC §5.7/§6.2: `mandelf-{w}x{h}-aa{k}x-{hash}.png` — short unique
+    /// hash so repeated saves never overwrite (same scheme as windows-c).
+    public static func unique8() -> String {
+        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased())
+    }
+
+    public static func shotName(w: Int, h: Int, aa: Int) -> String {
+        "mandelf-\(w)x\(h)-aa\(aa)x-\(unique8()).png"
+    }
+
+    /// SPEC §6.3 video defaults.
+    public static let zoomMovieName = "mandelf-zoom.mp4"
+
+    public static func videoTempDir() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("mandelf-video-\(unique8())", isDirectory: true)
+    }
 }

@@ -29,6 +29,7 @@ public enum EngineSel: Hashable {
     // Output
     @Published var image: NSImage?
     @Published var status = "Ready"
+    @Published var backToSetRunning = false
 
     var history = History()
     @Published private(set) var canBack = false
@@ -241,6 +242,7 @@ public enum EngineSel: Hashable {
             return
         }
         backTask?.cancel()
+        backToSetRunning = true
         backTask = Task { @MainActor in
             let savedAA = aaIndex
             aaIndex = 0 // forced 1x during animation (§5.11)
@@ -259,11 +261,14 @@ public enum EngineSel: Hashable {
                 status = statusText(w: Int(viewW), h: Int(viewH),
                                     auto: iterAuto, preview: false)
             }
+            backToSetRunning = false
             requestRender(w: Int(viewW), h: Int(viewH), preview: false)
         }
     }
 
-    func stopBackToSet() { backTask?.cancel(); backTask = nil }
+    func cancelBackToSet() { stopBackToSet() }
+
+    func stopBackToSet() { backTask?.cancel(); backTask = nil; backToSetRunning = false }
 
     /// Synchronous-feeling full render for the animation loop.
     private func requestRenderNow() {
@@ -335,7 +340,7 @@ public enum EngineSel: Hashable {
     func savePNG() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "mandelbrot.png"
+        panel.nameFieldStringValue = Spec.shotName(w: Int(viewW), h: Int(viewH), aa: aa)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let p = RenderParams(width: Int(viewW), height: Int(viewH),
                              centerX: centerX, centerY: centerY, scale: scale,
