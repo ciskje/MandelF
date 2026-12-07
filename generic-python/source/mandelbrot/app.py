@@ -9,6 +9,7 @@ import queue
 import math
 import os
 import json
+import tempfile
 import time
 import numpy as np
 from PIL import Image, ImageTk
@@ -103,6 +104,11 @@ class MandelbrotApp:
         self.mi_auto = True
         self.view_file = None
         self.bench = dict(BENCH)
+        # v7.7.0 fase 2: history viste (Back/Forward, max 200,
+        # push azzera forward) + animazione back-to-set in corso.
+        self._back = []
+        self._fwd = []
+        self._anim = None
         self._build_toolbar()
         self._build_canvas_status()
         self._build_menu()
@@ -288,10 +294,36 @@ class MandelbrotApp:
         self.mfile.add_separator()
         self.mfile.add_command(label=_("m.exit"), command=self.on_exit)
         self.menu.add_cascade(label=_("m.file"), menu=self.mfile)
+        # v7.7.0 fase 2: View (history + Julia + favorites) e Generate
+        # (screenshot + back-to-set). Ricostruite a ogni lingua in
+        # _apply_static_texts via _build_menu.
+        self.mview = tk.Menu(self.menu, tearoff=0)
+        self.mview.add_command(label=_("m.back"), command=self.go_back)
+        self.mview.add_command(label=_("m.forward"), command=self.go_forward)
+        self.mview.add_separator()
+        self.julia_var = tk.BooleanVar(value=S._JULIA)
+        self.mview.add_checkbutton(label=_("m.julia"), variable=self.julia_var,
+                                   command=self.toggle_julia)
+        self.mview.add_separator()
+        self.mview.add_command(label=_("m.savefav"), command=self.save_favorite)
+        self.mfav = tk.Menu(self.mview, tearoff=0)
+        self.mview.add_cascade(label=_("m.favzones"), menu=self.mfav)
+        self.mdelfav = tk.Menu(self.mview, tearoff=0)
+        self.mview.add_cascade(label=_("m.delfav"), menu=self.mdelfav)
+        self.mfav.configure(postcommand=self._rebuild_fav)
+        self.mdelfav.configure(postcommand=self._rebuild_fav)
+        self.menu.add_cascade(label=_("m.view"), menu=self.mview)
+        self.mgen = tk.Menu(self.menu, tearoff=0)
+        self.mgen.add_command(label=_("m.shot"), command=self.save_png)
+        self.mgen.add_command(label=_("m.video"), command=self.zoom_video)
+        self.mgen.add_separator()
+        self.mgen.add_command(label=_("m.backset"), command=self.back_to_set)
+        self.menu.add_cascade(label=_("m.generate"), menu=self.mgen)
         self.mhelp = tk.Menu(self.menu, tearoff=0)
         self.mhelp.add_command(label=_("m.instr"), command=self.show_help)
         self.mhelp.add_command(label=_("m.recent"), command=self.show_recent)
         self.mhelp.add_command(label=_("m.verify"), command=self.show_verify)
+        self.mhelp.add_command(label=_("m.log"), command=self.show_log)
         self.mlang = tk.Menu(self.mhelp, tearoff=0)
         self.lang_var = tk.StringVar(value=get_code())
         self.mlang.add_command(label=_("m.langsys"), command=lambda: self.apply_language("auto"))
@@ -312,6 +344,422 @@ class MandelbrotApp:
         # o con "Carica zona...".
         state = "normal" if self.view_file else "disabled"
         self.mfile.entryconfig(self.save_zone_entry, state=state)
+        self._refresh_nav_state()
+
+    # ---------------- History / Julia / favorites / back-to-set / log (v7.7.0, fase 2)
+    def _zone(self):
+        return dict(cx=self.cx, cy=self.cy, half=self.half, mi=self.mi,
+                    mi_auto=self.mi_auto, julia=S._JULIA, jcx=S._JCX,
+                    jcy=S._JCY)
+
+    def _apply_zone(self, z, msg):
+        try:
+            self.cx = float(z["cx"])
+            self.cy = float(z["cy"])
+            self.half = max(float(z["half"]), MIN_HALF)
+            self.mi = min(50000, max(50, int(z.get("mi", self.mi))))
+            self.mi_auto = bool(z.get("mi_auto", self.mi_auto))
+            S._JULIA = bool(z.get("julia", False))
+            S._JCX = float(z.get("jcx", -0.7))
+            S._JCY = float(z.get("jcy", 0.27015))
+        except (TypeError, ValueError, KeyError) as ex:
+            self._err(_("st.zloaderr") + str(ex))
+            return
+        S._GEN[0] += 1
+        try:
+            self.julia_var.set(S._JULIA)
+        except Exception:
+            pass
+        self.mi_auto_var.set(self.mi_auto)
+        self._update_mi_label()
+        self._refresh_nav_state()
+        self.request_render(msg)
+
+    def push_history(self):
+        self._back.append(self._zone())
+        if len(self._back) > 200:
+            del self._back[0]
+        self._fwd.clear()
+        self._refresh_nav_state()
+
+    def go_back(self):
+        if not self._back:
+            return
+        self._fwd.append(self._zone())
+        self._apply_zone(self._back.pop(), _("q.back"))
+
+    def go_forward(self):
+        if not self._fwd:
+            return
+        self._back.append(self._zone())
+        self._apply_zone(self._fwd.pop(), _("q.fwd"))
+
+    def _refresh_nav_state(self):
+        try:
+            self.mview.entryconfig(0, state="normal" if self._back else "disabled")
+            self.mview.entryconfig(1, state="normal" if self._fwd else "disabled")
+        except Exception:
+            pass
+
+    def toggle_julia(self):
+        self.set_julia(not S._JULIA)
+
+    def set_julia(self, on):
+        if bool(on) == S._JULIA:
+            try:
+                self.julia_var.set(S._JULIA)
+            except Exception:
+                pass
+            return
+        self.push_history()
+        S._JULIA = bool(on)
+        S._GEN[0] += 1
+        try:
+            self.julia_var.set(S._JULIA)
+        except Exception:
+            pass
+        self._refresh_title()
+        self.request_render(_("q.julia"))
+
+    @staticmethod
+    def zone_dir():
+        d = os.path.join(os.path.dirname(CONFIG_PATH), "zone")
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError:
+            pass
+        return d
+
+    def save_favorite(self):
+        d = self.zone_dir()
+        path = tk.filedialog.asksaveasfilename(
+            parent=self.root, title=_("m.savefav"), defaultextension=".json",
+            initialdir=d, initialfile="favorite.json",
+            filetypes=[(_("ft.json"), "*.json"), (_("ft.all"), "*.*")])
+        if not path:
+            return
+        try:
+            base = os.path.abspath(d)
+            if os.path.commonpath([base, os.path.abspath(path)]) != base:
+                self._err(_("st.favoutside"))
+                return
+        except Exception as ex:
+            self._err(_("st.favoutside") + str(ex))
+            return
+        if not self._write_zone(path):
+            return
+        self.status.config(text=_("st.zsaved") + path)
+
+    def _fav_files(self):
+        try:
+            fs = [f for f in os.listdir(self.zone_dir())
+                  if f.lower().endswith(".json")]
+            fs.sort(key=str.lower)
+            return [os.path.join(self.zone_dir(), f) for f in fs]
+        except OSError:
+            return []
+
+    def _rebuild_fav(self):
+        for m, dele in ((self.mfav, False), (self.mdelfav, True)):
+            try:
+                m.delete(0, "end")
+            except Exception:
+                pass
+            fs = self._fav_files()
+            if not fs:
+                try:
+                    m.add_command(label=_("m.none"), state="disabled")
+                except Exception:
+                    pass
+                continue
+            for p in fs:
+                nm = os.path.splitext(os.path.basename(p))[0]
+                if dele:
+                    m.add_command(label=nm,
+                                  command=lambda p=p: self._delete_favorite(p))
+                else:
+                    m.add_command(label=nm,
+                                  command=lambda p=p: self._load_favorite(p))
+
+    def _load_favorite(self, path):
+        self._load_zone_from(path)
+
+    def _delete_favorite(self, path):
+        try:
+            os.remove(path)
+        except OSError as ex:
+            self._err(_("st.favdelerr") + str(ex))
+
+    def back_to_set(self):
+        # Ritorno all'insieme intero in 120 frame @~30fps (SPEC §5.11:
+        # scala logaritmica, centro lineare nella scala). Esc interrompe.
+        if HALF0 / self.half < 2.0:
+            self.status.config(text=_("st.alreadyfull"))
+            return
+        if self._anim is not None:
+            return
+        n = 120
+        h0, x0, y0 = self.half, self.cx, self.cy
+        frames = []
+        for i in range(n):
+            t = i / (n - 1)
+            te = 1.0 - (1.0 - t) ** 3
+            h = h0 * (HALF0 / h0) ** te
+            f = (h0 - h) / (h0 - HALF0) if h0 != HALF0 else 1.0
+            frames.append((h, x0 + (CX0 - x0) * f, y0 + (CY0 - y0) * f))
+        self._anim = {"frames": frames, "i": 0}
+        self._anim_step()
+
+    def _anim_step(self):
+        a = self._anim
+        if a is None:
+            return
+        i = a["i"]
+        n = len(a["frames"])
+        if i >= n:
+            self._anim = None
+            self.request_render(_("q.backdone"))
+            return
+        h, x, y = a["frames"][i]
+        self.half, self.cx, self.cy = h, x, y
+        a["i"] = i + 1
+        self.status.config(text=_("st.backprog").format(i + 1, n))
+        self.request_render(_("q.backframe"))
+        self._anim_after = self.root.after(33, self._anim_step)
+
+    def _anim_cancel(self):
+        if self._anim is None:
+            return False
+        try:
+            self.root.after_cancel(self._anim_after)
+        except Exception:
+            pass
+        self._anim = None
+        self.request_render(_("q.backcancel"))
+        return True
+
+    # ---------------- Zoom video (§6.3, v7.7.0 fase 2)
+    def zoom_video(self):
+        # Transizione vista corrente -> insieme intero, N frame con
+        # ease-out + MI auto per frame; MP4 via ffmpeg o PNG mantenuti.
+        if HALF0 / self.half < 2.0:
+            self.status.config(text=_("st.alreadyfull"))
+            return
+        opts = self._video_ask()
+        if opts is None:
+            return
+        n, fps, k, out = opts
+        W, H = self.canvas_size()
+        W, H = max(320, W), max(240, H)
+        try:
+            tmp = tempfile.mkdtemp(prefix="mandelf-video-")
+        except Exception as ex:
+            self._err("video: %s" % ex)
+            return
+        prog = tk.Toplevel(self.root)
+        prog.title(_("v.title"))
+        prog.resizable(False, False)
+        lab = tk.Label(prog, text=_("v.prog").format(0, n), padx=26, pady=18)
+        lab.pack()
+
+        def cancel(_e=None):
+            self._video_cancel = True
+
+        prog.bind("<Escape>", cancel)
+        tk.Button(prog, text=_("b.cancel"), command=cancel).pack(pady=(0, 14))
+        prog.transient(self.root)
+        self._video_prog = prog
+        self._video_prog_lab = lab
+        self._video_cancel = False
+        self._video_result = None
+        self._video_finished = False
+        S.log("video: %d frames %dx%d fps=%d aa=%d -> %s" % (n, W, H, fps, k, tmp))
+        threading.Thread(target=self._video_worker,
+                         args=(self.cx, self.cy, self.half, W, H, n, fps, k,
+                               tmp, out),
+                         daemon=True).start()
+        self._video_poll()
+
+    def _video_ask(self):
+        win, body = self._dialog(_("v.title"), _("v.title"))
+        row1 = tk.Frame(body)
+        row1.pack(fill="x", pady=(2, 8))
+        tk.Label(row1, text=_("v.frames")).pack(side="left")
+        f_var = tk.StringVar(value="120")
+        tk.OptionMenu(row1, f_var, "60", "120", "240", "480").pack(side="left", padx=(10, 0))
+        row2 = tk.Frame(body)
+        row2.pack(fill="x", pady=(0, 8))
+        tk.Label(row2, text=_("v.fps")).pack(side="left")
+        fps_var = tk.StringVar(value="30")
+        tk.OptionMenu(row2, fps_var, "24", "30", "60").pack(side="left", padx=(10, 0))
+        row3 = tk.Frame(body)
+        row3.pack(fill="x", pady=(0, 12))
+        tk.Label(row3, text=_("p.aa")).pack(side="left")
+        aa_var = tk.StringVar(value=_("p.asview"))
+        tk.OptionMenu(row3, aa_var, _("p.asview"),
+                      "1x", "2x", "4x", "8x").pack(side="left", padx=(10, 0))
+        btns = tk.Frame(win)
+        btns.pack(fill="x", padx=26, pady=(0, 18))
+
+        def go(_e=None):
+            win._annullato = False
+            win.destroy()
+
+        def cancel(_e=None):
+            win._annullato = True
+            win.destroy()
+
+        tk.Button(btns, text=_("b.cancel"), command=cancel).pack(side="right")
+        exp = tk.Button(btns, text=_("b.go"), command=go)
+        exp.pack(side="right", padx=(0, 10))
+        win.bind("<Return>", go)
+        exp.focus_set()
+        if not self._modal(win):
+            return None
+        try:
+            n = int(f_var.get())
+            fps = int(fps_var.get())
+        except ValueError:
+            return None
+        if n not in (60, 120, 240, 480) or fps not in (24, 30, 60):
+            return None
+        a = aa_var.get()
+        k = self._recalc_n() if a == _("p.asview") else max(1, min(8, int(a[0])))
+        # Path MP4 chiesto subito (main thread: i dialog non vanno nel worker).
+        import shutil
+        out = None
+        if shutil.which("ffmpeg") is not None:
+            out = tk.filedialog.asksaveasfilename(
+                parent=self.root, title=_("v.title"),
+                defaultextension=".mp4", initialfile="mandelf-zoom.mp4",
+                filetypes=[("MP4", "*.mp4"), (_("ft.all"), "*.*")])
+            if not out:
+                return None
+        return n, fps, k, out
+
+    def _video_worker(self, cx0, cy0, h0, W, H, n, fps, k, tmp, out):
+        import shutil
+        import subprocess
+
+        try:
+            for i in range(n):
+                if self._video_cancel:
+                    raise CancelledExport()
+                t = i / (n - 1)
+                te = 1.0 - (1.0 - t) ** 3
+                h = h0 * (HALF0 / h0) ** te
+                f = (h0 - h) / (h0 - HALF0) if h0 != HALF0 else 1.0
+                cx = cx0 + (CX0 - cx0) * f
+                cy = cy0 + (CY0 - cy0) * f
+                mi = auto_mi(h) if self.mi_auto else self.mi
+                img = compute(cx, cy, h, k * W, k * H, mi)
+                if k > 1:
+                    if img.size != (k * W, k * H):
+                        img = img.resize((k * W, k * H), Image.BILINEAR)
+                    a = np.asarray(img)
+                    small = (a.reshape(H, k, W, k, 3).mean(axis=(1, 3)) + 0.5).astype(np.uint8)
+                    img = Image.fromarray(small, "RGB")
+                elif img.size != (W, H):
+                    img = img.resize((W, H), Image.BILINEAR)
+                img.save(os.path.join(tmp, "f%04d.png" % i), "PNG")
+                self._video_last = (i + 1, n)
+            if out is None:
+                self._video_result = ("kept", tmp)
+            else:
+                ff = shutil.which("ffmpeg")
+                if ff is None:
+                    self._video_result = ("kept", tmp)
+                else:
+                    cmd = [ff, "-y", "-framerate", str(fps), "-i",
+                           os.path.join(tmp, "f%04d.png"), "-frames:v", str(n),
+                           "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                           "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                           "-crf", "18", out]
+                    r = subprocess.run(cmd, capture_output=True, timeout=900)
+                    if r.returncode != 0:
+                        tail = r.stderr.decode("utf-8", "replace").strip().splitlines()[-10:]
+                        raise RuntimeError("ffmpeg: " + " | ".join(tail))
+                    shutil.rmtree(tmp, ignore_errors=True)
+                    self._video_result = ("done", out)
+        except CancelledExport:
+            shutil.rmtree(tmp, ignore_errors=True)
+            self._video_result = ("cancelled", None)
+        except Exception as ex:
+            shutil.rmtree(tmp, ignore_errors=True)
+            S.log("video: %r" % (ex,))
+            self._video_result = ("err", "%s" % ex)
+        finally:
+            self._video_finished = True
+
+    def _video_poll(self):
+        try:
+            if getattr(self, "_video_prog", None) is None:
+                return
+        except Exception:
+            return
+        try:
+            i, n = getattr(self, "_video_last", (0, 0))
+            if n:
+                self._video_prog_lab.config(text=_("v.prog").format(i, n))
+        except Exception:
+            pass
+        if not getattr(self, "_video_finished", False):
+            try:
+                self.root.after(100, self._video_poll)
+            except Exception:
+                pass
+            return
+        prog, self._video_prog = self._video_prog, None
+        try:
+            prog.destroy()
+        except Exception:
+            pass
+        kind, payload = self._video_result or ("cancelled", None)
+        if kind == "done":
+            self.status.config(text=_("v.done") + payload)
+        elif kind == "kept":
+            self.status.config(text=_("v.kept") + payload)
+        elif kind == "err":
+            self._err("video: %s" % payload)
+        else:
+            self.status.config(text=_("p.cancelled"))
+
+    def show_log(self):
+        # Log/diagnostics (§6.4): header ambiente + ring 200 righe.
+        head = [
+            "MandelF v%s - %s" % (VERSION, _("app.name")),
+            "backend: %s (%s)  prec: %s  palette: %s" % (
+                S._ACTIVE, hw_name(), S._PREC, S._PALETTE),
+            "mi: %s%s  julia: %s%s" % (
+                self.eff_mi(), " (auto)" if self.mi_auto else "",
+                S._JULIA,
+                (" c=%.4f %.4fi" % (S._JCX, S._JCY)) if S._JULIA else ""),
+            "zone: %s" % (self.view_file or "-"),
+            "config: %s" % CONFIG_PATH,
+            "---",
+        ]
+        body = "\n".join(head + (S.log_lines() or [_("m.none")]))
+        win = tk.Toplevel(self.root)
+        win.title(_("m.log"))
+        txt = tk.Text(win, width=90, height=28, wrap="none")
+        txt.insert("1.0", body)
+        txt.config(state="disabled")
+        txt.pack(fill="both", expand=True, padx=8, pady=8)
+        bar = tk.Frame(win)
+        bar.pack(fill="x", padx=8, pady=(0, 8))
+        tk.Button(bar, text=_("m.copy"),
+                  command=lambda: (self.root.clipboard_clear(),
+                                   self.root.clipboard_append(body))).pack(side="left")
+        tk.Button(bar, text=_("m.close"),
+                  command=win.destroy).pack(side="right")
+
+    def _err(self, msg):
+        # Errore visibile + traccia nel ring (dialog log).
+        S.log(msg)
+        try:
+            self.status.config(text=msg, foreground=ERR_FG)
+        except Exception:
+            pass
 
     def _dialog(self, title, heading, fg=None, padx=26, pady=20):
         win = tk.Toplevel(self.root)
@@ -441,6 +889,8 @@ class MandelbrotApp:
         # bottoni/caselle sembravano morti (tipico su macOS). La guardia
         # in _typing evita di rubare i tasti mentre si scrive in entry.
         self.root.bind("<Key-r>", lambda e: self._key_reset())
+        self.root.bind("<Control-j>", lambda e: self.toggle_julia())
+        self.root.bind("<Escape>", lambda e: self._anim_cancel())
         self.root.bind("<Key-plus>", lambda e: self._key_step_mi(+50))
         self.root.bind("<Key-minus>", lambda e: self._key_step_mi(-50))
         self.canvas.bind("<ButtonPress-1>", self.on_press)
@@ -470,10 +920,10 @@ class MandelbrotApp:
         self.save_png()
 
     def _key_pan(self, dx, dy, e=None):
-        """Arrow pan by 1/10 of the view (Shift: 1/100), SPEC §5.6.
-        No history push: this env has no view history yet (future row)."""
+        """Arrow pan by 1/10 of the view (Shift: 1/100), SPEC §5.6."""
         if self._typing():
             return
+        self.push_history()
         div = 100 if (e is not None and (e.state & 0x1)) else 10
         w, h = self.canvas_size()
         self.cx += dx * (2 * self.half) / div
@@ -496,6 +946,8 @@ class MandelbrotApp:
     # ---------------- Helper UI ----------------
     def _refresh_title(self):
         t = f"{_('app.name')} v{VERSION} - {backend()} ({hw_name()})"
+        if S._JULIA:
+            t += " [Julia]"
         if self.view_file:
             t += " - " + os.path.basename(self.view_file)
         self.root.title(t)
@@ -572,6 +1024,7 @@ class MandelbrotApp:
                 self.cy + (py - h / 2) / (h / 2) * self.half * (h / w))
 
     def zoom_at(self, ux, uy, f):
+        self.push_history()
         self.cx += (ux - self.cx) * (1 - 1 / f)
         self.cy += (uy - self.cy) * (1 - 1 / f)
         self.half = max(self.half / f, MIN_HALF)
@@ -594,6 +1047,9 @@ class MandelbrotApp:
         _ddx, _ddy = e.x - self.down_pos[0], e.y - self.down_pos[1]
         if _ddx * _ddx + _ddy * _ddy < 25:
             return
+        if not self.dragged:
+            # Commit del pan: la zona di partenza va in history (SPEC §5.8).
+            self.push_history()
         w, h = self.canvas_size()
         self.cx -= (e.x - x0) / (w / 2) * self.half
         self.cy -= (e.y - y0) / (h / 2) * self.half * (h / w)
@@ -603,7 +1059,14 @@ class MandelbrotApp:
 
     def on_release(self, e):
         if self.press_pos is not None and not self.dragged:
-            self.zoom_at(*self.p2c(e.x, e.y), 2.0)
+            if S._JULIA:
+                # Julia + click sinistro: fissa c sul punto (SPEC §5.5).
+                self.push_history()
+                S._JCX, S._JCY = self.p2c(e.x, e.y)
+                S._GEN[0] += 1
+                self.request_render(_("q.juliaset"))
+            else:
+                self.zoom_at(*self.p2c(e.x, e.y), 2.0)
         self.press_pos = None
 
     def on_wheel(self, e):
@@ -883,9 +1346,17 @@ class MandelbrotApp:
         self.request_render(_("q.prec").format(p))
 
     def reset(self):
+        self.push_history()
         self.cx, self.cy, self.half = CX0, CY0, HALF0
         self.mi = MI0
         self.mi_auto = True
+        # Julia reset: il modo resta, c torna al default (SPEC §2.1/§5.7).
+        S._JCX, S._JCY = -0.7, 0.27015
+        S._GEN[0] += 1
+        try:
+            self.julia_var.set(S._JULIA)
+        except Exception:
+            pass
         self.mi_auto_var.set(True)
         # v6.1.2: il reset riporta la scala a 1x (via trace parte un
         # ricalcolo intermedio, poi collassa sul request_render finale).
@@ -1006,7 +1477,8 @@ class MandelbrotApp:
                 t0 = time.perf_counter()
                 img = compute(view[0], view[1], view[2], w, h, view[3], my_gen=gen)
                 rt = time.perf_counter() - t0
-            except Exception:
+            except Exception as ex:
+                S.log("render: %r" % (ex,))
                 self.root.after(0, self._busy_off)
                 continue
             if S._GEN[0] != gen:
@@ -1233,6 +1705,7 @@ class MandelbrotApp:
             self.status.config(text=_("p.cancelled"))
             return
         if err:
+            S.log("export: %s" % err)
             self.status.config(text=_("p.fail") + err, foreground=ERR_FG)
             return
         if (self.cx, self.cy, self.half, self.eff_mi(),
@@ -1271,7 +1744,9 @@ class MandelbrotApp:
             return
         self._save_zone_to(path)
 
-    def _save_zone_to(self, path):
+    def _write_zone(self, path):
+        # Scrive il file zona (con stato Julia); False in errore.
+        # Non tocca view_file: lo fa il chiamante se appropriato.
         c = {
             "app": "mandelbrot",
             "versione": VERSION,
@@ -1280,18 +1755,26 @@ class MandelbrotApp:
             "half": self.half,
             "mi": self.mi,
             "mi_auto": self.mi_auto,
+            "julia": S._JULIA,
+            "jcx": S._JCX,
+            "jcy": S._JCY,
         }
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(c, f, indent=2, ensure_ascii=False)
                 f.write("\n")
-            self.view_file = path
-            self._refresh_title()
-            self._update_save_zone_state()
-            self.status.config(text=_("st.zsaved") + path)
+            return True
         except Exception as ex:
-            self.status.config(text=_("st.zsaveerr") + str(ex),
-                                   foreground=ERR_FG)
+            self._err(_("st.zsaveerr") + str(ex))
+            return False
+
+    def _save_zone_to(self, path):
+        if not self._write_zone(path):
+            return
+        self.view_file = path
+        self._refresh_title()
+        self._update_save_zone_state()
+        self.status.config(text=_("st.zsaved") + path)
 
     def load_zone_as(self):
         path = tk.filedialog.askopenfilename(
@@ -1310,10 +1793,18 @@ class MandelbrotApp:
             self.half = max(float(c["half"]), MIN_HALF)
             self.mi = min(50000, max(50, int(c.get("mi", self.mi))))
             self.mi_auto = bool(c.get("mi_auto", self.mi_auto))
+            S._JULIA = bool(c.get("julia", False))
+            S._JCX = float(c.get("jcx", -0.7))
+            S._JCY = float(c.get("jcy", 0.27015))
         except Exception as ex:
-            self.status.config(text=_("st.zloaderr") + str(ex),
-                                   foreground=ERR_FG)
+            self._err(_("st.zloaderr") + str(ex))
             return
+        self.push_history()
+        S._GEN[0] += 1
+        try:
+            self.julia_var.set(S._JULIA)
+        except Exception:
+            pass
         self.mi_auto_var.set(self.mi_auto)
         self._update_mi_label()
         self.view_file = path
@@ -1330,6 +1821,7 @@ class MandelbrotApp:
         # v5.6.0: salvo il backend ATTIVO per nome (cpu/cuda/metal/vulkan).
         c = dict(precision=S._PREC, palette=S._PALETTE,
                  backend=S._ACTIVE, language=getattr(self, "language", "auto"),
+                 julia=S._JULIA, jcx=S._JCX, jcy=S._JCY,
                  cuda_device=S._CUDA_DEV,
                  cuda_split=S._CUDA_SPLIT_ON,
                  cuda_split_ratio=S._CUDA_SPLIT_RATIO,
@@ -1368,6 +1860,18 @@ class MandelbrotApp:
             self.language = "auto"
         set_lang(self.language)
         self._load_bench(c.get("bench"))
+        # v7.7.0: Julia persistita (modo + costante).
+        S._JULIA = bool(c.get("julia", False))
+        try:
+            S._JCX = float(c.get("jcx", -0.7))
+            S._JCY = float(c.get("jcy", 0.27015))
+        except (TypeError, ValueError):
+            S._JCX, S._JCY = -0.7, 0.27015
+        try:
+            self.julia_var.set(S._JULIA)
+        except Exception:
+            pass
+        self._refresh_title()
         # v7.2.0: modalita' benchmark memorizzata (solo standard/esperto).
         bm = c.get("bench_mode", "standard")
         self._bench_mode = bm if bm in ("standard", "esperto") else "standard"
@@ -1711,8 +2215,10 @@ class MandelbrotApp:
             except Exception:
                 bench_buf = None
         def render():
+            # Benchmark sempre in Mandelbrot (workload fisso SPEC §6.1),
+            # anche se la vista interattiva e' in Julia mode.
             return compute(b["cx"], b["cy"], b["half"], bw, bh, mi,
-                           buf=bench_buf)
+                           buf=bench_buf, julia=False)
         # v7.2.1: deadline PER RENDERING (pre-warmup e finestra di misura):
         # un singolo render bloccato deve dare un errore, non un hang
         # infinito del benchmark (niente da fare col cap di 0.7 s / b['secs']
@@ -1818,6 +2324,7 @@ class MandelbrotApp:
                 f.write("".join(old[-150:] + e))
         except Exception:
             pass
+        S.log("bench: %s%s" % (ctx, (" (%r)" % (ex,)) if ex is not None else ""))
 
     def _bench_done(self, count, secs, err, factor=1.0):
         self._bench_running = False

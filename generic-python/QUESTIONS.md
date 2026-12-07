@@ -13,10 +13,12 @@
   320...16384 and §6.3 a zoom-video MP4 flow. generic-python 7.6.0 ships
   neither: the export dialog offers the current view + 5 wallpaper presets
   (1366x768 ... 7680x2160), and there is no zoom-video/Generate menu.
-  A: recorded deviation. The presets cover the SPEC §6.2 resolutions; the
-  save dialog still accepts any name. Zoom video stays a future row (it was
-  linux-c 7.5.0, a full minor of its own — not part of the 7.6.0 parity
-  items); python 7.5.0 was skipped for this reason, not stamped.
+  A: recorded deviation (7.6.0). The presets cover the SPEC §6.2 resolutions;
+  the save dialog still accepts any name. UPDATE v7.7.0: zoom video IS now
+  implemented (Generate menu: frames/fps/AA, ease-out + per-frame auto MI,
+  PNG `f%04d.png` in `mandelf-video-*`, MP4 `mandelf-zoom.mp4` via ffmpeg
+  H.264 or kept PNGs) — this entry's video half is closed; the §6.2 custom
+  dimensions half stays a recorded deviation.
 - Q (v7.6.0 parity): the 7.6.0 row asks for "antialiased UI text" and "dark
   readable text on light chrome" (linux-c had to dlopen Xft and fix
   border-gray custom-drawn text).

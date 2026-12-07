@@ -59,3 +59,33 @@ _NUMBA_STATUS = {"import": "ok", "f64": "warmup in corso...", "f32": "warmup in 
 _GEN = np.zeros(1, dtype=np.int32)
 _CPU_WS = {}
 _HW_CACHE = {}
+
+# v7.7.0, fase 2: Julia mode (z0 = pixel, c fissa) + favorite/history/log.
+# Default c = -0.7 + 0.27015i (SPEC §2.1). La cardioid/bulb early-out NON si
+# applica mai in Julia (SPEC §2.5): i backend la saltano quando _JULIA.
+_JULIA = False
+_JCX = -0.7
+_JCY = 0.27015
+
+# Event log: ring in-memory delle ultime 200 righe ("HH:MM:SS  msg"),
+# thread-safe; mostrato dal dialog log/diagnostics (§6.4).
+import collections as _collections
+import datetime as _datetime
+import threading as _threading
+_LOG = _collections.deque(maxlen=200)
+_LOG_LOCK = _threading.Lock()
+
+
+def log(msg):
+    """Aggiunge una riga al ring (mai eccezioni, mai blocco del chiamante)."""
+    try:
+        ts = _datetime.datetime.now().strftime("%H:%M:%S")
+        with _LOG_LOCK:
+            _LOG.append(ts + "  " + str(msg))
+    except Exception:
+        pass
+
+
+def log_lines():
+    with _LOG_LOCK:
+        return list(_LOG)

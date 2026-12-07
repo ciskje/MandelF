@@ -14,7 +14,7 @@ try:
     # loader dinamico) -> il load della cache falliva. La compilazione (~1-2 s)
     # e' pagata dal thread di warmup all'avvio, prima del primo render CPU.
     @njit(parallel=True)
-    def _mandel_escape(c, diverged, it, mag, mi, row0, row1):
+    def _mandel_escape(c, diverged, it, mag, mi, row0, row1, julia, jcx, jcy):
         w = c.shape[1]
         for row in prange(row0, row1):
             for col in range(w):
@@ -22,8 +22,15 @@ try:
                     continue
                 vre = c[row, col].real
                 vim = c[row, col].imag
-                z_re = 0.0
-                z_im = 0.0
+                if julia:
+                    # Julia: z0 = pixel, c fissa; mai early-out (SPEC §2.5).
+                    z_re = vre
+                    z_im = vim
+                    vre = jcx
+                    vim = jcy
+                else:
+                    z_re = 0.0
+                    z_im = 0.0
                 for i in range(mi):
                     z_re, z_im = z_re * z_re - z_im * z_im, 2.0 * z_re * z_im
                     z_re += vre
@@ -63,7 +70,7 @@ def _numba_selftest(cdt):
     d[0, 0] = True  # pre-diverged (come il prefiltro interior)
     it_numba = np.zeros((4, 4), dtype=np.int32)
     mag_numba = np.zeros((4, 4), dtype=fdt)
-    _mandel_escape(c, d, it_numba, mag_numba, 64, 0, 4)
+    _mandel_escape(c, d, it_numba, mag_numba, 64, 0, 4, 0, fdt(0.0), fdt(0.0))
     # riferimento numpy (stessa formula del fallback in compute_cpu)
     zr = np.zeros((4, 4), dtype=fdt)
     zi = np.zeros((4, 4), dtype=fdt)
@@ -140,7 +147,7 @@ def _numba_warmup():
             d2 = np.zeros((64, 64), dtype=bool)
             it2 = np.zeros((64, 64), dtype=np.int32)
             mag2 = np.zeros((64, 64), dtype=fdt)
-            _mandel_escape(c2, d2, it2, mag2, 32, 0, 64)
+            _mandel_escape(c2, d2, it2, mag2, 32, 0, 64, 0, fdt(0.0), fdt(0.0))
             S._NUMBA_OK[prec] = True
             S._NUMBA_STATUS[prec] = "ok (multi-core)"
         except Exception as ex:
@@ -182,10 +189,12 @@ def _cpu_ws(w, h, prec):
             S._CPU_WS.pop(next(iter(S._CPU_WS)))
         S._CPU_WS[key] = ws
     return ws
-def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64"):
+def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64",
+                julia=False, jcx=-0.7, jcy=0.27015):
     # v5.3.0: prec = "f32"/"f64" (default f64). Tutti gli array di lavoro sono
     # del dtype corrispondente; il percorso f64 resta bit-identico al
     # precedente (stesse operazioni, stesso ordine, stesso dtype).
+    # v7.7.0: Julia mode (z0 = pixel, c fissa, mai early-out — SPEC §2.5).
     ws = _cpu_ws(w, h, prec)
     fdt = np.float32 if prec == "f32" else np.float64
     real, imag = ws["real"], ws["imag"]
@@ -204,8 +213,18 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64"):
     c += real
     zr = ws["zr"]
     zi = ws["zi"]
-    zr.fill(0)
-    zi.fill(0)
+    julia_i = 1 if julia else 0
+    # SPEC §2.6: in f32 tutto il loop resta in float — jcx/jcy castati al
+    # dtype di lavoro (uno scalare Python e' f64 e promuoverebbe le somme).
+    jcx_w, jcy_w = fdt(jcx), fdt(jcy)
+    if julia:
+        # Julia: z0 = pixel (mai early-out); c resta la griglia pixel per
+        # il kernel Numba (legge z0 da c), la costante va solo nel fallback.
+        np.copyto(zr, real)
+        np.copyto(zi, imag)
+    else:
+        zr.fill(0)
+        zi.fill(0)
     diverged = ws["diverged"]
     diverged.fill(False)
     it = ws["it"]
@@ -215,11 +234,13 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64"):
     # Interior analitico (stesso criterio del kernel GPU): bulbo periodica-2 +
     # cardioide principale (|1 - sqrt(1 - 4c)| < 1). Questi pixel non divergono
     # mai -> restano it=0 (neri) ed esclusi dal loop: ~2.5x sulla CPU.
+    # Mai in Julia mode (SPEC §2.5).
     w4 = ws["w4"]
-    np.multiply(c, -4.0, out=w4)
-    w4 += 1.0
-    diverged |= (np.abs(w4) < 2.0 * np.sqrt(0.5 * (np.abs(w4) + np.real(w4))))
-    diverged |= (np.abs(c + 1.0) <= 0.25)
+    if not julia:
+        np.multiply(c, -4.0, out=w4)
+        w4 += 1.0
+        diverged |= (np.abs(w4) < 2.0 * np.sqrt(0.5 * (np.abs(w4) + np.real(w4))))
+        diverged |= (np.abs(c + 1.0) <= 0.25)
     if S._NUMBA_OK.get(prec):
         # v5.0.0: escape loop parallelo Numba (bit-identico, verificato a
         # runtime dal self-test di _numba_warmup; v5.3.0: il kernel si
@@ -234,7 +255,8 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64"):
         for b0 in range(0, h, band):
             if my_gen != 0 and S._GEN[0] != my_gen:
                 break  # job obsoleto: stop (il worker scarta il frame)
-            _mandel_escape(c, diverged, it, mag, mi, b0, min(b0 + band, h))
+            _mandel_escape(c, diverged, it, mag, mi, b0, min(b0 + band, h),
+                            julia_i, jcx_w, jcy_w)
     else:
         # Fallback numpy (e riferimento del gate di correttezza).
         # v5.0.0: quadrato complesso in parti esplicite (a*a-b*b, 2*a*b),
@@ -248,6 +270,10 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64"):
         # esatto, mag[] entro 1e-2 relativo). E' usato solo se Numba e' assente.
         cr = c.real
         ci = c.imag
+        if julia:
+            # c costante (copie: c.real/c.imag sono view sull'array cached).
+            cr = np.empty_like(cr); cr.fill(jcx_w)
+            ci = np.empty_like(ci); ci.fill(jcy_w)
         tr = ws["tr"]
         ti = ws["ti"]
         with np.errstate(over="ignore", invalid="ignore"):

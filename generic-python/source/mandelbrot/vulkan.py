@@ -12,6 +12,7 @@ def _build_vulkan_wgsl():
 @group(0) @binding(1) var<uniform> p: vec4<f32>;
 @group(0) @binding(2) var<uniform> dim: vec4<i32>;
 @group(0) @binding(3) var<storage, read_write> out: array<u32>;
+@group(0) @binding(4) var<uniform> jp: vec4<f32>;
 
 @compute @workgroup_size(16,16,1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -29,6 +30,31 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let x0 = cx + hs * (f32(2 * col - w) / f32(w));
     let y0 = cy + hs * (f32(h) / f32(w)) * (f32(2 * row - h) / f32(h));
     let ridx = row * w + col;
+
+    // v7.7.0: Julia mode (z0 = pixel, c fissa, mai early-out — SPEC §2.5).
+    // Percorso Mandelbrot sotto invariato (bit-identita' garantita).
+    if (jp.x != 0.0) {
+        var zr = x0;
+        var zi = y0;
+        var esc = false;
+        var it = 0;
+        var mag2 = 0.0;
+        for (var i = 0; i < mi; i = i + 1) {
+            if (esc) { break; }
+            let nr = zr * zr - zi * zi + jp.y;
+            let ni = 2.0 * zr * zi + jp.z;
+            zr = nr;
+            zi = ni;
+            mag2 = zr * zr + zi * zi;
+            if (mag2 > 4.0) { esc = true; it = i + 1; }
+        }
+        if (!esc) { out[ridx] = 0u; return; }
+        let nu = f32(it) + 1.0 - log2(0.5 * log(mag2));
+        let t = pow(min(1.0, max(0.0, nu / f32(mi))), 0.35);
+        let idx = i32(min(1.0, max(0.0, t)) * 255.0);
+        out[ridx] = lut[pal * 256 + idx];
+        return;
+    }
 
     // Interior analitico: bulbo periodica-2 + cardioide principale (stesso criterio)
     if (x0 >= -2.0 && x0 <= 0.4 && y0 >= -1.3 && y0 <= 1.3) {
@@ -107,6 +133,8 @@ class VulkanBackend:
         uflags = wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST
         self.p_buf = self.dev.create_buffer(size=16, usage=uflags)
         self.dim_buf = self.dev.create_buffer(size=16, usage=uflags)
+        # v7.7.0: Julia params (flag, jcx, jcy, pad) in un uniform dedicato.
+        self.j_buf = self.dev.create_buffer(size=16, usage=uflags)
         self._out = None
         self._out_size = 0
         self._bg = None
@@ -146,11 +174,13 @@ class VulkanBackend:
                 self._w.BindGroupEntry(binding=1, resource=self.p_buf),
                 self._w.BindGroupEntry(binding=2, resource=self.dim_buf),
                 self._w.BindGroupEntry(binding=3, resource=out),
+                self._w.BindGroupEntry(binding=4, resource=self.j_buf),
             ])
             self._bg_out = out
         return self._bg
 
-    def compute(self, cx, cy, half, w, h, mi, pal=0):
+    def compute(self, cx, cy, half, w, h, mi, pal=0,
+                julia=False, jcx=-0.7, jcy=0.27015):
         need = w * h * 4  # 1 u32 per pixel
         with self._lock:
             out = self._out_buf(need)
@@ -158,6 +188,9 @@ class VulkanBackend:
                 self.p_buf, 0, struct.pack('<ffff', cx, cy, half, 0.0))
             self.dev.queue.write_buffer(
                 self.dim_buf, 0, struct.pack('<iiii', w, h, mi, pal))
+            self.dev.queue.write_buffer(
+                self.j_buf, 0, struct.pack('<ffff', 1.0 if julia else 0.0,
+                                           jcx, jcy, 0.0))
             bg = self._ensure_bg(out)
             enc = self.dev.create_command_encoder()
             p = enc.begin_compute_pass()
@@ -237,10 +270,12 @@ def set_vulkan_adapter(i):
     S._VULKAN_DEV = i
     S._HW_CACHE.pop("vulkan", None)
     return True
-def _compute_gpu_vulkan(cx, cy, half, w, h, mi, prec=None):
+def _compute_gpu_vulkan(cx, cy, half, w, h, mi, prec=None,
+                        julia=False, jcx=-0.7, jcy=0.27015):
     # Vulkan (wgpu) e' f32-only (stessa scelta di Metal).
     if prec == "f64":
         raise ValueError("Vulkan: solo f32")
-    rgb = S._VULKAN_BE.compute(cx, cy, half, w, h, mi, pal=S._PAL_INDEX_CACHE)
+    rgb = S._VULKAN_BE.compute(cx, cy, half, w, h, mi, pal=S._PAL_INDEX_CACHE,
+                               julia=julia, jcx=jcx, jcy=jcy)
     return Image.fromarray(rgb)
 

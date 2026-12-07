@@ -36,11 +36,36 @@ __device__ __forceinline__ void process_pixel(
     int col, int row, int out_row, int w, int bh, int h,
     @@T@@ cx, @@T@@ cy, @@T@@ half, int mi,
     const unsigned char* lut,
-    unsigned char* __restrict__ out)
+    unsigned char* __restrict__ out,
+    int julia, @@T@@ jcx, @@T@@ jcy)
 {
     if (col >= w || out_row >= bh) return;
     @@T@@ x0 = cx + half * ((@@T@@)(2 * col - w) / (@@T@@)w);
     @@T@@ y0 = cy + half * ((@@T@@)h / (@@T@@)w) * ((@@T@@)(2 * row - h) / (@@T@@)h);
+    // v7.7.0: Julia mode (z0 = pixel, c fissa, mai early-out — SPEC §2.5).
+    // Percorso Mandelbrot sotto invariato (bit-identita' garantita).
+    if (julia) {
+        @@T@@ zr = x0, zi = y0;
+        int it = 0;
+        bool esc = false;
+        @@T@@ mag2 = 0.0@@S@@;
+        for (int i = 0; i < mi; ++i) {
+            if (esc) break;
+            @@T@@ nr = zr * zr - zi * zi + jcx;
+            @@T@@ ni = 2.0@@S@@ * zr * zi + jcy;
+            zr = nr; zi = ni;
+            mag2 = zr * zr + zi * zi;
+            if (mag2 > 4.0@@S@@) { esc = true; it = i + 1; }
+        }
+        unsigned char* p = out + (size_t)(out_row * w + col) * 3;
+        if (!esc) { p[0] = 0; p[1] = 0; p[2] = 0; return; }
+        @@T@@ nu = (@@T@@)it + 1.0@@S@@ - @@LOG2@@(0.5@@S@@ * @@LOG@@(mag2));
+        @@T@@ t = @@POW@@(@@FMIN@@(1.0@@S@@, @@FMAX@@(0.0@@S@@, nu / (@@T@@)mi)), 0.35@@S@@);
+        unsigned char rgb[3];
+        pal_lut(t, lut, rgb);
+        p[0] = rgb[0]; p[1] = rgb[1]; p[2] = rgb[2];
+        return;
+    }
     // Interior analitico: bulbo periodica-2 + cardioide principale
     // (c interno alla cardioide principale <=> |1 - sqrt(1 - 4c)| < 1,
     // riscritto senza complessi come R < 2*sqrt(0.5*(R + A)), con
@@ -86,7 +111,8 @@ extern "C" __global__ void __launch_bounds__(256) @@KNAME@@(
     int pal,
     @@T@@ cx, @@T@@ cy, @@T@@ half,
     int w, int bh, int h, int mi,
-    int row0)
+    int row0,
+    int julia, @@T@@ jcx, @@T@@ jcy)
 {
     @@LUTSELECT@@
     int tx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -101,7 +127,8 @@ extern "C" __global__ void __launch_bounds__(256) @@KNAME@@(
     // calcolo, l'output usa out_row=ty (buffer locale alla banda).
     // v6.2.3: bh per la guardia (buffer locale, non h assoluto).
     int col0 = tx;
-    process_pixel(col0, row0 + ty, ty, w, bh, h, cx, cy, half, mi, lut, out);
+    process_pixel(col0, row0 + ty, ty, w, bh, h, cx, cy, half, mi, lut, out,
+                  julia, jcx, jcy);
 }
 '''
 _PRECS = {
@@ -212,7 +239,7 @@ def _kern_for(dev, use64):
     return k
 
 def _cuda_launch_band(dev, out, row0, bh, w, h, mi, pal, use64, fdt,
-                      cx, cy, half):
+                      cx, cy, half, julia=False, jcx=-0.7, jcy=0.27015):
     """Un launch sulla banda [row0, row0+bh) del device dato (single e split
     passano di qui: unico code-path di lancio)."""
     with cp.cuda.Device(dev):
@@ -228,7 +255,10 @@ def _cuda_launch_band(dev, out, row0, bh, w, h, mi, pal, use64, fdt,
                 np.asarray(bh, dtype=np.int32),
                 np.asarray(h, dtype=np.int32),
                 np.asarray(mi, dtype=np.int32),
-                np.asarray(row0, dtype=np.int32))
+                np.asarray(row0, dtype=np.int32),
+                np.asarray(1 if julia else 0, dtype=np.int32),
+                np.asarray(jcx, dtype=fdt),
+                np.asarray(jcy, dtype=fdt))
         kernel(grid, (bx, by), args)
 def _cuda_probe(dev, cx, cy, half, w, h, mi):
     """Render single-device scartato su dev (warmup / calibrazione timing)."""
@@ -277,7 +307,8 @@ def _cuda_calibrate_split():
         pass
     finally:
         S._CUDA_SPLIT_CALIBRATING = False
-def _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=None):
+def _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=None,
+                                julia=False, jcx=-0.7, jcy=0.27015):
     """Nucleo dello split: ritorna la vista ndarray (h,w,3) sul pinned host
     (il chiamante la copia se la trattiene)."""
     devs = _cuda_split_devs()
@@ -308,7 +339,7 @@ def _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=None):
         try:
             dev, r0, bh = bands[i]
             _cuda_launch_band(dev, bufs[i], r0, bh, w, h, mi, pal, use64,
-                              fdt, cx, cy, half)
+                              fdt, cx, cy, half, julia, jcx, jcy)
             with cp.cuda.Device(dev):
                 cp.cuda.runtime.memcpy(pm.ptr + r0 * w * 3,
                                        bufs[i].data.ptr, w * bh * 3,
@@ -325,12 +356,14 @@ def _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=None):
     if errs:
         raise errs[0]
     return np.asarray(host.reshape((h, w, 3)))
-def _compute_gpu_cuda_split(cx, cy, half, w, h, mi, prec=None):
+def _compute_gpu_cuda_split(cx, cy, half, w, h, mi, prec=None,
+                            julia=False, jcx=-0.7, jcy=0.27015):
     """Frame spartito sulle 2 GPU (bande orizzontali per rapporto calibrato),
     cucito in un unico host array pinned. Errore su una banda = eccezione
     (il chiamante ricade sul single)."""
     return Image.fromarray(
-        _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=prec))
+        _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=prec,
+                                    julia=julia, jcx=jcx, jcy=jcy))
 def _cuda_render_array(dev, cx, cy, half, w, h, mi):
     """Render single-device su dev, ritorna ndarray uint8 (h,w,3) fresco."""
     pal = S._PAL_INDEX_CACHE
@@ -429,14 +462,16 @@ def _pinned_view(w, h):
             S._PINNED.pop(next(iter(S._PINNED)))
         S._PINNED[key] = ent
     return ent
-def _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=None, prec=None):
+def _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=None, prec=None,
+                      julia=False, jcx=-0.7, jcy=0.27015):
     # v5.9.0: tutto sul device selezionato (il current-device CuPy e'
     # per-thread: worker, benchmark e warmup girano su thread diversi).
     # v6.2: buf dedicato (benchmark) = sempre single; con buf=None e split
     # attivo si spartisce sulle 2 GPU (fallback single in errore).
     if buf is None and _cuda_split_ready(h):
         try:
-            return _compute_gpu_cuda_split(cx, cy, half, w, h, mi, prec=prec)
+            return _compute_gpu_cuda_split(cx, cy, half, w, h, mi, prec=prec,
+                                           julia=julia, jcx=jcx, jcy=jcy)
         except Exception:
             pass
     _dev = S._CUDA_DEVICES[S._CUDA_DEV][0] if S._CUDA_DEVICES else 0
@@ -452,7 +487,7 @@ def _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=None, prec=None):
         use64 = (p == "f64") and (S._KERNEL_F64 is not None)
         fdt = np.float64 if use64 else np.float32
         _cuda_launch_band(_dev, out, 0, h, w, h, mi, pal, use64, fdt,
-                          cx, cy, half)
+                          cx, cy, half, julia, jcx, jcy)
         # v4.16.0: D2H pinned (DMA, memcpyDeviceToHost) con fallback .get().
         try:
             pm, host = _pinned_view(w, h)

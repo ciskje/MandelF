@@ -37,12 +37,16 @@ def set_prec(p):
         S._PREC = p
     return True
 
-def compute_gpu(cx, cy, half, w, h, mi, buf=None, prec=None):
+def compute_gpu(cx, cy, half, w, h, mi, buf=None, prec=None,
+                julia=False, jcx=-0.7, jcy=0.27015):
     if S._ACTIVE == "metal":
-        return _compute_gpu_metal(cx, cy, half, w, h, mi, prec=prec)
+        return _compute_gpu_metal(cx, cy, half, w, h, mi, prec=prec,
+                                  julia=julia, jcx=jcx, jcy=jcy)
     if S._ACTIVE == "vulkan":
-        return _compute_gpu_vulkan(cx, cy, half, w, h, mi, prec=prec)
-    return _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=buf, prec=prec)
+        return _compute_gpu_vulkan(cx, cy, half, w, h, mi, prec=prec,
+                                   julia=julia, jcx=jcx, jcy=jcy)
+    return _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=buf, prec=prec,
+                             julia=julia, jcx=jcx, jcy=jcy)
 def backend():
     if S._ACTIVE != "cpu":
         return S._ACTIVE.upper() + " " + S._PREC
@@ -104,11 +108,22 @@ def hw_name():
         name = "CPU" if is_cpu else "GPU"
     S._HW_CACHE[S._ACTIVE] = name
     return name
-def compute(cx, cy, half, w, h, mi, buf=None, prec=None, my_gen=0):
+def compute(cx, cy, half, w, h, mi, buf=None, prec=None, my_gen=0,
+            julia=None, jcx=None, jcy=None):
+    # v7.7.0: Julia di default dallo stato (render interattivi); i benchmark
+    # passano julia=False esplicito (workload Mandelbrot fisso).
+    if julia is None:
+        julia = S._JULIA
+    if jcx is None:
+        jcx = S._JCX
+    if jcy is None:
+        jcy = S._JCY
     if S._ACTIVE != "cpu":
-        return compute_gpu(cx, cy, half, w, h, mi, buf=buf, prec=prec)
+        return compute_gpu(cx, cy, half, w, h, mi, buf=buf, prec=prec,
+                           julia=julia, jcx=jcx, jcy=jcy)
     # v5.3.0: la precisione selezionata (f32/f64) vale anche per la CPU.
-    return compute_cpu(cx, cy, half, w, h, mi, my_gen=my_gen, prec=prec or S._PREC)
+    return compute_cpu(cx, cy, half, w, h, mi, my_gen=my_gen,
+                       prec=prec or S._PREC, julia=julia, jcx=jcx, jcy=jcy)
 def _gpu_warmup():
     try:
         compute_gpu(CX0, CY0, HALF0, 64, 64, 64, prec="f32")

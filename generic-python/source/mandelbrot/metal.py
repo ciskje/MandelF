@@ -31,6 +31,9 @@ struct Params {
     int h;
     int mi;
     int pal;
+    int julia;
+    float jcx;
+    float jcy;
 };
 
 kernel void mandel(
@@ -52,6 +55,30 @@ kernel void mandel(
 
     device unsigned char* pp = out + (size_t)(row * w + col) * 3;
 
+    // v7.7.0: Julia mode (z0 = pixel, c fissa, mai early-out — SPEC §2.5).
+    // Percorso Mandelbrot sotto invariato (bit-identita' garantita).
+    if (p.julia != 0) {
+        float zr = x0, zi = y0;
+        int it = 0;
+        bool esc = false;
+        float mag2 = 0.0f;
+        for (int i = 0; i < mi; ++i) {
+            if (esc) break;
+            float nr = zr * zr - zi * zi + p.jcx;
+            float ni = 2.0f * zr * zi + p.jcy;
+            zr = nr; zi = ni;
+            mag2 = zr * zr + zi * zi;
+            if (mag2 > 4.0f) { esc = true; it = i + 1; }
+        }
+        if (!esc) { pp[0] = 0; pp[1] = 0; pp[2] = 0; return; }
+        float nu = (float)it + 1.0f - log2(0.5f * log(mag2));
+        float t = pow(fmin(1.0f, fmax(0.0f, nu / (float)mi)), 0.35f);
+        int idx = (int)(fmin(1.0f, fmax(0.0f, t)) * 255.0f);
+        pp[0] = lut[idx * 3 + 0];
+        pp[1] = lut[idx * 3 + 1];
+        pp[2] = lut[idx * 3 + 2];
+        return;
+    }
     // Interior analitico: bulbo periodica-2 + cardioide principale (stesso criterio CUDA/CPU)
     if (x0 >= -2.0f && x0 <= 0.4f && y0 >= -1.3f && y0 <= 1.3f) {
         float d2 = (x0 + 1.0f) * (x0 + 1.0f) + y0 * y0;
@@ -114,7 +141,7 @@ class MetalBackend:
             raise RuntimeError("pipeline Metal fallita: %s" % err)
         self._out = None
         self._pbuf = self.dev.newBufferWithLength_options_(
-            28, Metal.MTLResourceStorageModeShared)
+            40, Metal.MTLResourceStorageModeShared)
         self._lock = threading.Lock()
 
     def _out_buf(self, need):
@@ -123,12 +150,14 @@ class MetalBackend:
                 need, self._Metal.MTLResourceStorageModeShared)
         return self._out
 
-    def compute(self, cx, cy, half, w, h, mi, pal=0):
+    def compute(self, cx, cy, half, w, h, mi, pal=0,
+                julia=False, jcx=-0.7, jcy=0.27015):
         M = self._Metal
         need = w * h * 3
         with self._lock:
             out = self._out_buf(need)
-            payload = struct.pack('<fffiiii', cx, cy, half, w, h, mi, pal)
+            payload = struct.pack('<fffiiiiiff', cx, cy, half, w, h, mi, pal,
+                                  1 if julia else 0, jcx, jcy)
             self._pbuf.contents().as_buffer(len(payload))[:] = payload
             gx = (w + self.TH - 1) // self.TH
             gy = (h + self.TH - 1) // self.TH
@@ -167,10 +196,12 @@ try:
 except Exception:
     S._METAL_OK = False
     S._METAL_BE = None
-def _compute_gpu_metal(cx, cy, half, w, h, mi, prec=None):
+def _compute_gpu_metal(cx, cy, half, w, h, mi, prec=None,
+                       julia=False, jcx=-0.7, jcy=0.27015):
     # Metal e' f32-only (Apple Silicon non supporta 'double').
     if prec == "f64":
         raise ValueError("Metal: solo f32 ('double' non supportato su Apple Silicon)")
-    rgb = S._METAL_BE.compute(cx, cy, half, w, h, mi, pal=S._PAL_INDEX_CACHE)
+    rgb = S._METAL_BE.compute(cx, cy, half, w, h, mi, pal=S._PAL_INDEX_CACHE,
+                              julia=julia, jcx=jcx, jcy=jcy)
     return Image.fromarray(rgb)
 

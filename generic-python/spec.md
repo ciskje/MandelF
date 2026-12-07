@@ -42,6 +42,9 @@ build → gotchas (§12.1–§12.6).
 ## 2. Matematica del rendering
 Comune alle 4 vie (differenze solo di 1–2 ULP, vedi §12.2–§12.3).
 - Escape `z = z*z + c`, `|z|^2 > 4`; punti mai fuggiti = nero.
+- Julia mode (v7.7.0, SPEC §2.1/§2.5): `z0` = pixel, `c = (jcx, jcy)` fissa
+  (default `-0.7 + 0.27015i`); l'early-out cardioide/bulbo NON si applica mai;
+  benchmark sempre in Mandelbrot (workload fisso SPEC §6.1).
 - Interior analitico prima del loop (stesso su CPU/GPU, salta le `mi`
   iterazioni): bulbo periodo-2 `|c+1| <= 0.25` (`d2 = (x0+1)^2 + y0^2 <= 0.0625`)
   e cardioide `|1 - sqrt(1-4c)| < 1` (forma senza complessi
@@ -279,8 +282,8 @@ Sotto solo scarti + gotcha API.
   focus su una `Entry` (SPEC §5.6; il click sul canvas prende il focus).
 - `r` = reset; `s` = dialog export; `Ctrl+S` = dialog export;
   `Ctrl+O` = carica zona; `Ctrl+B` = benchmark; `F1` = informazioni;
-  frecce = pan di 1/10 della vista (`Shift`: 1/100, v7.6.0 parità SPEC §5.6,
-  senza push su history: questo env non ha ancora la history, riga futura).
+  frecce = pan di 1/10 della vista (`Shift`: 1/100, v7.6.0 parità SPEC §5.6).
+  `Ctrl+J` = Julia on/off (v7.7.0); `Esc` = annulla back-to-set/video (v7.7.0).
 
 ### 8.2 Layout, titolo, status
 - Toolbar riga 0 (ordine SPEC §5.2, senza Home: niente back-to-set):
@@ -304,6 +307,18 @@ Sotto solo scarti + gotcha API.
    dimensione + AA + progress/Annulla, v7.6.0), separatore,
    `Benchmark... (Ctrl+B)` (v7.6.0, parità col
    menu File di windows-c), separatore, `Esci`.
+   Menu View (v7.7.0 fase 2): Back/Forward (history 200, push azzera forward,
+   voci abilitate solo se c'e' storia), separatore, `Julia mode (Ctrl+J)`
+   (checkbutton sullo stato), separatore, `Save favorite zone...` (dentro
+   `~/.mandelbrot/zone/`, prefisso imposto), `Favorite zones` (sottomenu
+   ricostruito all'apertura, `(none)` se vuoto), `Delete favorite` (stessa
+   lista). Menu Generate (v7.7.0): `Screenshot...` (= export esistente),
+   `Zoom video...` (frame 60/120/240/480, fps 24/30/60, AA come-vista/1x/2x/4x/8x;
+   ease-out + MI auto per frame, PNG `f%04d.png` in `mandelf-video-*`,
+   MP4 `mandelf-zoom.mp4` via ffmpeg H.264 o PNG mantenuti), separatore,
+   `Back to set...` (120 frame @~30fps con ease-out, scala logaritmica
+   + centro lineare, AA vista, `Esc` interrompe). Menu Help: aggiunge
+   `Log / diagnostics...` (v7.7.0: header ambiente + ring 200 righe, copia).
    Menu Help: `Istruzioni...` (guida rapida: navigazione, motore/precisione,
    iterazioni, palette, file, foto, benchmark), `Novità recenti...` (ultime 10
    modifiche da tupla embedded `HISTORY`, righe versione/data/descrizione),
@@ -384,8 +399,8 @@ Sotto solo scarti + gotcha API.
 | file | path | chiavi | note |
 |---|---|---|---|
 | export PNG (v7.6.0, parità linux-c 7.4.0 / windows-c ExportForm) | dialog `Salva immagine...`: preset dimensione (vista corrente clamp ≥320x240, 1366x768, 1920x1080, 2560x1440, 3840x2160, 7680x2160), AA (Come vista, 1x/2x/4x/8x), progress indeterminata + `Annulla`/Esc su dialog transient non modale (vista resta interattiva, risultato stantio scartato); render su worker (stesso code-path box-filter di `take_photo`, guardia `_photo_mem_ok`, cancellazione CPU via generazione) poi salvataggio con nome `mandelf-{w}x{h}-aa{k}x-{hash}.png` | `w,h,k` + vista/MI/palette/motore/precisione nello snapshot stantio | niente voce custom 320...16384 (deviazione SPEC §6.2 registrata in `QUESTIONS.md`); dialoghi via `_dialog`/`transient` centrati come gli altri (`_modal` per le opzioni) |
-| zona (JSON indentato) | a scelta, default `zone.json` | `app, versione, cx, cy, half, mi, mi_auto` | `Carica` ripristina vista+MI (clamp `half`), rende file corrente (titolo). `Salva zona` voce disabilitata se nessun file corrente; `save_zone()` senza file ricade su `save_as`. |
-| config | `~/.mandelbrot/config.json` (v7.3.0; prima `~/mandelbrot/`) | `precision, palette, backend, language, cuda_device, cuda_split, cuda_split_ratio, vulkan_adapter, bench` | vista e `view_file` mai persistiti (vecchi valori ignorati); backend legacy `"gpu"` → default, ignoto → default; `cuda_device`/`vulkan_adapter` clampati al range (default 0), `cuda_split_ratio` clampato 0.1–0.9 (default 0.5); salvataggio all'uscita + throttle 1 s (`after(1000)`; `request_render` marca dirty anche per sola vista); v7.3.0: migrazione one-shot — se la nuova config non esiste e la vecchia sì, `config.json` viene copiata in `~/.mandelbrot/` (vecchia cartella non toccata, silenziosa) |
+| zona (JSON indentato) | a scelta, default `zone.json` | `app, versione, cx, cy, half, mi, mi_auto, julia, jcx, jcy` (Julia con default Mandelbrot per i file vecchi) | `Carica` ripristina vista+MI+Julia (clamp `half`), rende file corrente (titolo). `Salva zona` voce disabilitata se nessun file corrente; `save_zone()` senza file ricade su `save_as`. |
+| config | `~/.mandelbrot/config.json` (v7.3.0; prima `~/mandelbrot/`) | `precision, palette, backend, language, julia, jcx, jcy, cuda_device, cuda_split, cuda_split_ratio, vulkan_adapter, bench` | vista e `view_file` mai persistiti (vecchi valori ignorati); backend legacy `"gpu"` → default, ignoto → default; `cuda_device`/`vulkan_adapter` clampati al range (default 0), `cuda_split_ratio` clampato 0.1–0.9 (default 0.5); salvataggio all'uscita + throttle 1 s (`after(1000)`; `request_render` marca dirty anche per sola vista); v7.3.0: migrazione one-shot — se la nuova config non esiste e la vecchia sì, `config.json` viene copiata in `~/.mandelbrot/` (vecchia cartella non toccata, silenziosa) |
 
 - Avvio sempre da default (insieme intero + MI auto); vista precedente solo via
   `Carica zona...`.

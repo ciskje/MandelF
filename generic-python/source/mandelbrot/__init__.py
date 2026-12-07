@@ -1,10 +1,11 @@
-"""Mandelbrot v7.6.0 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.7.0 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.6.0"
+VERSION = "7.7.0"
 
 HISTORY = (
+    ("7.7.0", "2026-12-07", "Fase 2 (coherence audit): Julia mode (z0=pixel, c fissa, mai early-out) su CPU/Numba/CUDA/Metal/Vulkan + menu View (Back/Forward history 200, Julia Ctrl+J + click-set-c, favoriti in zone/) + menu Generate (screenshot, zoom-video MP4, back-to-set 120f) + dialog log/diagnostics; zone/config con stato Julia; 25 nuove chiavi EFIGS."),
     ("7.6.0", "2026-12-06", "Parity/coerenza windows-c: toolbar ordine SPEC (Reset/Bench/Iter/Auto/Palette/AA + Motore/Precisione/GPU); spinner MI 50...50000 passo 50, +/- = ±50; radio precisione; export wallpaper; Benchmark in File; palette dropdown; ordine File; hint + tooltip; S/frecce/Ctrl+O/F1; drag 5px, wheel 0.7/1.43; deviazioni in QUESTIONS.md."),
     ("7.4.0", "2026-12-06", "EFIGS: interfaccia in 5 lingue (menu, toolbar, status, dialoghi, benchmark, verifica, help) con tabelle l10n.py, selettore Lingua nel menu Help, rilevamento lingua di sistema, chiave config language (default auto)."),
     ("7.3.2", "2026-10-17", "Palette allineate a SPEC §2.4 normativa (stessi 7x5 stop degli altri env + ocean/violet/desert/forest nuove) e smooth 1-based come SPEC §2.1 (it conta gli update); mapping t=(smooth/mi)^0.35 e LUT 256 invariati. Python-vs-Swift: 0.3 LSB medi."),
