@@ -557,9 +557,9 @@ class MandelbrotApp:
             self._err("video: %s" % ex)
             return
         prog = tk.Toplevel(self.root)
-        prog.title(_("v.title"))
+        prog.title(_("vid.title"))
         prog.resizable(False, False)
-        lab = tk.Label(prog, text=_("v.prog").format(0, n), padx=26, pady=18)
+        lab = tk.Label(prog, text=_("vid.prog").format(0, n), padx=26, pady=18)
         lab.pack()
 
         def cancel(_e=None):
@@ -581,15 +581,15 @@ class MandelbrotApp:
         self._video_poll()
 
     def _video_ask(self):
-        win, body = self._dialog(_("v.title"), _("v.title"))
+        win, body = self._dialog(_("vid.title"), _("vid.title"))
         row1 = tk.Frame(body)
         row1.pack(fill="x", pady=(2, 8))
-        tk.Label(row1, text=_("v.frames")).pack(side="left")
+        tk.Label(row1, text=_("vid.frames")).pack(side="left")
         f_var = tk.StringVar(value="120")
         tk.OptionMenu(row1, f_var, "60", "120", "240", "480").pack(side="left", padx=(10, 0))
         row2 = tk.Frame(body)
         row2.pack(fill="x", pady=(0, 8))
-        tk.Label(row2, text=_("v.fps")).pack(side="left")
+        tk.Label(row2, text=_("vid.fps")).pack(side="left")
         fps_var = tk.StringVar(value="30")
         tk.OptionMenu(row2, fps_var, "24", "30", "60").pack(side="left", padx=(10, 0))
         row3 = tk.Frame(body)
@@ -630,7 +630,7 @@ class MandelbrotApp:
         out = None
         if shutil.which("ffmpeg") is not None:
             out = tk.filedialog.asksaveasfilename(
-                parent=self.root, title=_("v.title"),
+                parent=self.root, title=_("vid.title"),
                 defaultextension=".mp4", initialfile="mandelf-zoom.mp4",
                 filetypes=[("MP4", "*.mp4"), (_("ft.all"), "*.*")])
             if not out:
@@ -700,7 +700,7 @@ class MandelbrotApp:
         try:
             i, n = getattr(self, "_video_last", (0, 0))
             if n:
-                self._video_prog_lab.config(text=_("v.prog").format(i, n))
+                self._video_prog_lab.config(text=_("vid.prog").format(i, n))
         except Exception:
             pass
         if not getattr(self, "_video_finished", False):
@@ -716,9 +716,9 @@ class MandelbrotApp:
             pass
         kind, payload = self._video_result or ("cancelled", None)
         if kind == "done":
-            self.status.config(text=_("v.done") + payload)
+            self.status.config(text=_("vid.done") + payload)
         elif kind == "kept":
-            self.status.config(text=_("v.kept") + payload)
+            self.status.config(text=_("vid.kept") + payload)
         elif kind == "err":
             self._err("video: %s" % payload)
         else:
