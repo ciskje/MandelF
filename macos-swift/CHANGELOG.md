@@ -1,5 +1,11 @@
 # CHANGELOG — macos-swift
 
+## v7.8.4
+
+- Export sheet closes itself after a successful save (stays open on
+  failure or panel cancel, so settings can be retried).
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.8.3
 
 - Export sheet shows live tile progress (`Rendering … 42%`), on CPU and

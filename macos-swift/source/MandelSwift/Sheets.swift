@@ -141,9 +141,11 @@ struct ExportSheet: View {
                 panel.allowedContentTypes = [.png]
                 panel.nameFieldStringValue = Spec.shotName(w: w, h: h, aa: k)
                 if panel.runModal() == .OK, let url = panel.url {
-                    progress = note + (Png.write(rgba: result, width: w, height: h, to: url)
-                        ? String(format: L10n.tr("st.saved"), url.lastPathComponent)
-                        : L10n.tr("ex.savefail"))
+                    if Png.write(rgba: result, width: w, height: h, to: url) {
+                        dismiss() // saved: the sheet has done its job
+                    } else {
+                        progress = note + L10n.tr("ex.savefail")
+                    }
                 } else {
                     progress = note
                 }
