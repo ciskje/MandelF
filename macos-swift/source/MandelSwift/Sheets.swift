@@ -90,7 +90,8 @@ struct ExportSheet: View {
     private func start() {
         guard let (w, h) = size else { return }
         working = true
-        progress = String(format: L10n.tr("ex.rendering"), w, h, aa)
+        let base = String(format: L10n.tr("ex.rendering"), w, h, aa)
+        progress = base
         let z = model.zone()
         let pal = model.palette, k = aa, it = model.effIter
         let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
@@ -98,9 +99,11 @@ struct ExportSheet: View {
         let flag = cancel
         flag.value = false
         let fb = Locked(false)
+        let t = Spec.tile
+        let totalTiles = max(1, ((w + t - 1) / t) * ((h + t - 1) / t))
         Task.detached(priority: .userInitiated) {
             var big = [UInt8](repeating: 0, count: w * h * 4)
-            let t = Spec.tile
+            var doneTiles = 0
             outer: for ty in stride(from: 0, to: h, by: t) {
                 for tx in stride(from: 0, to: w, by: t) {
                     if flag.value { break outer }
@@ -121,6 +124,9 @@ struct ExportSheet: View {
                         big.replaceSubrange(dst ..< dst + tw * 4,
                                             with: tile[src ..< src + tw * 4])
                     }
+                    doneTiles += 1
+                    let pct = doneTiles * 100 / totalTiles
+                    await MainActor.run { progress = "\(base) \(pct)%" }
                 }
             }
             let result = big

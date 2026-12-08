@@ -1,5 +1,11 @@
 # CHANGELOG — macos-swift
 
+## v7.8.3
+
+- Export sheet shows live tile progress (`Rendering … 42%`), on CPU and
+  GPU alike (long 4K AA8x exports are no longer a fixed label).
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.8.2
 
 - Audit minors: ffmpeg stderr race fixed (Locked), SIGTERM escalated to
