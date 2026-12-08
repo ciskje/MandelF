@@ -1,5 +1,37 @@
 # CHANGELOG — linux-c
 
+## 7.7.1 - 2026-12-08
+
+- Match Screen Aspect (parity macos-swift 7.8.5 / windows-c 7.7.2,
+  verified on Linux): View menu `Match screen aspect  (t)` + `t` key
+  resizes the window to the screen aspect (3840 long side, clamped);
+  save dialog preset 0 = 4K display (EFIGS `d.disp4k` in 5 langs).
+- Back-to-set runs 120 frames (SPEC §6.2/§5.11, was 60); menu renamed
+  `Export` → `Generate`, benchmark on `Ctrl+B`, SPEC status hint.
+- Verified audit fixes: JPG `rc = 0` on success (valid JPEG with
+  libjpeg-turbo; GUI names the missing package without libjpeg),
+  menu closes (and repaints) BEFORE blocking dialogs, Makefile JPG
+  probe needs `<stdio.h>` before `<jpeglib.h>` with libjpeg-turbo 3.x.
+- Version scheme X.Y.Z.B (build 0): window title shows `7.7.1`,
+  About/log/`--diag` show the full `7.7.1.0`.
+- EFIGS merged with upstream (136 keys × 5 langs, `--diag` PASS).
+
+## 7.7.0 - 2026-12-06
+
+- EFIGS UI (SPEC §5.13): every user-visible string in English, Français,
+  Italiano, Deutsch, Español (C tables, English fallback); View → Language
+  picker (native radiolist, same pattern as favorites: raw X11 has no
+  submenus), checkmark persisted in the `Language` setting, applied live
+  without restart (`auto` follows the system locale when EFIGS, else
+  English). Verified with `--diag` (133 keys × 5 langs, fallback + locale
+  mapping PASS).
+- SPEC alignment: third menu `Export` → `Generate` (About box follows),
+  save-zone dialog defaults to `zone.json`, palette popup shows the SPEC
+  names (`Fire,Ice,Thermal,Ocean,Violet,Desert,Forest`), drag preview
+  throttled to 80 ms (SPEC §5.5).
+- Fix: `Ctrl+B` opens the benchmark (the label claimed it, only `b` worked).
+- Diagnostics now verify the language tables headlessly (`--diag`).
+
 ## 7.6.0 - 2026-12-05
 
 - Symmetry shortcut: full-frame renders centered on the real axis

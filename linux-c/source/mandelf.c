@@ -40,7 +40,14 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.6.0"
+#define VERSION "7.7.1"
+#define BUILD 0
+/* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
+ * About/log/diagnostics show the full number. First release of an X.Y.Z
+ * line starts at build 0. */
+#define XSTR2(x) #x
+#define XSTR(x) XSTR2(x)
+#define VERSION_FULL VERSION "." XSTR(BUILD)
 #define INIT_W 1280
 #define INIT_H 720
 #define CX0 -0.5
@@ -73,7 +80,7 @@
 #define COL_DIS_TXT 0x8E8E8E
 
 /* 7 palettes x 3 channels x 5 stops at t=0,.25,.5,.75,1 (SPEC 2.4). */
-static const char *PAL_NAMES[7] = {"fuoco","ghiaccio","termal","ocean","violet","desert","forest"};
+static const char *PAL_NAMES[7] = {"Fire","Ice","Thermal","Ocean","Violet","Desert","Forest"};
 static const unsigned char PAL[7][3][5] = {
     {{0,170,255,255,255},{0,20,120,220,255},{0,0,0,90,225}},
     {{0,0,0,130,240},{0,35,130,215,255},{0,110,220,255,255}},
@@ -706,7 +713,7 @@ static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
     }
     jpeg_finish_compress(&cinfo);
     jpeg_destroy_compress(&cinfo);
-    rc = 0;
+    rc = 0; /* encoded ok; I/O errors below still fail the save */
     if (fflush(f) != 0 || ferror(f)) rc = -1;
     fclose(f);
     f = NULL;
@@ -757,13 +764,20 @@ static void open_save_dialog(void);
 /* Wallpaper sizes offered by Save image (s): same view, freshly rendered
  * full-bleed at the chosen size (unlike the on-screen frame, no chrome
  * strips). First row is always the 4K display preset (SPEC §6.2). */
-static const struct { const char *label; int w, h; } SAVE_SIZES[] = {
-    {"Portatile 1366x768", 1366, 768},
-    {"Full HD 1920x1080", 1920, 1080},
-    {"2K QHD 2560x1440", 2560, 1440},
-    {"4K UHD 3840x2160", 3840, 2160},
-    {"Doppio 4K 7680x2160", 7680, 2160},
+static const char *tr(const char *key); /* EFIGS lookup, defined below */
+static const struct { const char *key; int w, h; } SAVE_SIZES[] = {
+    {"d.pre0", 1366, 768},
+    {"d.pre1", 1920, 1080},
+    {"d.pre2", 2560, 1440},
+    {"d.pre3", 3840, 2160},
+    {"d.pre4", 7680, 2160},
 };
+
+/* Preset label: translated prefix + resolution (e.g. "Laptop 1366x768"). */
+static void save_preset_label(char *out, size_t n, size_t i) {
+    snprintf(out, n, "%s %dx%d", tr(SAVE_SIZES[i].key),
+             SAVE_SIZES[i].w, SAVE_SIZES[i].h);
+}
 
 /* 4K display preset (parity with generic-python 7.8.0 / SPEC §6.2):
  * long side 3840 at the live screen aspect, wallpaper-ready.
@@ -824,7 +838,7 @@ static int save_fmt_of(const char *path) {
  * async worker render (the dialog turns into the progress window). */
 static void do_save_go(void) {
     if (!SAVE_NAME[0]) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: empty file name");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.saveEmpty"));
         return;
     }
     const char *ext = strrchr(SAVE_NAME, '.');
@@ -835,7 +849,7 @@ static void do_save_go(void) {
                  strcmp(ext, ".PPM") && strcmp(ext, ".PGM"))) {
         if (strlen(SAVE_NAME) + 4 < sizeof SAVE_NAME) strcat(SAVE_NAME, ".png");
         else {
-            snprintf(STATUS_MSG, sizeof STATUS_MSG, "save: name too long");
+            snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.saveLong"));
             return;
         }
     }
@@ -843,11 +857,7 @@ static void do_save_go(void) {
 }
 
 static void do_save_image(void) {
-    /* The File menu dropdown is still painted (it repaints only on events):
-     * close it now so it does not look stuck behind the save dialog. */
-    MENU_OPEN = -1;
-    POP_OPEN = 0;
-    show_frame(1);
+    /* menu/popup already closed+repainted by the caller (menu_run/KeyPress). */
     save_open_opts();
     open_save_dialog();
 }
@@ -905,7 +915,7 @@ static void print_help(void) {
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+D favorite | Ctrl+J Julia | Alt+Left/Right history\n"
            "  F1 about | v zoom video | r reset | s save (size+AA) | b bench | Esc cancel jobs\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
-           VERSION);
+           VERSION_FULL);
 }
 
 /* --- tiny JSON (flat objects only; tolerant reader, shortcut: no
@@ -947,6 +957,19 @@ static int jgetb(const char *js, const char *key, int d) {
     return atoi(p) != 0;
 }
 
+static void jgets(const char *js, const char *key, char *out, size_t n,
+                  const char *d) {
+    const char *p = jfind(js, key);
+    if (!p) { snprintf(out, n, "%s", d); return; }
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') { snprintf(out, n, "%s", d); return; }
+    p++;
+    size_t i = 0;
+    while (*p && *p != '"' && i + 1 < n) out[i++] = *p++;
+    out[i] = 0;
+    if (!out[0]) snprintf(out, n, "%s", d);
+}
+
 static char *read_file(const char *path, size_t *len_out) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
@@ -961,6 +984,211 @@ static char *read_file(const char *path, size_t *len_out) {
     buf[rd] = 0;
     if (len_out) *len_out = rd;
     return buf;
+}
+
+/* --- EFIGS UI language (SPEC §5.13): every user-visible string exists in
+ * five languages (tables below, English fallback for missing entries).
+ * System file dialogs (zenity pickers) always use the OS language.
+ * Language never affects file schemas, settings keys (stored as codes),
+ * CLI flags or the benchmark CSV format. */
+static const char *LANG_AUTON[5] = {"English","Français","Italiano","Deutsch","Español"};
+static char LANG[8] = "auto";
+static int LANG_IX = 0; /* 0=en 1=fr 2=it 3=de 4=es */
+
+/* Pure helper (also used by --diag): map an env value like
+ * "fr_FR.UTF-8" to a language index, -1 when unsupported. */
+static int lang_ix_for_env(const char *e) {
+    if (!e || !e[0]) return -1;
+    char c[3] = {0, 0, 0};
+    int n = 0;
+    for (const char *p = e; *p && n < 2; p++) {
+        if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z'))
+            c[n++] = (char)(*p | 32);
+        else if (n) break;
+    }
+    if (n < 2) return -1;
+    static const char *want[5] = {"en", "fr", "it", "de", "es"};
+    for (int i = 0; i < 5; i++)
+        if (c[0] == want[i][0] && c[1] == want[i][1]) return i;
+    return -1;
+}
+
+static int lang_ix_for_code(const char *code) {
+    static const char *want[5] = {"en", "fr", "it", "de", "es"};
+    if (!code) return -1;
+    for (int i = 0; i < 5; i++)
+        if (!strcmp(code, want[i])) return i;
+    return -1;
+}
+
+static void lang_resolve(void) {
+    int ix = lang_ix_for_code(LANG);
+    if (ix < 0 && (!strcmp(LANG, "auto") || !LANG[0])) {
+        const char *e = getenv("LC_ALL");
+        if (!e || !*e) e = getenv("LC_MESSAGES");
+        if (!e || !*e) e = getenv("LANG");
+        ix = lang_ix_for_env(e);
+    }
+    LANG_IX = (ix >= 0) ? ix : 0;
+    if (lang_ix_for_code(LANG) < 0 && strcmp(LANG, "auto"))
+        snprintf(LANG, sizeof LANG, "auto");
+}
+
+typedef struct { const char *key; const char *s[5]; } LEntry;
+#define LE(k, en, fr, it, de, es) {k, {en, fr, it, de, es}}
+static const LEntry LTAB[] = {
+    /* menus */
+    LE("m.file", "File", "Fichier", "File", "Datei", "Archivo"),
+    LE("m.load", "Load zone...  (Ctrl+O)", "Charger zone...  (Ctrl+O)", "Carica zona...  (Ctrl+O)", "Zone laden...  (Ctrl+O)", "Cargar zona...  (Ctrl+O)"),
+    LE("m.save", "Save zone...  (Ctrl+S)", "Enregistrer zone...  (Ctrl+S)", "Salva zona...  (Ctrl+S)", "Zone speichern...  (Ctrl+S)", "Guardar zona...  (Ctrl+S)"),
+    LE("m.bench", "Benchmark...  (Ctrl+B)", "Benchmark...  (Ctrl+B)", "Benchmark...  (Ctrl+B)", "Benchmark...  (Ctrl+B)", "Benchmark...  (Ctrl+B)"),
+    LE("m.quit", "Quit  (q)", "Quitter  (q)", "Esci  (q)", "Beenden  (q)", "Salir  (q)"),
+    LE("m.view", "View", "Affichage", "Visualizza", "Ansicht", "Ver"),
+    LE("m.back", "Back  (Alt+Left)", "Précédent  (Alt+Left)", "Indietro  (Alt+Left)", "Zurück  (Alt+Left)", "Atrás  (Alt+Left)"),
+    LE("m.fwd", "Forward  (Alt+Right)", "Suivant  (Alt+Right)", "Avanti  (Alt+Right)", "Weiter  (Alt+Right)", "Adelante  (Alt+Right)"),
+    LE("m.julia", "Julia mode (%s)  (Ctrl+J)", "Mode Julia (%s)  (Ctrl+J)", "Modalità Julia (%s)  (Ctrl+J)", "Julia-Modus (%s)  (Ctrl+J)", "Modo Julia (%s)  (Ctrl+J)"),
+    LE("m.on", "on", "oui", "sì", "an", "sí"),
+    LE("m.off", "off", "non", "no", "aus", "no"),
+    LE("m.match", "Match screen aspect  (t)", "Adapter à l'écran  (t)", "Adatta allo schermo  (t)", "An Bildschirm anpassen  (t)", "Ajustar a pantalla  (t)"),
+    LE("m.addfav", "Save favorite zone...  (Ctrl+D)", "Enregistrer zone favorite...  (Ctrl+D)", "Salva zona preferita...  (Ctrl+D)", "Favoritenzone speichern...  (Ctrl+D)", "Guardar zona favorita...  (Ctrl+D)"),
+    LE("m.favs", "Favorite zones...", "Zones favorites...", "Zone preferite...", "Favoritenzonen...", "Zonas favoritas..."),
+    LE("m.delfav", "Delete favorite...", "Supprimer favori...", "Elimina preferito...", "Favorit löschen...", "Eliminar favorita..."),
+    LE("m.lang", "Language...", "Langue...", "Lingua...", "Sprache...", "Idioma..."),
+    LE("m.gen", "Generate", "Générer", "Genera", "Erzeugen", "Generar"),
+    LE("m.shot", "Screenshot...  (s)", "Capture...  (s)", "Istantanea...  (s)", "Screenshot...  (s)", "Captura...  (s)"),
+    LE("m.video", "Zoom video...  (v)", "Vidéo zoom...  (v)", "Video zoom...  (v)", "Zoomvideo...  (v)", "Video del zoom...  (v)"),
+    LE("m.backset", "Back to set (RealTime)", "Retour à l'ensemble (RealTime)", "Torna all'insieme (RealTime)", "Zurück zur Menge (RealTime)", "Volver al conjunto (RealTime)"),
+    LE("m.help", "Help", "Aide", "Aiuto", "Hilfe", "Ayuda"),
+    LE("m.about", "About  (F1)", "À propos  (F1)", "Informazioni  (F1)", "Über  (F1)", "Acerca de  (F1)"),
+    LE("m.log", "Show log / diagnostics...", "Afficher journal / diagnostic...", "Mostra registro / diagnostica...", "Protokoll / Diagnose anzeigen...", "Mostrar registro / diagnóstico..."),
+    LE("m.printkeys", "Print keys to terminal", "Afficher les touches au terminal", "Stampa i tasti nel terminale", "Tasten im Terminal ausgeben", "Imprimir teclas en la terminal"),
+    /* toolbar */
+    LE("t.home", "Home", "Accueil", "Home", "Start", "Inicio"),
+    LE("t.reset", "Reset", "Réinitialiser", "Reimposta", "Zurücksetzen", "Restablecer"),
+    LE("t.bench", "Benchmark", "Benchmark", "Benchmark", "Benchmark", "Benchmark"),
+    LE("t.iter", "Iter:", "Iter :", "Iter:", "Iter:", "Iter:"),
+    LE("t.pal", "Pal:", "Pal :", "Pal:", "Pal:", "Pal:"),
+    LE("t.aa", "AA:", "AA :", "AA:", "AA:", "AA:"),
+    LE("t.engine", "Engine:", "Moteur :", "Motore:", "Engine:", "Motor:"),
+    LE("t.cpu", "CPU", "CPU", "CPU", "CPU", "CPU"),
+    LE("t.gpu", "GPU (n/a)", "GPU (n/a)", "GPU (n/a)", "GPU (n/a)", "GPU (n/a)"),
+    LE("t.prec", "Prec:", "Préc :", "Prec:", "Präz :", "Prec:"),
+    LE("t.julia", "Julia: %s", "Julia : %s", "Julia: %s", "Julia: %s", "Julia: %s"),
+    /* status bar + status messages */
+    LE("s.hint", "Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save", "Clic gauche/droit : zoom | Molette : zoom | Glisser/flèches : déplacer | R : réinitialiser | S : enregistrer", "Click sinistro/destro: zoom | Rotella: zoom | Trascina/frecce: panoramica | R: reimposta | S: salva", "Links-/Rechtsklick: Zoom | Rad: Zoom | Ziehen/Pfeile: Schwenken | R: Zurücksetzen | S: Speichern", "Clic izq./der.: zoom | Rueda: zoom | Arrastrar/flechas: desplazar | R: restablecer | S: guardar"),
+    LE("s.comp", "Computing %dx%d...", "Calcul %dx%d...", "Calcolo %dx%d...", "Berechne %dx%d...", "Calculando %dx%d..."),
+    LE("s.compP", "Computing %dx%d... %d%%", "Calcul %dx%d... %d%%", "Calcolo %dx%d... %d%%", "Berechne %dx%d... %d%%", "Calculando %dx%d... %d%%"),
+    LE("s.pan", "Panning...", "Déplacement...", "Spostamento...", "Schwenken...", "Desplazando..."),
+    LE("s.center", "Center", "Centre", "Centro", "Mitte", "Centro"),
+    LE("s.width", "width", "largeur", "larghezza", "Breite", "ancho"),
+    LE("s.iter", "iter", "itér.", "iter.", "Iter.", "iter."),
+    LE("s.auto", " (auto)", " (auto)", " (auto)", " (auto)", " (auto)"),
+    LE("s.engineW", "engine", "moteur", "motore", "Engine", "motor"),
+    LE("s.juliaC", " | Julia c=%+.6f %+.6fi", " | Julia c=%+.6f %+.6fi", " | Julia c=%+.6f %+.6fi", " | Julia c=%+.6f %+.6fi", " | Julia c=%+.6f %+.6fi"),
+    LE("s.beyond", " [beyond float!]", " [au-delà de float !]", " [oltre float!]", " [jenseits von float!]", " [¡más allá de float!]"),
+    LE("s.already", "Already at the full set: frame a zone first.", "Déjà sur l'ensemble complet : cadrez d'abord une zone.", "Già sull'insieme completo: inquadra prima una zona.", "Bereits auf der vollen Menge: erst einen Bereich wählen.", "Ya está en el conjunto completo: encuadre primero una zona."),
+    LE("s.backProg", "Back to set %d/%d... (Esc to stop)", "Retour %d/%d... (Échap pour arrêter)", "Ritorno %d/%d... (Esc per fermare)", "Rückkehr %d/%d... (Esc zum Abbrechen)", "Vuelta %d/%d... (Esc para detener)"),
+    LE("s.backDone", "Back to set done.", "Retour terminé.", "Ritorno completato.", "Rückkehr fertig.", "Vuelta completada."),
+    LE("s.backInt", "Back to set interrupted (Esc).", "Retour interrompu (Échap).", "Ritorno interrotto (Esc).", "Rückkehr abgebrochen (Esc).", "Vuelta interrumpida (Esc)."),
+    LE("s.video", "Video %d/%d...", "Vidéo %d/%d...", "Video %d/%d...", "Video %d/%d...", "Video %d/%d..."),
+    LE("s.videoFrame", "Video frame %d/%d... (Esc to stop)", "Image vidéo %d/%d... (Échap pour arrêter)", "Fotogramma video %d/%d... (Esc per fermare)", "Videoframe %d/%d... (Esc zum Abbrechen)", "Fotograma de video %d/%d... (Esc para detener)"),
+    LE("s.saving", "Saving %dx%d AA%dx...", "Enregistrement %dx%d AA%dx...", "Salvataggio %dx%d AA%dx...", "Speichere %dx%d AA%dx...", "Guardando %dx%d AA%dx..."),
+    LE("s.savingP", "Saving %dx%d AA%dx... %d%%", "Enregistrement %dx%d AA%dx... %d%%", "Salvataggio %dx%d AA%dx... %d%%", "Speichere %dx%d AA%dx... %d%%", "Guardando %dx%d AA%dx... %d%%"),
+    LE("s.benchProg", "bench 960x540 mi=%d: frame %d...", "bench 960x540 mi=%d : image %d...", "bench 960x540 mi=%d: fotogramma %d...", "Bench 960x540 mi=%d: Frame %d...", "bench 960x540 mi=%d: fotograma %d..."),
+    LE("s.gpuNA", "GPU engine n/a in linux-c (CPU only).", "GPU indisponible sous linux-c (CPU uniquement).", "GPU non disponibile in linux-c (solo CPU).", "GPU unter linux-c n/a (nur CPU).", "GPU no disponible en linux-c (solo CPU)."),
+    LE("s.benchRes", "bench: %d frames %dx%d mi=%d in %.1fs = %.3f Mpixel/s%s", "bench : %d images %dx%d mi=%d en %.1fs = %.3f Mpixel/s%s", "bench: %d fotogrammi %dx%d mi=%d in %.1fs = %.3f Mpixel/s%s", "Bench: %d Frames %dx%d mi=%d in %.1fs = %.3f Mpixel/s%s", "bench: %d fotogramas %dx%d mi=%d en %.1fs = %.3f Mpixel/s%s"),
+    LE("s.cancelled", " (cancelled)", " (annulé)", " (annullato)", " (abgebrochen)", " (cancelado)"),
+    LE("s.saved", "saved %s %dx%d AA%dx", "enregistré %s %dx%d AA%dx", "salvato %s %dx%d AA%dx", "gespeichert: %s %dx%d AA%dx", "guardado %s %dx%d AA%dx"),
+    LE("s.saveCancel", "save %dx%d AA%dx cancelled", "enregistrement %dx%d AA%dx annulé", "salvataggio %dx%d AA%dx annullato", "Speichern %dx%d AA%dx abgebrochen", "guardado %dx%d AA%dx cancelado"),
+    LE("s.saveFail", "save %dx%d AA%dx FAILED", "enregistrement %dx%d AA%dx ÉCHEC", "salvataggio %dx%d AA%dx FALLITO", "Speichern %dx%d AA%dx FEHLER", "guardado %dx%d AA%dx FALLO"),
+    LE("s.saveOOM", "save: out of memory", "enregistrement : mémoire épuisée", "salvataggio: memoria esaurita", "Speichern: kein Speicher", "guardado: sin memoria"),
+    LE("s.zoneSaved", "zone saved: %s", "zone enregistrée : %s", "zona salvata: %s", "Zone gespeichert: %s", "zona guardada: %s"),
+    LE("s.zoneErr", "zone: %s", "zone : %s", "zona: %s", "Zone: %s", "zona: %s"),
+    LE("s.cannotRead", "cannot read %s", "lecture impossible : %s", "lettura impossibile: %s", "Lesen unmöglich: %s", "lectura imposible: %s"),
+    LE("s.cannotWrite", "cannot write %s", "écriture impossible : %s", "scrittura impossibile: %s", "Schreiben unmöglich: %s", "escritura imposible: %s"),
+    LE("s.zoneOOM", "zone: out of memory", "zone : mémoire épuisée", "zona: memoria esaurita", "Zone: kein Speicher", "zona: sin memoria"),
+    LE("s.favNone", "no favorites yet (Ctrl+D saves the current zone)", "aucun favori (Ctrl+D enregistre la vue)", "nessun preferito (Ctrl+D salva la vista)", "keine Favoriten (Ctrl+D speichert die Ansicht)", "ninguna favorita (Ctrl+D guarda la vista)"),
+    LE("s.favOutside", "favorite must stay inside %s", "le favori doit rester dans %s", "il preferito deve restare in %s", "Favorit muss in %s bleiben", "la favorita debe quedar en %s"),
+    LE("s.favOOM", "favorite: out of memory", "favori : mémoire épuisée", "preferito: memoria esaurita", "Favorit: kein Speicher", "favorita: sin memoria"),
+    LE("s.favSaved", "favorite saved: %s", "favori enregistré : %s", "preferito salvato: %s", "Favorit gespeichert: %s", "favorita guardada: %s"),
+    LE("s.favDeleted", "favorite deleted: %s", "favori supprimé : %s", "preferito eliminato: %s", "Favorit gelöscht: %s", "favorita eliminada: %s"),
+    LE("s.favCannotDel", "cannot delete %s", "suppression impossible : %s", "eliminazione impossibile: %s", "Löschen unmöglich: %s", "imposible eliminar: %s"),
+    LE("s.setErr", "settings: cannot save", "paramètres : enregistrement impossible", "impostazioni: salvataggio impossibile", "Einstellungen: Speichern unmöglich", "ajustes: imposible guardar"),
+    LE("s.saveEmpty", "save: empty file name", "enregistrement : nom vide", "salvataggio: nome vuoto", "Speichern: leerer Name", "guardado: nombre vacío"),
+    LE("s.saveLong", "save: name too long", "enregistrement : nom trop long", "salvataggio: nome troppo lungo", "Speichern: Name zu lang", "guardado: nombre demasiado largo"),
+    LE("s.benchRow", "bench row saved: %s", "ligne bench enregistrée : %s", "riga bench salvata: %s", "Bench-Zeile gespeichert: %s", "fila de prueba guardada: %s"),
+    LE("s.logErr", "log: cannot write %s", "journal : écriture impossible : %s", "registro: scrittura impossibile: %s", "Protokoll: Schreiben unmöglich: %s", "registro: escritura imposible: %s"),
+    LE("s.jpgNeed", "save: JPG needs libjpeg (sudo apt install libjpeg-dev)", "enregistrement : JPG exige libjpeg (sudo apt install libjpeg-dev)", "salvataggio: JPG richiede libjpeg (sudo apt install libjpeg-dev)", "Speichern: JPG braucht libjpeg (sudo apt install libjpeg-dev)", "guardado: JPG necesita libjpeg (sudo apt install libjpeg-dev)"),
+    LE("s.langSet", "language: %s", "langue : %s", "lingua: %s", "Sprache: %s", "idioma: %s"),
+    LE("s.shot", "shot %s (%s)", "capture %s (%s)", "scatto %s (%s)", "Shot %s (%s)", "captura %s (%s)"),
+    LE("s.videoNoFF", "video: ffmpeg missing, PNGs kept in %s", "vidéo : ffmpeg absent, PNG conservés dans %s", "video: ffmpeg assente, PNG tenuti in %s", "Video: ffmpeg fehlt, PNGs behalten in %s", "video: falta ffmpeg, PNG en %s"),
+    LE("s.videoDone", "video: %d frames %dx%d AA%dx %dfps -> %s", "vidéo : %d images %dx%d AA%dx %dfps -> %s", "video: %d fotogrammi %dx%d AA%dx %dfps -> %s", "Video: %d Frames %dx%d AA%dx %dfps -> %s", "video: %d fotogramas %dx%d AA%dx %dfps -> %s"),
+    LE("s.videoFail", "video FAILED (PNGs kept in %s): %s", "vidéo ÉCHEC (PNG conservés dans %s) : %s", "video FALLITO (PNG tenuti in %s): %s", "Video FEHLER (PNGs behalten in %s): %s", "video FALLO (PNG en %s): %s"),
+    LE("s.videoTmp", "video: cannot make temp dir", "vidéo : dossier temporaire impossible", "video: cartella temporanea impossibile", "Video: Temp-Verzeichnis unmöglich", "video: carpeta temporal imposible"),
+    LE("s.videoCancel", "video %dx%d %dfps cancelled", "vidéo %dx%d %dfps annulée", "video %dx%d %dfps annullato", "Video %dx%d %dfps abgebrochen", "video %dx%d %dfps cancelado"),
+    /* benchmark dialog */
+    LE("b.title", "Benchmark", "Benchmark", "Benchmark", "Benchmark", "Prueba"),
+    LE("b.32", "32-bit", "32 bits", "32 bit", "32-Bit", "32 bits"),
+    LE("b.64", "64-bit", "64 bits", "64 bit", "64-Bit", "64 bits"),
+    LE("b.work1", "Standard workload: 960x540 1x AA = 518400 samples,", "Charge standard : 960x540 AA 1x = 518400 échantillons,", "Carico standard: 960x540 AA 1x = 518400 campioni,", "Standardlast: 960x540 1x AA = 518400 Samples,", "Carga estándar: 960x540 AA 1x = 518400 muestras,"),
+    LE("b.work2", "10915 max iter, scale 1.0453474311811176e-04, CPU %s - min 8 s.", "10915 itér. max, échelle 1.0453474311811176e-04, CPU %s - min 8 s.", "10915 iter. max, scala 1.0453474311811176e-04, CPU %s - min 8 s.", "10915 max. Iter., Maßstab 1.0453474311811176e-04, CPU %s - mind. 8 s.", "10915 iter. máx., escala 1.0453474311811176e-04, CPU %s - mín. 8 s."),
+    LE("b.rendering", "rendering preview...", "rendu de l'aperçu...", "rendering anteprima...", "Vorschau wird gerendert...", "generando vista previa..."),
+    LE("b.measuring", "measuring...", "mesure...", "misurazione...", "Messung...", "midiendo..."),
+    LE("b.doneW", "done.", "terminé.", "fatto.", "fertig.", "listo."),
+    LE("b.ready", "ready.", "prêt.", "pronto.", "bereit.", "listo."),
+    LE("b.chart", "Performance comparison (MPixel/s)", "Comparaison des performances (MPixel/s)", "Confronto prestazioni (MPixel/s)", "Leistungsvergleich (MPixel/s)", "Comparación de rendimiento (MPixel/s)"),
+    LE("b.cur", "Result (CPU %s)", "Résultat (CPU %s)", "Risultato (CPU %s)", "Ergebnis (CPU %s)", "Resultado (CPU %s)"),
+    LE("b.start", "Start", "Démarrer", "Avvia", "Start", "Iniciar"),
+    LE("b.cancel", "Cancel", "Annuler", "Annulla", "Abbrechen", "Cancelar"),
+    LE("b.csv", "Save CSV", "Enregistrer CSV", "Salva CSV", "CSV speichern", "Guardar CSV"),
+    LE("b.close", "Close", "Fermer", "Chiudi", "Schließen", "Cerrar"),
+    /* save dialog */
+    LE("d.title", "Save image", "Enregistrer image", "Salva immagine", "Bild speichern", "Guardar imagen"),
+    LE("d.size", "Size:", "Taille :", "Dimensione:", "Größe:", "Tamaño:"),
+    LE("d.aa", "AA:", "AA :", "AA:", "AA:", "AA:"),
+    LE("d.file", "File:", "Fichier :", "File:", "Datei:", "Archivo:"),
+    LE("d.browse", "Browse", "Parcourir", "Sfoglia", "Suchen", "Examinar"),
+    LE("d.save", "Save", "Enregistrer", "Salva", "Speichern", "Guardar"),
+    LE("d.rendering", "Rendering %dx%d AA%dx -> %s", "Rendu %dx%d AA%dx -> %s", "Rendering %dx%d AA%dx -> %s", "Rendere %dx%d AA%dx -> %s", "Generando %dx%d AA%dx -> %s"),
+    LE("d.pct", "%d%% (Esc cancels)", "%d%% (Échap annule)", "%d%% (Esc annulla)", "%d%% (Esc bricht ab)", "%d%% (Esc cancela)"),
+    LE("d.info", "%dx%d AA%dx = %.1f MPixel samples - fmt by extension", "%dx%d AA%dx = %.1f MPixel d'échantillons - fmt selon extension", "%dx%d AA%dx = %.1f MPixel di campioni - fmt da estensione", "%dx%d AA%dx = %.1f MPixel Samples - Format nach Endung", "%dx%d AA%dx = %.1f MPixel de muestras - fmt por extensión"),
+    LE("d.hint", "Return = Save, Esc = Cancel", "Entrée = Enregistrer, Échap = Annuler", "Invio = Salva, Esc = Annulla", "Eingabe = Speichern, Esc = Abbrechen", "Intro = Guardar, Esc = Cancelar"),
+    LE("d.asview", "As view (AA%dx)", "Comme la vue (AA%dx)", "Come vista (AA%dx)", "Wie Ansicht (AA%dx)", "Como la vista (AA%dx)"),
+    LE("d.off", "AA 1x (off)", "AA 1x (inactif)", "AA 1x (off)", "AA 1x (aus)", "AA 1x (off)"),
+    LE("d.curview", "Current view %dx%d", "Vue actuelle %dx%d", "Vista corrente %dx%d", "Aktuelle Ansicht %dx%d", "Vista actual %dx%d"),
+    LE("d.disp4k", "4K display %dx%d", "Écran 4K %dx%d", "Schermo 4K %dx%d", "4K-Anzeige %dx%d", "Pantalla 4K %dx%d"),
+    LE("d.custom", "Custom %dx%d", "Personnalisé %dx%d", "Personalizzato %dx%d", "Eigene %dx%d", "Personalizado %dx%d"),
+    LE("d.pre0", "Laptop", "Portable", "Portatile", "Laptop", "Portátil"),
+    LE("d.pre1", "Full HD", "Full HD", "Full HD", "Full HD", "Full HD"),
+    LE("d.pre2", "2K QHD", "2K QHD", "2K QHD", "2K QHD", "2K QHD"),
+    LE("d.pre3", "4K UHD", "4K UHD", "4K UHD", "4K UHD", "4K UHD"),
+    LE("d.pre4", "Double 4K", "Double 4K", "Doppio 4K", "Doppel-4K", "Doble 4K"),
+    /* about box */
+    LE("a.l1", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s"),
+    LE("a.l2", "Native X11 viewer - same math as generic-python.", "Visionneuse X11 native - même calcul que generic-python.", "Visore X11 nativo - stessa matematica di generic-python.", "Nativer X11-Betrachter - gleiche Mathematik wie generic-python.", "Visor X11 nativo - misma matemática que generic-python."),
+    LE("a.l3", "Menu bar on top: File / View / Generate / Help.", "Barre de menus en haut : Fichier / Affichage / Générer / Aide.", "Barra dei menu in alto: File / Visualizza / Genera / Aiuto.", "Menüleiste oben: Datei / Ansicht / Erzeugen / Hilfe.", "Barra de menú arriba: Archivo / Ver / Generar / Ayuda."),
+    LE("a.l4", "Wheel zoom | click 2x | drag pan | s save | b bench | q quit", "Molette zoom | clic 2x | glisser déplacer | s enregistrer | b bench | q quitter", "Rotella zoom | click 2x | trascina panoramica | s salva | b bench | q esci", "Rad Zoom | Klick 2x | Ziehen Schwenken | s speichern | b Bench | q Ende", "Rueda zoom | clic 2x | arrastrar desplazar | s guardar | b prueba | q salir"),
+    LE("a.l5", "Click or press any key to close.", "Cliquez ou touchez une touche pour fermer.", "Click o premi un tasto per chiudere.", "Klicken oder Taste drücken zum Schließen.", "Clic o pulse una tecla para cerrar."),
+    /* zenity dialog titles (the picker itself stays in OS language) */
+    LE("z.saveZone", "Save zone", "Enregistrer zone", "Salva zona", "Zone speichern", "Guardar zona"),
+    LE("z.loadZone", "Load zone", "Charger zone", "Carica zona", "Zone laden", "Cargar zona"),
+    LE("z.saveFav", "Save favorite zone", "Enregistrer zone favorite", "Salva zona preferita", "Favoritenzone speichern", "Guardar zona favorita"),
+    LE("z.pickOpen", "Favorite zones (pick one to open)", "Zones favorites (choisir)", "Zone preferite (scegline una)", "Favoritenzonen (eine wählen)", "Zonas favoritas (elegir una)"),
+    LE("z.pickDel", "Delete favorite (pick one)", "Supprimer favori (choisir)", "Elimina preferito (scegline uno)", "Favorit löschen (wählen)", "Eliminar favorita (elegir una)"),
+    LE("z.saveVideo", "Save zoom video", "Enregistrer vidéo du zoom", "Salva video zoom", "Zoomvideo speichern", "Guardar video del zoom"),
+    LE("z.saveImage", "Save image", "Enregistrer image", "Salva immagine", "Bild speichern", "Guardar imagen"),
+    LE("z.log", "Log / diagnostics", "Journal / diagnostic", "Registro / diagnostica", "Protokoll / Diagnose", "Registro / diagnóstico"),
+    LE("z.lang", "Language", "Langue", "Lingua", "Sprache", "Idioma"),
+    LE("z.sys", "System default", "Système (défaut)", "Sistema (predefinito)", "System (Standard)", "Sistema (predeterminado)"),
+};
+
+static const char *tr(const char *key) {
+    for (size_t i = 0; i < sizeof LTAB / sizeof LTAB[0]; i++)
+        if (!strcmp(LTAB[i].key, key)) {
+            const char *s = LTAB[i].s[LANG_IX];
+            return (s && *s) ? s : LTAB[i].s[0];
+        }
+    return key;
 }
 
 static void settings_path(char *out, size_t n) {
@@ -1006,11 +1234,13 @@ static void save_settings(int wx, int wy) {
                "  \"Single\": %s,\n  \"Julia\": %s,\n"
                "  \"Jcx\": %.17g,\n  \"Jcy\": %.17g,\n"
                "  \"WinX\": %d,\n  \"WinY\": %d,\n"
-               "  \"WinW\": %d,\n  \"WinH\": %d\n}\n",
+               "  \"WinW\": %d,\n  \"WinH\": %d,\n"
+               "  \"Language\": \"%s\"\n}\n",
             MI_AUTO_ON ? "true" : "false", MI_MAN,
             PAL_I, aai,
             PREC_F32 ? "true" : "false",
-            JULIA ? "true" : "false", JCX, JCY, wx, wy, VW, VH);
+            JULIA ? "true" : "false", JCX, JCY, wx, wy, VW, VH,
+            (lang_ix_for_code(LANG) >= 0 || !strcmp(LANG, "auto")) ? LANG : "auto");
     if (fflush(f) != 0 || ferror(f)) {
         fclose(f);
         remove(tm);
@@ -1021,7 +1251,7 @@ static void save_settings(int wx, int wy) {
     /* crash-safe replace (a missing file falls back to defaults) */
     /* crash-safe replace (a missing file falls back to defaults) */
     if (wcommit(tm, path) != 0)
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "settings: cannot save");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.setErr"));
     free(tm);
 }
 
@@ -1056,6 +1286,8 @@ static void load_settings(int *wx, int *wy) {
     if (h < 130) h = 130;
     if (h > 4096) h = 4096;
     *wx = x; *wy = y; VW = w; VH = h;
+    jgets(js, "Language", LANG, sizeof LANG, "auto");
+    lang_resolve();
     free(js);
 }
 
@@ -1201,8 +1433,7 @@ static int fav_pick(char *out, size_t n, const char *title) {
     char names[64][256];
     int nf = fav_list(names, 64);
     if (!nf) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "no favorites yet (Ctrl+D saves the current zone)");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.favNone"));
         printf("favorite: none yet\n");
         return 0;
     }
@@ -1244,12 +1475,11 @@ static void do_fav_save(void) {
     fav_dir(dir, sizeof dir);
     mkpath(dir);
     snprintf(def, sizeof def, "%s/favorite.json", dir);
-    if (!zenity_file(path, sizeof path, 1, "Save favorite zone", def,
+    if (!zenity_file(path, sizeof path, 1, tr("z.saveFav"), def,
                      "--file-filter='Mandelbrot zone | *.json'")) return;
     size_t dl = strlen(dir);
     if (strncmp(path, dir, dl) != 0 || (path[dl] != '/' && path[dl] != 0)) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "favorite must stay inside %.180s", dir);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.favOutside"), dir);
         printf("favorite: outside %s\n", dir);
         return;
     }
@@ -1259,7 +1489,7 @@ static void do_fav_save(void) {
     FILE *f;
     int rc = -1;
     if (!tm) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite: out of memory");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.favOOM"));
         return;
     }
     snprintf(tm, tml, "%s.tmp", path);
@@ -1272,31 +1502,31 @@ static void do_fav_save(void) {
     if (rc != 0) remove(tm);
     free(tm);
     if (rc == 0) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite saved: %.200s",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.favSaved"),
                  path);
         printf("favorite saved: %s\n", path);
     } else {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotWrite"), path);
         printf("favorite: cannot write %s\n", path);
     }
 }
 
 static int do_fav_open(void) {
     char name[256], dir[512], path[1024];
-    if (!fav_pick(name, sizeof name, "Favorite zones (pick one to open)"))
+    if (!fav_pick(name, sizeof name, tr("z.pickOpen")))
         return 0;
     fav_dir(dir, sizeof dir);
     snprintf(path, sizeof path, "%s/%s", dir, name);
     char *js = read_file(path, NULL);
     if (!js) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot read %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotRead"), path);
         printf("favorite: cannot read %s\n", path);
         return 0;
     }
     const char *err = zone_apply(js);
     free(js);
     if (err) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite: %s", err);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.zoneErr"), err);
         printf("favorite: %s (%s)\n", err, path);
         return 0;
     }
@@ -1307,34 +1537,80 @@ static int do_fav_open(void) {
 
 static void do_fav_delete(void) {
     char name[256], dir[512], path[1024];
-    if (!fav_pick(name, sizeof name, "Delete favorite (pick one)")) return;
+    if (!fav_pick(name, sizeof name, tr("z.pickDel"))) return;
     fav_dir(dir, sizeof dir);
     snprintf(path, sizeof path, "%s/%s", dir, name);
     if (remove(path) == 0) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "favorite deleted: %.200s",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.favDeleted"),
                  name);
         printf("favorite deleted: %s\n", path);
     } else {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot delete %.200s",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.favCannotDel"),
                  name);
         printf("favorite: cannot delete %s\n", path);
     }
 }
 
+/* Language picker (SPEC §5.13 View → Language): native zenity radiolist
+ * with a checkmark on the current choice (same pattern as favorites:
+ * raw X11 has no submenus). The choice persists in settings.json and
+ * applies live (menus/toolbar/status/dialogs repaint). */
+static void do_language(void) {
+    char sysrow[64], cmd[2048], line[256];
+    snprintf(sysrow, sizeof sysrow, "%s", tr("z.sys"));
+    const char *rows[6];
+    rows[0] = sysrow;
+    for (int i = 0; i < 5; i++) rows[i + 1] = LANG_AUTON[i];
+    int cur = (!strcmp(LANG, "auto") || !LANG[0]) ? -1 : lang_ix_for_code(LANG);
+    size_t off = (size_t)snprintf(cmd, sizeof cmd,
+        "zenity --list --radiolist --title='%s' "
+        "--column='' --column='%s' ", tr("z.lang"), tr("z.lang"));
+    for (int i = 0; i < 6; i++) {
+        off += (size_t)snprintf(cmd + off, sizeof cmd - off,
+            "%s '%s' ", ((i == 0 && cur < 0) || (i - 1 == cur)) ? "TRUE" : "FALSE",
+            rows[i]);
+        if (off >= sizeof cmd - 64) break;
+    }
+    strncat(cmd, "2>/dev/null", sizeof cmd - strlen(cmd) - 1);
+    FILE *p = popen(cmd, "r");
+    if (!p) return;
+    if (!fgets(line, sizeof line, p)) { pclose(p); return; }
+    pclose(p);
+    /* same "TRUE|<name>" shape as fav_pick: match after the last '|' */
+    char *sel = strrchr(line, '|');
+    sel = sel ? sel + 1 : line;
+    size_t L = strlen(sel);
+    while (L && (sel[L - 1] == '\n' || sel[L - 1] == '\r')) sel[--L] = 0;
+    char code[8] = "";
+    if (!strcmp(sel, sysrow)) snprintf(code, sizeof code, "auto");
+    else {
+        static const char *want[5] = {"en", "fr", "it", "de", "es"};
+        for (int i = 0; i < 5; i++)
+            if (!strcmp(sel, LANG_AUTON[i])) snprintf(code, sizeof code, "%s", want[i]);
+    }
+    if (!code[0]) return; /* no exact match: ignore */
+    if (!strcmp(code, LANG)) return; /* unchanged */
+    snprintf(LANG, sizeof LANG, "%s", code);
+    lang_resolve();
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.langSet"), LANG_AUTON[LANG_IX]);
+    printf("language: %s\n", LANG);
+    show_frame(1);
+}
+
 static int do_zone_load(void) {
     char path[1024];
-    if (!zenity_file(path, sizeof path, 0, "Load zone", NULL,
+    if (!zenity_file(path, sizeof path, 0, tr("z.loadZone"), NULL,
                      "--file-filter='Mandelbrot zone | *.json'")) return 0;
     char *js = read_file(path, NULL);
     if (!js) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot read %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotRead"), path);
         printf("zone: cannot read %s\n", path);
         return 0;
     }
     const char *err = zone_apply(js);
     free(js);
     if (err) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone: %s", err);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.zoneErr"), err);
         printf("zone: %s (%s)\n", err, path);
         return 0;
     }
@@ -1345,7 +1621,7 @@ static int do_zone_load(void) {
 
 static void do_zone_save(void) {
     char path[1024];
-    if (!zenity_file(path, sizeof path, 1, "Save zone", NULL,
+    if (!zenity_file(path, sizeof path, 1, tr("z.saveZone"), "zone.json",
                      "--file-filter='Mandelbrot zone | *.json'")) return;
     char js[512];
     size_t tml = strlen(path) + 5;
@@ -1354,13 +1630,13 @@ static void do_zone_save(void) {
     int rc = -1;
     zone_to_json(js, sizeof js);
     if (!tm) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone: out of memory");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.zoneOOM"));
         return;
     }
     snprintf(tm, tml, "%s.tmp", path);
     f = fopen(tm, "w");
     if (!f) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotWrite"), path);
         printf("zone: cannot write %s\n", path);
         free(tm);
         return;
@@ -1371,28 +1647,45 @@ static void do_zone_save(void) {
     if (rc != 0) remove(tm);
     free(tm);
     if (rc == 0) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "zone saved: %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.zoneSaved"), path);
         printf("zone saved: %s\n", path);
     } else {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotWrite"), path);
         printf("zone: cannot write %s\n", path);
     }
 }
 
-/* --- minimal menu bar (raw X11, no toolkit) --- */
-static const char *MENU_TITLES[4] = {"File", "View", "Generate", "Help"};
-static char MJUL[48] = "Julia mode  (Ctrl+J)";
-static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
-    NULL, "Benchmark...  (Ctrl+B)", NULL, "Quit  (q)"};
-static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
-    NULL, MJUL, "Match screen aspect  (t)", NULL, "Save favorite zone...  (Ctrl+D)",
-    "Favorite zones...", "Delete favorite..."};
-static const char *M_BENCH[] = {"Screenshot...  (s)", "Zoom video...  (v)",
-    "Back to set (&RealTime)"};
-static const char *M_HELP[] = {"About  (F1)", NULL, "Show log / diagnostics...",
-    "Print keys to terminal"};
-static const char **MENUS[4] = {M_FILE, M_VIEW, M_BENCH, M_HELP};
-static const int MENU_N[4] = {6, 9, 3, 4};
+/* --- minimal menu bar (raw X11, no toolkit) ---
+ * SPEC §5.13: titles and items come from the language tables (English
+ * fallback); the Language entry opens a native radiolist picker (same
+ * pattern as favorites: raw X11 has no submenus). */
+static const char *MKEY_FILE[] = {"m.load", "m.save",
+    NULL, "m.bench", NULL, "m.quit"};
+static const char *MKEY_VIEW[] = {"m.back", "m.fwd",
+    NULL, "m.julia", "m.match", NULL, "m.addfav",
+    "m.favs", "m.delfav", "m.lang"};
+static const char *MKEY_GEN[] = {"m.shot", "m.video",
+    "m.backset"};
+static const char *MKEY_HELP[] = {"m.about", NULL, "m.log",
+    "m.printkeys"};
+static const char **MKEYS[4] = {MKEY_FILE, MKEY_VIEW, MKEY_GEN, MKEY_HELP};
+static const int MENU_N[4] = {6, 10, 3, 4};
+static const char *MKEY_TITLE[4] = {"m.file", "m.view", "m.gen", "m.help"};
+
+static const char *title_text(int top) { return tr(MKEY_TITLE[top]); }
+
+/* Text of a menu row (NULL = separator). The Julia row shows the live
+ * on/off state; the static buffer is used immediately by the caller. */
+static const char *menu_text(int top, int idx) {
+    const char *k = MKEYS[top][idx];
+    if (!k) return NULL;
+    if (!strcmp(k, "m.julia")) {
+        static char jb[96];
+        snprintf(jb, sizeof jb, tr("m.julia"), tr(JULIA ? "m.on" : "m.off"));
+        return jb;
+    }
+    return tr(k);
+}
 static int MENU_OPEN = -1;
 static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
@@ -1403,12 +1696,6 @@ enum { T_HOME, T_RESET, T_BENCH, T_MIM, T_MIP, T_MIVAL,
 typedef struct { int x, y, w, h, id; } TRect;
 static TRect TRECS[16];
 static int TRE_N = 0;
-
-/* Julia menu label follows the mode (toolbar toggle, Ctrl+J, menu, zones). */
-static void julia_menu_label(void) {
-    snprintf(MJUL, sizeof MJUL, "Julia mode (%s)  (Ctrl+J)",
-             JULIA ? "on" : "off");
-}
 
 /* Display handles shared with helpers (set once in main). */
 static Display *G_D;
@@ -1748,8 +2035,9 @@ static void shift_frame(int dpx, int dpy) {
 static int menu_dd_w(XFontStruct *fs, int top) {
     int w = 0;
     for (int i = 0; i < MENU_N[top]; i++) {
-        if (!MENUS[top][i]) continue; /* separator row */
-        int iw = fs ? ui_text_width(MENUS[top][i], (int)strlen(MENUS[top][i]), 0) : 40;
+        const char *t = menu_text(top, i);
+        if (!t) continue; /* separator row */
+        int iw = fs ? ui_text_width(t, (int)strlen(t), 0) : 40;
         if (iw > w) w = iw;
     }
     return w + 20;
@@ -1770,12 +2058,13 @@ static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
     XSetForeground(d, gc, COL_TXT);
     int x = 8;
     for (int i = 0; i < 4; i++) {
-        int tw = fs ? ui_text_width(MENU_TITLES[i], (int)strlen(MENU_TITLES[i]), 0) : 40;
+        const char *t = title_text(i);
+        int tw = fs ? ui_text_width(t, (int)strlen(t), 0) : 40;
         TITLE_X[i] = x;
         TITLE_W[i] = tw + 16;
         if (fs)
             ui_draw_text(d, win, gc, x + 8, 19,
-                         MENU_TITLES[i], (int)strlen(MENU_TITLES[i]), COL_TXT, 0);
+                         t, (int)strlen(t), COL_TXT, 0);
         x += TITLE_W[i];
     }
     XDrawLine(d, win, gc, 0, MENU_H - 1, VW, MENU_H - 1);
@@ -1784,7 +2073,6 @@ static void draw_menu(Display *d, Window win, GC gc, XFontStruct *fs) {
 /* Open menu dropdown, painted AFTER the toolbar so it stays on top. */
 static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
     if (MENU_OPEN < 0 || !fs) return;
-    julia_menu_label();
     int n = MENU_N[MENU_OPEN];
     int dx, dw;
     menu_dd_geom(fs, MENU_OPEN, &dx, &dw);
@@ -1796,7 +2084,8 @@ static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
                    (unsigned)dw - 1, (unsigned)(n * MENU_LH + 3));
     XSetForeground(d, gc, COL_TXT);
     for (int i = 0; i < n; i++) {
-        if (!MENUS[MENU_OPEN][i]) { /* separator rule */
+        const char *t = menu_text(MENU_OPEN, i);
+        if (!t) { /* separator rule */
             int yy = MENU_H + i * MENU_LH + MENU_LH / 2;
             ui_draw_text(d, win, gc, dx, yy, "", 0, COL_TXT, 0);
             XSetForeground(d, gc, COL_LINE);
@@ -1805,18 +2094,20 @@ static void draw_menu_drop(Display *d, Window win, GC gc, XFontStruct *fs) {
             continue;
         }
         ui_draw_text(d, win, gc, dx + 10, MENU_H + i * MENU_LH + 16,
-                     MENUS[MENU_OPEN][i],
-                     (int)strlen(MENUS[MENU_OPEN][i]), COL_TXT, 0);
+                     t,
+                     (int)strlen(t), COL_TXT, 0);
     }
 }
 
 static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
+    char l1[64];
+    snprintf(l1, sizeof l1, tr("a.l1"), VERSION_FULL);
     const char *lines[] = {
-        "MandelF linux-c v" VERSION,
-        "Native X11 viewer - same math as generic-python.",
-        "Menu bar on top: File / View / Generate / Help.",
-        "Wheel zoom | click 2x | drag pan | s save | b bench | q quit",
-        "Click or press any key to close.",
+        l1,
+        tr("a.l2"),
+        tr("a.l3"),
+        tr("a.l4"),
+        tr("a.l5"),
     };
     int n = 5, bw = 480, bh = n * 22 + 20;
     int bx = (VW - bw) / 2, by = (VH - bh) / 2;
@@ -1843,8 +2134,7 @@ static void draw_status(Display *d, Window win, GC gc, XFontStruct *fs) {
     XDrawLine(d, win, gc, 0, VH - STATUS_H, VW, VH - STATUS_H);
     XSetForeground(d, gc, COL_TXT);
     if (fs) {
-        const char *msg = STATUS_MSG[0] ? STATUS_MSG :
-            "Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save";
+        const char *msg = STATUS_MSG[0] ? STATUS_MSG : tr("s.hint");
         ui_draw_text(d, win, gc, 8, VH - 7, msg, (int)strlen(msg), COL_TXT, 0);
     }
 }
@@ -1871,7 +2161,7 @@ static void request_view(void) {
     BENCH_RUN = 0;
     SAVE_RUN = 0;
     busy_on();
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Computing %dx%d...",
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.comp"),
              VW, VH);
     pthread_mutex_lock(&WMTX);
     W_GEN++;
@@ -1931,7 +2221,7 @@ static void request_save(int sw, int sh, int saa, int sfmt,
     snprintf(SAVE_PATH, sizeof SAVE_PATH, "%s", path);
     SAVE_MSG[0] = 0;
     busy_on();
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Saving %dx%d AA%dx...",
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.saving"),
              sw, sh, saa);
     printf("save: rendering %dx%d AA%dx -> %s\n", sw, sh, saa, path);
     pthread_mutex_lock(&WMTX);
@@ -1978,8 +2268,7 @@ static void request_anim(void) {
     double scale = HALF * 2.0;
     double full = fit_half() * 2.0;
     if (full / scale < 2.0) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "Already at the full set: frame a zone first.");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.already"));
         printf("home: already at full set\n");
         return;
     }
@@ -2004,7 +2293,7 @@ static void request_anim(void) {
 static void request_video(int frames, int fps, int saa, const char *path) {
     JOB_ACTIVE = 1;
     busy_on();
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Video 0/%d...", frames);
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.video"), frames);
     printf("video: rendering %d frames %dx%d AA%dx %dfps -> %s\n",
            frames, VW, VH, saa, fps, path);
     pthread_mutex_lock(&WMTX);
@@ -2027,13 +2316,12 @@ static void do_save_video(void) {
     double scale = HALF * 2.0;
     double full = fit_half() * 2.0;
     if (full / scale < 2.0) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "Already at the full set: frame a zone first.");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.already"));
         printf("video: already at full set\n");
         return;
     }
     char path[1024];
-    if (!zenity_file(path, sizeof path, 1, "Save zoom video",
+    if (!zenity_file(path, sizeof path, 1, tr("z.saveVideo"),
                      "mandelf-zoom.mp4",
                      "--file-filter='MP4 video | *.mp4' "
                      "--file-filter='All files | *'")) return;
@@ -2048,9 +2336,16 @@ static void do_save_video(void) {
 static int do_fav_open(void);
 static void do_fav_save(void);
 static void do_fav_delete(void);
+static void do_language(void);
 static void do_show_log(void);
 
 static void menu_run(int top, int idx, int *need, int *done) {
+    /* The menu must be gone BEFORE the action runs: several actions open
+     * blocking native dialogs (zenity) and the dropdown would stay painted
+     * behind them until the next repaint. */
+    MENU_OPEN = -1;
+    POP_OPEN = 0;
+    show_frame(1);
     if (top == 0) {
         if (idx == 0) { if (do_zone_load()) *need = 1; }
         else if (idx == 1) do_zone_save();
@@ -2064,6 +2359,7 @@ static void menu_run(int top, int idx, int *need, int *done) {
         else if (idx == 6) do_fav_save();
         else if (idx == 7) { if (do_fav_open()) *need = 1; }
         else if (idx == 8) do_fav_delete();
+        else if (idx == 9) { do_language(); *need = 1; }
     } else if (top == 2) {
         if (idx == 0) do_save_image();
         else if (idx == 1) do_save_video();
@@ -2076,9 +2372,8 @@ static void menu_run(int top, int idx, int *need, int *done) {
                          sym_view(CY, JULIA, JCY));
                 int rc = save_ppm("mandelf-shot.ppm", fb, w, h);
                 printf("shot mandelf-shot.ppm (%s)\n", rc ? "FAILED" : "ok");
-                snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                         "shot mandelf-shot.ppm (%s)",
-                         rc ? "FAILED" : "ok");
+                snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.shot"),
+                         "mandelf-shot.ppm", rc ? "FAILED" : "ok");
                 free(fb);
             }
         }
@@ -2151,28 +2446,28 @@ static void draw_toolbar(Display *d, Window win, GC gc, XFontStruct *fs) {
     int y0 = MENU_H + 4, y1 = MENU_H + 34, x;
     /* row 0: actions + iterations + palette + AA */
     x = 8;
-    x += tbtn(d, win, gc, fs, x, y0, "Home", 0, T_HOME) + 6;
-    x += tbtn(d, win, gc, fs, x, y0, "Reset", 0, T_RESET) + 6;
-    x += tbtn(d, win, gc, fs, x, y0, "Benchmark", 0, T_BENCH) + 12;
-    x += tlabel(d, win, gc, fs, x, y0, "Iter:") + 2;
+    x += tbtn(d, win, gc, fs, x, y0, tr("t.home"), 0, T_HOME) + 6;
+    x += tbtn(d, win, gc, fs, x, y0, tr("t.reset"), 0, T_RESET) + 6;
+    x += tbtn(d, win, gc, fs, x, y0, tr("t.bench"), 0, T_BENCH) + 12;
+    x += tlabel(d, win, gc, fs, x, y0, tr("t.iter")) + 2;
     x += tbtn(d, win, gc, fs, x, y0, "-", 0, T_MIM) + 4;
     x += tbtn(d, win, gc, fs, x, y0, itl, 0, T_MIVAL) + 4;
     x += tbtn(d, win, gc, fs, x, y0, "+", 0, T_MIP) + 12;
-    x += tlabel(d, win, gc, fs, x, y0, "Pal:") + 2;
+    x += tlabel(d, win, gc, fs, x, y0, tr("t.pal")) + 2;
     x += tbtn(d, win, gc, fs, x, y0, PAL_NAMES[PAL_I], 0, T_PAL) + 12;
-    x += tlabel(d, win, gc, fs, x, y0, "AA:") + 2;
+    x += tlabel(d, win, gc, fs, x, y0, tr("t.aa")) + 2;
     x += tbtn(d, win, gc, fs, x, y0, aal, 0, T_AA) + 6;
     /* row 1: engine + precision (CPU f64 only; rest shown disabled) */
     x = 8;
-    x += tlabel(d, win, gc, fs, x, y1, "Engine:") + 2;
-    x += tradio(d, win, gc, fs, x, y1, "CPU", 1, 0, -1) + 6;
-    x += tradio(d, win, gc, fs, x, y1, "GPU (n/a)", 0, 1, T_GPU) + 12;
-    x += tlabel(d, win, gc, fs, x, y1, "Prec:") + 2;
+    x += tlabel(d, win, gc, fs, x, y1, tr("t.engine")) + 2;
+    x += tradio(d, win, gc, fs, x, y1, tr("t.cpu"), 1, 0, -1) + 6;
+    x += tradio(d, win, gc, fs, x, y1, tr("t.gpu"), 0, 1, T_GPU) + 12;
+    x += tlabel(d, win, gc, fs, x, y1, tr("t.prec")) + 2;
     x += tradio(d, win, gc, fs, x, y1, "32", PREC_F32, 0, T_P32) + 6;
     x += tradio(d, win, gc, fs, x, y1, "64", !PREC_F32, 0, T_P64) + 12;
     {
-        char jl[16];
-        snprintf(jl, sizeof jl, "Julia: %s", JULIA ? "on" : "off");
+        char jl[32];
+        snprintf(jl, sizeof jl, tr("t.julia"), tr(JULIA ? "m.on" : "m.off"));
         x += tbtn(d, win, gc, fs, x, y1, jl, 0, T_JULIA) + 6;
     }
     XSetForeground(d, gc, COL_LINE);
@@ -2442,7 +2737,7 @@ static void bench_job(int gen, int pal, int f32) {
     unsigned char *tmp = malloc((size_t)bw * bh * 3);
     if (!tmp) {
         pthread_mutex_lock(&WMTX);
-        snprintf(W_RES, sizeof W_RES, "bench: out of memory");
+        snprintf(W_RES, sizeof W_RES, "%s", tr("s.saveOOM"));
         pthread_mutex_unlock(&WMTX);
         notify(4, 0, 0);
         return;
@@ -2467,9 +2762,8 @@ static void bench_job(int gen, int pal, int f32) {
     pthread_mutex_lock(&WMTX);
     int cur = (W_GEN == gen);
     if (cur) {
-        snprintf(W_RES, sizeof W_RES,
-                 "bench: %d frames %dx%d mi=%d in %.1fs = %.3f Mpixel/s%s",
-                 fr, bw, bh, bmi, el, rps, W_CANCEL ? " (cancelled)" : "");
+        snprintf(W_RES, sizeof W_RES, tr("s.benchRes"),
+                 fr, bw, bh, bmi, el, rps, W_CANCEL ? tr("s.cancelled") : "");
         W_BFRAMES = fr; W_BSECS = el; W_BRPS = rps; W_BF32 = f32;
     }
     pthread_mutex_unlock(&WMTX);
@@ -2500,7 +2794,7 @@ static void save_job(int gen, double cx, double cy, double half,
     if (!priv) {
         pthread_mutex_lock(&WMTX);
         int cur = (W_GEN == gen);
-        if (cur) snprintf(W_RES, sizeof W_RES, "save: out of memory");
+        if (cur) snprintf(W_RES, sizeof W_RES, "%s", tr("s.saveOOM"));
         pthread_mutex_unlock(&WMTX);
         if (cur) notify(10, 0, 0);
         return;
@@ -2533,13 +2827,15 @@ static void save_job(int gen, double cx, double cy, double half,
     cancelled = W_CANCEL && cur;
     if (cur) {
         if (rc == 0)
-            snprintf(W_RES, sizeof W_RES, "saved %.180s %dx%d AA%dx",
+            snprintf(W_RES, sizeof W_RES, tr("s.saved"),
                      spath, sw, sh, saa);
+        else if (rc == -2) /* built without libjpeg: explain, not FAILED */
+            snprintf(W_RES, sizeof W_RES, "%s", tr("s.jpgNeed"));
         else if (cancelled || !ok)
-            snprintf(W_RES, sizeof W_RES, "save %dx%d AA%dx cancelled",
+            snprintf(W_RES, sizeof W_RES, tr("s.saveCancel"),
                      sw, sh, saa);
         else
-            snprintf(W_RES, sizeof W_RES, "save %dx%d AA%dx FAILED",
+            snprintf(W_RES, sizeof W_RES, tr("s.saveFail"),
                      sw, sh, saa);
     }
     pthread_mutex_unlock(&WMTX);
@@ -2683,7 +2979,7 @@ static void video_job(int gen, double cx, double cy, double half,
     if (!mkdtemp(dir)) {
         pthread_mutex_lock(&WMTX);
         int cur = (W_GEN == gen);
-        if (cur) snprintf(W_RES, sizeof W_RES, "video: cannot make temp dir");
+        if (cur) snprintf(W_RES, sizeof W_RES, "%s", tr("s.videoTmp"));
         pthread_mutex_unlock(&WMTX);
         if (cur) notify(12, 0, 0);
         return;
@@ -2701,8 +2997,7 @@ static void video_job(int gen, double cx, double cy, double half,
         if (!have_ffmpeg()) {
             pthread_mutex_lock(&WMTX);
             if (W_GEN == gen)
-                snprintf(W_RES, sizeof W_RES,
-                         "video: ffmpeg missing, PNGs kept in %s", dir);
+                snprintf(W_RES, sizeof W_RES, tr("s.videoNoFF"), dir);
             pthread_mutex_unlock(&WMTX);
             printf("save: %s\n", cur ? W_RES : "superseded");
             if (cur) notify(12, 0, 0);
@@ -2715,12 +3010,10 @@ static void video_job(int gen, double cx, double cy, double half,
         cancelled = W_CANCEL && cur;
         if (cur) {
             if (arc == 0)
-                snprintf(W_RES, sizeof W_RES,
-                         "video: %d frames %dx%d AA%dx %dfps -> %.180s",
+                snprintf(W_RES, sizeof W_RES, tr("s.videoDone"),
                          frames, sw, sh, saa, fps, spath);
             else
-                snprintf(W_RES, sizeof W_RES,
-                         "video FAILED (PNGs kept in %s): %.160s", dir, err);
+                snprintf(W_RES, sizeof W_RES, tr("s.videoFail"), dir, err);
         }
         pthread_mutex_unlock(&WMTX);
         printf("save: %s\n", cur ? W_RES : "superseded");
@@ -2740,7 +3033,7 @@ static void video_job(int gen, double cx, double cy, double half,
     cur = (W_GEN == gen);
     cancelled = W_CANCEL && cur;
     if (cur && rc != 0)
-        snprintf(W_RES, sizeof W_RES, "video %dx%d %dfps cancelled",
+        snprintf(W_RES, sizeof W_RES, tr("s.videoCancel"),
                  sw, sh, fps);
     pthread_mutex_unlock(&WMTX);
     printf("save: %s\n", cur ? W_RES : "superseded");
@@ -2952,7 +3245,7 @@ static void on_notify(long code, long p1, long p2) {
         pthread_mutex_lock(&WMTX);
         dd = W_PROG_D; tt = W_PROG_T;
         pthread_mutex_unlock(&WMTX);
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "Computing %dx%d... %d%%",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.compP"),
                  VW, VH, tt ? 100 * dd / tt : 0);
         if (now_ms() - LAST_PAINT >= 80) show_frame(1);
     } else if (code == 2) { /* view done: gen in p1, render ms in p2 */
@@ -2966,15 +3259,16 @@ static void on_notify(long code, long p1, long p2) {
         char aas[16] = "";
         if (AA > 1) snprintf(aas, sizeof aas, " AA%dx", AA);
         char jul[64] = "";
-        if (JULIA) snprintf(jul, sizeof jul, " | Julia c=%+.6f %+.6fi",
+        if (JULIA) snprintf(jul, sizeof jul, tr("s.juliaC"),
                             JCX, JCY);
         snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "Center %+.6f %+.6fi | width %.2E | iter %d%s | %s%s | engine CPU-%s%s%s",
-                 CX, CY, HALF * 2.0, mi,
-                 MI_AUTO_ON ? " (auto)" : "",
-                 PAL_NAMES[PAL_I], aas,
+                 "%s %+.6f %+.6fi | %s %.2E | %s %d%s | %s%s | %s CPU-%s%s%s",
+                 tr("s.center"), CX, CY, tr("s.width"), HALF * 2.0,
+                 tr("s.iter"), mi,
+                 MI_AUTO_ON ? tr("s.auto") : "",
+                 PAL_NAMES[PAL_I], aas, tr("s.engineW"),
                  PREC_F32 ? "float" : "double",
-                 (PREC_F32 && HALF * 2.0 < 1e-3) ? " [beyond float!]" : "",
+                 (PREC_F32 && HALF * 2.0 < 1e-3) ? tr("s.beyond") : "",
                  jul);
         char title[256];
         snprintf(title, sizeof title,
@@ -2986,9 +3280,8 @@ static void on_notify(long code, long p1, long p2) {
         XStoreName(G_D, G_WIN, title);
         show_frame(1);
     } else if (code == 3) { /* bench progress: frames in p1 */
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "bench 960x540 mi=%d: frame %ld...",
-                 auto_mi(5.226737155905588e-05), p1);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.benchProg"),
+                 auto_mi(5.226737155905588e-05), (int)p1);
         if (now_ms() - LAST_PAINT >= 80) show_frame(1);
         if (BW) paint_bench_dialog();
     } else if (code == 4) { /* bench done */
@@ -3007,13 +3300,12 @@ static void on_notify(long code, long p1, long p2) {
         show_frame(1);
         if (BW) paint_bench_dialog();
     } else if (code == 5) { /* anim frame i/N */
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "Back to set %ld/%ld... (Esc to stop)", p1, p2);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.backProg"),
+                 (int)p1, (int)p2);
         show_frame(1);
     } else if (code == 6) { /* anim done: p1 = user-cancelled */
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s",
-                 p1 ? "Back to set interrupted (Esc)." :
-                      "Back to set done.");
+                 p1 ? tr("s.backInt") : tr("s.backDone"));
         printf("home: %s\n", p1 ? "cancelled" : "done");
         alogf("home: %s", p1 ? "cancelled" : "done");
         JOB_ACTIVE = 0;
@@ -3026,7 +3318,7 @@ static void on_notify(long code, long p1, long p2) {
         pthread_mutex_lock(&WMTX);
         dd = W_PROG_D; tt = W_PROG_T;
         pthread_mutex_unlock(&WMTX);
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "Saving %dx%d AA%dx... %d%%",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.savingP"),
                  SAVE_W, SAVE_H, SAVE_AA, tt ? 100 * dd / tt : 0);
         if (SW) paint_save_dialog();
     } else if (code == 10) { /* save-file done (or cancelled) */
@@ -3041,8 +3333,8 @@ static void on_notify(long code, long p1, long p2) {
         busy_off();
         if (SW) paint_save_dialog();
     } else if (code == 11) { /* video frame progress: p1=i, p2=n */
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "Video frame %ld/%ld... (Esc to stop)", p1, p2);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.videoFrame"),
+                 (int)p1, (int)p2);
         if (now_ms() - LAST_PAINT >= 80) show_frame(1);
     } else if (code == 12) { /* video done (p1 = user-cancelled) */
         pthread_mutex_lock(&WMTX);
@@ -3088,8 +3380,7 @@ static void tool_run(int id, int *need) {
         MI_AUTO_ON = 0; *need = 1; break;
     case T_MIVAL: MI_AUTO_ON = !MI_AUTO_ON; *need = 1; break;
     case T_GPU:
-        snprintf(STATUS_MSG, sizeof STATUS_MSG,
-                 "GPU engine n/a in linux-c (CPU only).");
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.gpuNA"));
         printf("toolbar: GPU engine not available.\n");
         break;
     case T_P32: PREC_F32 = 1; *need = 1; break;
@@ -3123,7 +3414,7 @@ static void bench_csv_append(void) {
     if (t) fclose(t);
     FILE *f = fopen(path, "a");
     if (!f) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "cannot write %.200s", path);
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.cannotWrite"), path);
         return;
     }
     if (is_new)
@@ -3135,7 +3426,7 @@ static void bench_csv_append(void) {
     fprintf(f, "%s,CPU,%s,%s,1,%d,%.2f,%.1f\n", ts, LR_DEV,
             LR_F32 ? "32-bit" : "64-bit", LR_FR, LR_SECS, LR_RPS);
     fclose(f);
-    snprintf(STATUS_MSG, sizeof STATUS_MSG, "bench row saved: %.200s", path);
+    snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.benchRow"), path);
 }
 
 typedef struct { char label[96]; double best; int n; } HBar;
@@ -3221,12 +3512,10 @@ static void paint_bench_dialog(void) {
     XSetForeground(d, gc, 0x000000);
     if (fs) {
         char l1[256], l2[256];
-        snprintf(l1, sizeof l1,
-                 "Standard workload: 960x540 1x AA = 518400 samples,");
-        snprintf(l2, sizeof l2,
-                 "10915 max iter, scale 1.0453474311811176e-04, CPU %s - min 8 s.",
-                 PREC_F32 ? "32-bit" : "64-bit");
-        ui_draw_centered(d, BPIX, gc, "Benchmark", 22, BD_W, COL_TXT, 1);
+        snprintf(l1, sizeof l1, "%s", tr("b.work1"));
+        snprintf(l2, sizeof l2, tr("b.work2"),
+                 PREC_F32 ? tr("b.32") : tr("b.64"));
+        ui_draw_centered(d, BPIX, gc, tr("b.title"), 22, BD_W, COL_TXT, 1);
         ui_draw_text(d, BPIX, gc, 12, 40, l1, (int)strlen(l1), 0x000000, 0);
         ui_draw_text(d, BPIX, gc, 12, 56, l2, (int)strlen(l2), 0x000000, 0);
     }
@@ -3245,28 +3534,35 @@ static void paint_bench_dialog(void) {
         XFillRectangle(d, BPIX, gc, 71, 77, 479, 269);
         XSetForeground(d, gc, 0x000000);
         if (fs) {
-            const char *w = "rendering preview...";
-            ui_draw_text(d, BPIX, gc, 71 + 240 - 9 * 5, 77 + 135, w,
+            char rp[64];
+            snprintf(rp, sizeof rp, "%s", tr("b.rendering"));
+            const char *w = rp;
+            int ww = ui_text_width(w, (int)strlen(w), 0);
+            ui_draw_text(d, BPIX, gc, 71 + (479 - ww) / 2, 77 + 135, w,
                          (int)strlen(w), 0x000000, 0);
         }
     }
     if (fs) {
         char pg[160], rs[256];
         if (BENCH_RUN)
-            snprintf(pg, sizeof pg, "measuring...");
+            snprintf(pg, sizeof pg, "%s", tr("b.measuring"));
         else if (HAVE_RESULT)
-            snprintf(pg, sizeof pg, "done.");
+            snprintf(pg, sizeof pg, "%s", tr("b.doneW"));
         else
-            snprintf(pg, sizeof pg, "ready.");
+            snprintf(pg, sizeof pg, "%s", tr("b.ready"));
         ui_draw_text(d, BPIX, gc, 12, 368, pg, (int)strlen(pg), 0x000000, 0);
         if (HAVE_RESULT) {
             snprintf(rs, sizeof rs, "%.1f Mpixel/s - %d frames 960x540 AA1x in %.2f s on %.100s (%s)",
                      LR_RPS, LR_FR, LR_SECS, LR_DEV,
-                     LR_F32 ? "32-bit" : "64-bit");
+                     LR_F32 ? tr("b.32") : tr("b.64"));
             ui_draw_text(d, BPIX, gc, 12, 388, rs, (int)strlen(rs), 0x000000, 0);
         }
-        ui_draw_text(d, BPIX, gc, 12, 420, "Confronto prestazioni (MPixel/s)",
-                     32, 0x000000, 0);
+        {
+            char ch[64];
+            snprintf(ch, sizeof ch, "%s", tr("b.chart"));
+            ui_draw_text(d, BPIX, gc, 12, 420, ch,
+                         (int)strlen(ch), 0x000000, 0);
+        }
     }
     /* history chart: windows-c reference bars + local bests + current */
     {
@@ -3302,8 +3598,10 @@ static void paint_bench_dialog(void) {
             }
         }
         if (HAVE_RESULT && nb < 20) {
-            snprintf(bars[nb].label, sizeof bars[nb].label,
-                     "Risultato (CPU %s)", LR_F32 ? "32-bit" : "64-bit");
+            char curLab[96];
+            snprintf(curLab, sizeof curLab, tr("b.cur"),
+                     LR_F32 ? tr("b.32") : tr("b.64"));
+            snprintf(bars[nb].label, sizeof bars[nb].label, "%s", curLab);
             bars[nb].best = LR_RPS;
             bars[nb].n = 1;
             is_gpu[nb] = 0;
@@ -3324,12 +3622,15 @@ static void paint_bench_dialog(void) {
         int rows = nb < 8 ? nb : 8;
         if (HAVE_RESULT) {
             /* current result always visible, even scaled off */
+            char curLab[96];
+            snprintf(curLab, sizeof curLab, tr("b.cur"),
+                     LR_F32 ? tr("b.32") : tr("b.64"));
             int k;
             for (k = 0; k < rows; k++)
-                if (!strncmp(bars[k].label, "Risultato", 9)) break;
+                if (!strcmp(bars[k].label, curLab)) break;
             if (k == rows) {
                 snprintf(bars[rows - 1].label, sizeof bars[rows - 1].label,
-                         "Risultato (CPU %s)", LR_F32 ? "32-bit" : "64-bit");
+                         "%s", curLab);
                 bars[rows - 1].best = LR_RPS;
                 is_gpu[rows - 1] = 0;
             }
@@ -3338,7 +3639,10 @@ static void paint_bench_dialog(void) {
             int y = 434 + i * 24;
             int bw = (int)(bars[i].best * sc);
             if (bw < 2 && bars[i].best > 0) bw = 2; /* always visible */
-            int is_cur = !strncmp(bars[i].label, "Risultato", 9);
+            char curLab[96];
+            snprintf(curLab, sizeof curLab, tr("b.cur"),
+                     LR_F32 ? tr("b.32") : tr("b.64"));
+            int is_cur = HAVE_RESULT && !strcmp(bars[i].label, curLab);
             XSetForeground(d, gc, is_cur ? COL_ACCENT :
                              (is_gpu[i] ? 0xE27E22 : 0x708090));
             XFillRectangle(d, BPIX, gc, 210, y, (unsigned)bw, 16);
@@ -3359,11 +3663,11 @@ static void paint_bench_dialog(void) {
     }
     {
         int x = 20;
-        x += bbtn(d, BPIX, gc, fs, x, 648, BENCH_RUN ? "Cancel" : "Start",
+        x += bbtn(d, BPIX, gc, fs, x, 648, BENCH_RUN ? tr("b.cancel") : tr("b.start"),
                   0, !BENCH_RUN, BB_START) + 10;
-        x += bbtn(d, BPIX, gc, fs, x, 648, "Save CSV", !HAVE_RESULT, 0,
+        x += bbtn(d, BPIX, gc, fs, x, 648, tr("b.csv"), !HAVE_RESULT, 0,
                   BB_CSV) + 10;
-        bbtn(d, BPIX, gc, fs, 490, 648, "Close", 0, 0, BB_CLOSE);
+        bbtn(d, BPIX, gc, fs, 490, 648, tr("b.close"), 0, 0, BB_CLOSE);
     }
     XCopyArea(d, BPIX, BW, gc, 0, 0, BD_W, BD_H, 0, 0);
     XFlush(d);
@@ -3481,25 +3785,25 @@ static void save_size_label(char *out, size_t n) {
     int dw, dh;
     save_4k_display(&dw, &dh);
     if (SAVE_W == dw && SAVE_H == dh)
-        snprintf(out, n, "Schermo 4K %dx%d", dw, dh);
+        snprintf(out, n, tr("d.disp4k"), dw, dh);
     else if (SAVE_W == VW && SAVE_H == VH)
-        snprintf(out, n, "Vista corrente %dx%d", VW, VH);
+        snprintf(out, n, tr("d.curview"), VW, VH);
     else {
         size_t i;
         for (i = 0; i < sizeof SAVE_SIZES / sizeof SAVE_SIZES[0]; i++)
             if (SAVE_SIZES[i].w == SAVE_W && SAVE_SIZES[i].h == SAVE_H) break;
         if (i < sizeof SAVE_SIZES / sizeof SAVE_SIZES[0])
-            snprintf(out, n, "%s", SAVE_SIZES[i].label);
+            save_preset_label(out, n, i);
         else
-            snprintf(out, n, "Custom %dx%d", SAVE_W, SAVE_H);
+            snprintf(out, n, tr("d.custom"), SAVE_W, SAVE_H);
     }
 }
 
 static void save_aa_label(char *out, size_t n) {
     if (SAVE_AA == AA)
-        snprintf(out, n, "Come vista (AA%dx)", AA);
+        snprintf(out, n, tr("d.asview"), AA);
     else if (SAVE_AA == 1)
-        snprintf(out, n, "AA 1x (off)");
+        snprintf(out, n, "%s", tr("d.off"));
     else
         snprintf(out, n, "AA %dx", SAVE_AA);
 }
@@ -3550,12 +3854,12 @@ static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
             if (i == 0) {
                 int dw, dh;
                 save_4k_display(&dw, &dh);
-                snprintf(lb, sizeof lb, "Schermo 4K %dx%d", dw, dh);
+                snprintf(lb, sizeof lb, tr("d.disp4k"), dw, dh);
             }
-            else snprintf(lb, sizeof lb, "%s", SAVE_SIZES[i - 1].label);
+            else save_preset_label(lb, sizeof lb, (size_t)(i - 1));
         } else {
-            if (i == 0) snprintf(lb, sizeof lb, "Come vista (AA%dx)", AA);
-            else if (i == 1) snprintf(lb, sizeof lb, "AA 1x (off)");
+            if (i == 0) snprintf(lb, sizeof lb, tr("d.asview"), AA);
+            else if (i == 1) snprintf(lb, sizeof lb, "%s", tr("d.off"));
             else snprintf(lb, sizeof lb, "AA %dx", 1 << i);
         }
         ui_draw_text(d, SPIX, gc, bx + 8, by + i * SPOP_ROWH + 16,
@@ -3614,8 +3918,8 @@ static void paint_save_dialog(void) {
             char l1[160], l2[64];
             const char *base = strrchr(SAVE_PATH, '/');
             base = base ? base + 1 : SAVE_PATH;
-            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
-            snprintf(l1, sizeof l1, "Rendering %dx%d AA%dx -> %.80s",
+            ui_draw_centered(d, SPIX, gc, tr("d.title"), 22, SD_W, COL_TXT, 1);
+            snprintf(l1, sizeof l1, tr("d.rendering"),
                      SAVE_W, SAVE_H, SAVE_AA, base);
             ui_draw_text(d, SPIX, gc, 12, 52, l1, (int)strlen(l1), 0x000000, 0);
             int dd, tt, pct;
@@ -3633,19 +3937,19 @@ static void paint_save_dialog(void) {
                                (unsigned)(398 * pct / 100), 16);
             }
             XSetForeground(d, gc, COL_TXT);
-            snprintf(l2, sizeof l2, "%d%% (Esc cancels)", pct);
+            snprintf(l2, sizeof l2, tr("d.pct"), pct);
             ui_draw_text(d, SPIX, gc, 12, 114, l2, (int)strlen(l2), 0x000000, 0);
         }
         SB[0].x = SD_W / 2 - 30; SB[0].y = 216;
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
         SB[1].w = 0;
         SB[2].w = 0;
-        save_dlg_button(d, gc, fs, &SB[0], "Cancel", 0);
+        save_dlg_button(d, gc, fs, &SB[0], tr("b.cancel"), 0);
     } else if (SAVE_MSG[0]) {
         /* done phase: result + Close */
         if (fs) {
             char l2[200];
-            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
+            ui_draw_centered(d, SPIX, gc, tr("d.title"), 22, SD_W, COL_TXT, 1);
             snprintf(l2, sizeof l2, "%.110s", SAVE_MSG);
             ui_draw_text(d, SPIX, gc, 12, 84, l2, (int)strlen(l2), 0x000000, 0);
         }
@@ -3653,40 +3957,54 @@ static void paint_save_dialog(void) {
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
         SB[1].w = 0;
         SB[2].w = 0;
-        save_dlg_button(d, gc, fs, &SB[0], "Close", 0);
+        save_dlg_button(d, gc, fs, &SB[0], tr("b.close"), 0);
     } else {
         /* options phase: size + AA + file name, Save/Cancel */
         if (fs) {
             char lb[64], info[160];
             double mp = (double)SAVE_W * SAVE_H *
                         SAVE_AA * SAVE_AA / 1e6;
-            ui_draw_centered(d, SPIX, gc, "Save image", 22, SD_W, COL_TXT, 1);
-            ui_draw_text(d, SPIX, gc, 12, 67, "Size:", 5, 0x000000, 0);
+            ui_draw_centered(d, SPIX, gc, tr("d.title"), 22, SD_W, COL_TXT, 1);
+            {
+                char tsize[32];
+                snprintf(tsize, sizeof tsize, "%s", tr("d.size"));
+                ui_draw_text(d, SPIX, gc, 12, 67, tsize, (int)strlen(tsize), 0x000000, 0);
+            }
             save_size_label(lb, sizeof lb);
             save_button(d, gc, fs, &SBR, lb);
-            ui_draw_text(d, SPIX, gc, 12, 99, "AA:", 3, 0x000000, 0);
+            {
+                char taa[32];
+                snprintf(taa, sizeof taa, "%s", tr("d.aa"));
+                ui_draw_text(d, SPIX, gc, 12, 99, taa, (int)strlen(taa), 0x000000, 0);
+            }
             save_aa_label(lb, sizeof lb);
             save_button(d, gc, fs, &ABR, lb);
-            ui_draw_text(d, SPIX, gc, 12, 131, "File:", 5, 0x000000, 0);
+            {
+                char tfile[32];
+                snprintf(tfile, sizeof tfile, "%s", tr("d.file"));
+                ui_draw_text(d, SPIX, gc, 12, 131, tfile, (int)strlen(tfile), 0x000000, 0);
+            }
             save_button(d, gc, fs, &ENR, NULL);
             save_entry_text(d, gc, fs);
             SB[2].x = 368; SB[2].y = 114;
             SB[2].w = 80; SB[2].h = 24; SB[2].id = SS_BROWSE;
-            save_dlg_button(d, gc, fs, &SB[2], "Browse", 0);
-            snprintf(info, sizeof info,
-                     "%dx%d AA%dx = %.1f MPixel samples - fmt by extension",
+            save_dlg_button(d, gc, fs, &SB[2], tr("d.browse"), 0);
+            snprintf(info, sizeof info, tr("d.info"),
                      SAVE_W, SAVE_H, SAVE_AA, mp);
             ui_draw_text(d, SPIX, gc, 12, 168, info, (int)strlen(info), 0x000000, 0);
-            ui_draw_text(d, SPIX, gc, 12, 188, "Return = Save, Esc = Cancel",
-                         24, 0x000000, 0);
+            {
+                char dh[64];
+                snprintf(dh, sizeof dh, "%s", tr("d.hint"));
+                ui_draw_text(d, SPIX, gc, 12, 188, dh, (int)strlen(dh), 0x000000, 0);
+            }
         }
         save_pop_paint(d, gc, fs); /* dropdown on top */
         SB[0].x = 90; SB[0].y = 220;
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_GO;
         SB[1].x = 370; SB[1].y = 220;
         SB[1].w = 66; SB[1].h = 26; SB[1].id = SS_CLOSE;
-        save_dlg_button(d, gc, fs, &SB[0], "Save", 1);
-        save_dlg_button(d, gc, fs, &SB[1], "Cancel", 0);
+        save_dlg_button(d, gc, fs, &SB[0], tr("d.save"), 1);
+        save_dlg_button(d, gc, fs, &SB[1], tr("b.cancel"), 0);
     }
     XCopyArea(d, SPIX, SW, gc, 0, 0, SD_W, SD_H, 0, 0);
     XFlush(d);
@@ -3738,7 +4056,7 @@ static int save_btn_hit(TRect *r, int px, int py) {
 /* Browse: native file picker for WHERE (folder + name); fills the box. */
 static void save_browse(void) {
     char path[1024];
-    if (!zenity_file(path, sizeof path, 1, "Save image",
+    if (!zenity_file(path, sizeof path, 1, tr("z.saveImage"),
                      SAVE_NAME[0] ? SAVE_NAME : "mandelf.png",
                      "--file-filter='PNG image | *.png' "
                      "--file-filter='JPEG image | *.jpg *.jpeg' "
@@ -3752,7 +4070,7 @@ static void do_show_log(void) {
     const char *path = "/tmp/mandelf-log.txt";
     FILE *f = fopen(path, "w");
     if (!f) {
-        snprintf(STATUS_MSG, sizeof STATUS_MSG, "log: cannot write %s",
+        snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.logErr"),
                  path);
         return;
     }
@@ -3761,7 +4079,7 @@ static void do_show_log(void) {
     char ts[32] = "?";
     if (lt) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", lt);
     fprintf(f, "MandelF linux-c v%s  %s\n",
-            VERSION, ts);
+            VERSION_FULL, ts);
     fprintf(f, "threads=%d endian=%s\n", ncpu(),
             (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) ? "little" : "big");
     fprintf(f, "saved settings: palette=%s AA=%dx iter=%s%d prec=%s julia=%s",
@@ -3775,10 +4093,12 @@ static void do_show_log(void) {
     pthread_mutex_unlock(&ALMTX);
     fclose(f);
     char cmd[1120];
+    char logtitle[64];
+    snprintf(logtitle, sizeof logtitle, "%s", tr("z.log"));
     snprintf(cmd, sizeof cmd,
-             "zenity --text-info --title='Log / diagnostics' "
+             "zenity --text-info --title='%s' "
              "--filename='%s' --width=720 --height=480 2>/dev/null",
-             path);
+             logtitle, path);
     int rc = system(cmd);
     (void)rc;
     remove(path);
@@ -3872,15 +4192,15 @@ int main(int argc, char **argv) {
     /* Headless modes (no X needed) */
     if (argc >= 2 && !strcmp(argv[1], "--diag")) {
         printf("MandelF linux-c v%s\ndiag: cpu-threads=%d endian=%s\n",
-               VERSION, ncpu(),
+               VERSION_FULL, ncpu(),
                (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) ? "little" : "big");
         unsigned char *fb = malloc(96*54*3);
         if (!fb) { printf("diag: out of memory\n"); return 1; }
         double s = render_all(fb, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
-        printf("diag: test render 96x54 mi=64 pal=fuoco in %.3fs\n", s);
+        printf("diag: test render 96x54 mi=64 pal=Fire in %.3fs\n", s);
         /* spot check: Fire t=0.5 must be (255,120,0) */
         build_lut(0);
-        printf("diag: LUT fuoco[127]=(%d,%d,%d) (expect ~(254,119,0))\n",
+        printf("diag: LUT Fire[127]=(%d,%d,%d) (expect ~(254,119,0))\n",
                LUT[0][127][0], LUT[0][127][1], LUT[0][127][2]);
         printf("diag: auto_mi(1.5)=%d (expect 2000) auto_mi(5.226737155905588e-05)=%d (expect 10915)\n",
                auto_mi(1.5), auto_mi(5.226737155905588e-05));
@@ -4014,6 +4334,32 @@ int main(int argc, char **argv) {
             printf("diag: symmetry bit-identity AA1x+AA4x: %s\n",
                    ok ? "PASS" : "FAIL");
             if (!ok) return 1;
+        }
+        /* EFIGS (§5.13): every key has all 5 languages with a non-empty
+         * English fallback; lookup falls back to English and to the key. */
+        {
+            int ok = 1, nkeys = (int)(sizeof LTAB / sizeof LTAB[0]);
+            for (size_t i = 0; i < sizeof LTAB / sizeof LTAB[0]; i++) {
+                if (!LTAB[i].key || !LTAB[i].key[0] ||
+                    !LTAB[i].s[0] || !LTAB[i].s[0][0]) ok = 0;
+                for (int L = 0; L < 5; L++)
+                    if (!LTAB[i].s[L]) ok = 0;
+            }
+            if (nkeys < 100) ok = 0;
+            int save_ix = LANG_IX;
+            LANG_IX = 4;
+            if (strcmp(tr("m.file"), "Archivo") ||
+                strcmp(tr("no.such.key"), "no.such.key")) ok = 0;
+            LANG_IX = save_ix;
+            ok = ok && lang_ix_for_env("fr_FR.UTF-8") == 1 &&
+                 lang_ix_for_env("de_DE") == 3 &&
+                 lang_ix_for_env("en_US.UTF-8") == 0 &&
+                 lang_ix_for_env("it_IT") == 2 &&
+                 lang_ix_for_env("es_ES@euro") == 4 &&
+                 lang_ix_for_env("C") < 0;
+            printf("diag: EFIGS %d keys x5 langs, fallback+env: %s\n",
+                   nkeys, ok ? "PASS" : "FAIL");
+            if (!ok) { free(fb); return 1; }
         }
         free(fb);
         return 0;
@@ -4182,7 +4528,7 @@ int main(int argc, char **argv) {
     Window win = XCreateSimpleWindow(d, RootWindow(d, scr), winx, winy, VW, VH, 1,
                                      BlackPixel(d, scr), BlackPixel(d, scr));
     XSetWindowBackground(d, win, BlackPixel(d, scr)); /* no white flash */
-    XStoreName(d, win, "MandelF linux-c v" VERSION);
+    XStoreName(d, win, "MandelF linux-c v" VERSION_FULL);
     XSelectInput(d, win, ExposureMask | KeyPressMask | ButtonPressMask |
                  ButtonReleaseMask | PointerMotionMask | StructureNotifyMask);
     Atom wm_del = XInternAtom(d, "WM_DELETE_WINDOW", False);
@@ -4213,7 +4559,7 @@ int main(int argc, char **argv) {
     HALF = fit_half(); /* frame the whole set in this window (fresh starts) */
     hist_push(); /* initial view starts the history */
 
-    alogf("MandelF linux-c v%s, %d threads", VERSION, ncpu());
+    alogf("MandelF linux-c v%s, %d threads", VERSION_FULL, ncpu());
     print_help();
     while (!done) {
         while (XPending(d) == 0 &&
@@ -4284,7 +4630,7 @@ int main(int argc, char **argv) {
                     e.xbutton.y < MENU_H + n * MENU_LH + 4 &&
                     e.xbutton.x >= dx && e.xbutton.x < dx + dw) {
                     int idx = (e.xbutton.y - MENU_H) / MENU_LH;
-                    if (idx >= 0 && idx < n && MENUS[top][idx])
+                    if (idx >= 0 && idx < n && menu_text(top, idx))
                         menu_run(top, idx, &need, &done);
                 }
                 need_deco = 1;
@@ -4350,12 +4696,12 @@ int main(int argc, char **argv) {
                 if (!DRAGGING) {
                     DRAGGING = 1;
                     abort_worker();
-                    snprintf(STATUS_MSG, sizeof STATUS_MSG, "Panning...");
+                    snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.pan"));
                 }
                 shift_frame(dx - LDX, dy - LDY);
                 LDX = dx; LDY = dy;
-                /* quarter-res preview, throttled (SPEC §2.7/§5.5) */
-                if (now - LAST_PREV >= 150) {
+                /* quarter-res preview, throttled (SPEC §2.7/§5.5: 80 ms) */
+                if (now - LAST_PREV >= 80) {
                     LAST_PREV = now;
                     request_preview();
                 }
@@ -4382,6 +4728,7 @@ int main(int argc, char **argv) {
         }
         else if (e.type == KeyPress) {
             KeySym k = XLookupKeysym(&e.xkey, 0);
+            int was_open = SHOW_ABOUT || MENU_OPEN >= 0 || POP_OPEN;
             if (SHOW_ABOUT) SHOW_ABOUT = 0;
             if (MENU_OPEN >= 0) {
                 MENU_OPEN = -1;
@@ -4391,6 +4738,9 @@ int main(int argc, char **argv) {
                 POP_OPEN = 0;
                 need_deco = 1;
             }
+            /* same rule as menu items: chrome repaints BEFORE any action
+             * below (several open blocking zenity dialogs). */
+            if (was_open) show_frame(1);
             if (k == XK_q || k == XK_Escape) {
                 int busy;
                 pthread_mutex_lock(&WMTX);

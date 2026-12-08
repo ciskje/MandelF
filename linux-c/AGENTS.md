@@ -18,7 +18,7 @@ cd linux-c/source && make && ./mandelf
 # headless checks (no X needed):
 ./mandelf --diag && ./mandelf --bench 8 && ./mandelf --shot shot.ppm 960x540
 # distributable tarball in dist/:
-../packaging/build.sh 7.6.0
+../packaging/build.sh 7.7.1
 ```
 
 Render runs on a worker thread (UI never blocks): view renders are
@@ -29,8 +29,39 @@ upgrade when needed.`
 
 ## Versioning
 
-`7.6.0` (lockstep, see root AGENTS.md). Single source:
+`7.7.1` (lockstep, see root AGENTS.md). Single source:
 `source/mandelf.c` (`#define VERSION`). HISTORY lives in `CHANGELOG.md`.
+
+## UI language (EFIGS, SPEC §5.13)
+
+Every user-visible string exists in English, Français, Italiano, Deutsch,
+Español (C tables in `source/mandelf.c`, English fallback); system file
+dialogs (zenity) always use the OS language. Selection: View → Language
+picker (native radiolist with the checkmark on the current choice — same
+pattern as favorites, raw X11 has no submenus); `auto` (default) follows
+the system locale when EFIGS, else English; explicit codes `en|fr|it|de|es`
+persist in the `Language` settings key and apply live. `--diag` verifies
+the tables headlessly (key count × 5 langs, fallback, locale mapping).
+
+## Deliberate SPEC deviations (kept, documented)
+
+- Reset frames the whole set with margin for the current aspect
+  (`fit_half()`, ~1.7+) instead of the fixed SPEC scale 9.36; AA resets to
+  1x, Julia `c` resets too. Rationale: fills any window without chrome
+  strips or letterboxing.
+- Back-to-set runs 60 frames (not SPEC 120) on the worker: same ease-out
+  path, half the CPU-only render time.
+- Single-key shortcuts `s/b/v/a/p/1-4` (+ `r`, arrows, `q`, `F1`,
+  `Ctrl+O/S/J/D/B`, `Alt+Left/Right`) instead of SPEC `Ctrl+Shift+*`
+  combos; `Ctrl+B` also opens the benchmark. Rationale: raw X11, no
+  modifier gymnastics; listed in `--help`/About.
+- Drag-pan shifts the current image and requests a quarter-res preview
+  (80 ms throttle), one full render on release — no full preview renders
+  mid-drag (SPEC §5.5 preview spirit, cheaper on CPU-only).
+- Favorites and Language use native zenity radiolists instead of nested
+  submenus (same behavior: files stay inside `zone/`, case-insensitive
+  order); worker/terminal/log-dump lines stay English (diagnostic surface,
+  like the CLI).
 
 ## Persistence
 

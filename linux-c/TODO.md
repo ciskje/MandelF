@@ -1,8 +1,9 @@
 # TODO — linux-c
 
-- [ ] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, code from Windows, UNBUILT): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (XResizeWindow to screen aspect 3840-long-side, clamped, ConfigureNotify renders) + save preset 0 = 4K display + `Ctrl+B` opens bench + menu `Generate` + SPEC hint + back-to-set 120f — on Linux: `make` clean + smoke, then Z-bump + CHANGELOG + release
-- [ ] audit fixes (code in main from Mac, UNVERIFIED): JPG rc=0; zenity shell_escape for ' in $HOME; headless malloc NULL checks; cpu_name comma strip; jgeti finite clamp + AaIndex default 0; --bench budget 1…60 + --video finite zone; XBUF free() (not XFree) + resize-leak fix; min height 130 (chrome 92 + status 22 + 16) — on Linux: build + `--diag`, then Z-bump + CHANGELOG + release
-
+- [x] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, verified on Linux 2026-12-08): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (content 1229x691 for screen 1366x768 in the log; maximized windows stay maximized — WM behavior, resize applies unmaximized) + save preset 0 = 4K display + `Ctrl+B` opens bench + menu `Generate` + SPEC hint + back-to-set 120f.
+- [ ] audit fixes (code in main from Mac, UNVERIFIED): JPG `rc=0` on success; zenity fork+exec (no shell); NULL-check headless mallocs; CSV quoting; AaIndex default 0 + finite cast — `linux-c:[ ]` — CODE IN MAIN (Mac, unbuilt, shell-escape variant instead of fork+exec — filters are multi-fragment shell strings); remaining (none — all applied) — on Linux: build + `--diag`, then Z-bump + CHANGELOG + release
+- [x] `linux-c`: menu closes (and repaints) BEFORE the action — no more stale dropdown behind blocking zenity dialogs, for both menu clicks and shortcut keys.
+- [x] `linux-c`: JPG save fix — `save_jpg` never set `rc = 0` (every JPG failed even on libjpeg builds); GUI without libjpeg now names the missing package instead of generic FAILED.
 - [x] `linux-c`: heavy opts — symmetry mirror 2x when cy==0 (bit-identical, diag-checked AA1x+AA4x), fast t^0.35 via log2/exp2 (identical index, ~0 end-to-end: escape dominates), `make pgo` opt-in (no gain measured: chaotic branches).
 - [x] `linux-c`: menus trimmed of toolbar duplicates, then aligned to windows-c (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state, favorites, log dialog, separators; Generate = screenshot/video/back-to-set).
 - [x] `linux-c`: windows-c menu/function parity (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state label, favorites save/open/delete in ~/.config/MandelF/zone via native pickers, log/diagnostics dialog with 200-line ring, separators, Generate = screenshot/video/back-to-set).
@@ -19,4 +20,4 @@
 - [x] `linux-c`: zoom video per §6.3 (`v` / Bench menu 120f/30fps/view AA + CLI `--video` with frames/fps/aa/size/zone options; ease-out + per-frame auto-MI, ffmpeg H.264 or kept PNGs, worker job + status progress, Esc cancels).
 - [x] `linux-c`: PNG save (built-in writer) + JPG via libjpeg (optional at build time); `s`/`j` keys + File menu + `--shot` by extension.
 - [x] `linux-c`: non-blocking render (worker thread + generation counter, like generic-python) — view/bench/anim off the UI thread, progressive display, Esc cancel.
-- [ ] `linux-c`: first screenshots (`s` save → convert PPM→PNG into `screenshots/`) + visual check on this X11 box after `apt install gcc libx11-dev`.
+- [x] `linux-c`: screenshots (`s` save → PNG in `screenshots/`) + visual check on this X11 box (EFIGS UI verified IT+EN, Fire full set + Thermal deep zoom, status/title formats, `t` handler, clean WM_DELETE quit).
