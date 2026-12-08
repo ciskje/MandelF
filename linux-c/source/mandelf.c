@@ -41,7 +41,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.5"
+#define VERSION "7.7.6"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
@@ -1074,6 +1074,7 @@ static const LEntry LTAB[] = {
     LE("t.reset", "Reset", "Réinitialiser", "Reimposta", "Zurücksetzen", "Restablecer"),
     LE("t.bench", "Benchmark", "Benchmark", "Benchmark", "Benchmark", "Benchmark"),
     LE("t.iter", "Iter:", "Iter :", "Iter:", "Iter:", "Iter:"),
+    LE("t.auto", "Auto", "Auto", "Auto", "Auto", "Auto"),
     LE("t.pal", "Pal:", "Pal :", "Pal:", "Pal:", "Pal:"),
     LE("t.aa", "AA:", "AA :", "AA:", "AA:", "AA:"),
     LE("t.engine", "Engine:", "Moteur :", "Motore:", "Engine:", "Motor:"),
@@ -1698,7 +1699,7 @@ static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
 
 /* --- toolbar (SPEC §5.2, raw X11) --- */
-enum { T_HOME, T_RESET, T_BENCH, T_MIM, T_MIP, T_MIVAL,
+enum { T_HOME, T_RESET, T_BENCH, T_MIM, T_MIP, T_MIVAL, T_AUTO,
        T_PAL, T_AA, T_GPU, T_P32, T_P64, T_JULIA };
 typedef struct { int x, y, w, h, id; } TRect;
 static TRect TRECS[16];
@@ -2433,6 +2434,36 @@ static int tradio(Display *d, Window win, GC gc, XFontStruct *fs,
     return w;
 }
 
+/* Checkbox (SPEC §5.2 Auto): square box + check + label, same hit
+ * bookkeeping as tradio. */
+static int tcheck(Display *d, Window win, GC gc, XFontStruct *fs,
+                  int x, int y, const char *label, int on, int disabled,
+                  int id) {
+    int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
+    int w = 20 + tw + 8;
+    if (TRE_N < (int)(sizeof TRECS / sizeof TRECS[0]))
+        TRECS[TRE_N++] = (TRect){x, y + 4, w, 16, id};
+    XSetForeground(d, gc, disabled ? COL_DIS_TXT : COL_TXT);
+    {
+        int asc;
+        if (G_XFT_OK && G_XFT)
+            asc = ((XftFontMetrics *)G_XFT)->ascent;
+        else
+            asc = fs ? fs->ascent : 10;
+        int cy = y + 17 - asc / 2; /* box center on the text middle */
+        XDrawRectangle(d, win, gc, x, cy - 6, 12, 12);
+        if (on) {
+            XDrawLine(d, win, gc, x + 2, cy, x + 5, cy + 4);
+            XDrawLine(d, win, gc, x + 5, cy + 4, x + 10, cy - 5);
+        }
+    }
+    if (fs)
+        ui_draw_text(d, win, gc, x + 20, y + 17, label,
+                     (int)strlen(label),
+                     disabled ? COL_DIS_TXT : COL_TXT, 0);
+    return w;
+}
+
 static int tlabel(Display *d, Window win, GC gc, XFontStruct *fs,
                   int x, int y, const char *label) {
     int tw = fs ? ui_text_width(label, (int)strlen(label), 0) : 40;
@@ -2460,7 +2491,8 @@ static void draw_toolbar(Display *d, Window win, GC gc, XFontStruct *fs) {
     x += tlabel(d, win, gc, fs, x, y0, tr("t.iter")) + 2;
     x += tbtn(d, win, gc, fs, x, y0, "-", 0, T_MIM) + 4;
     x += tbtn(d, win, gc, fs, x, y0, itl, 0, T_MIVAL) + 4;
-    x += tbtn(d, win, gc, fs, x, y0, "+", 0, T_MIP) + 12;
+    x += tbtn(d, win, gc, fs, x, y0, "+", 0, T_MIP) + 6;
+    x += tcheck(d, win, gc, fs, x, y0, tr("t.auto"), MI_AUTO_ON, 0, T_AUTO) + 12;
     x += tlabel(d, win, gc, fs, x, y0, tr("t.pal")) + 2;
     x += tbtn(d, win, gc, fs, x, y0, PAL_NAMES[PAL_I], 0, T_PAL) + 12;
     x += tlabel(d, win, gc, fs, x, y0, tr("t.aa")) + 2;
@@ -3485,6 +3517,7 @@ static void tool_run(int id, int *need) {
         if (MI_MAN > MI_AUTO_MAX) MI_MAN = MI_AUTO_MAX;
         MI_AUTO_ON = 0; *need = 1; break;
     case T_MIVAL: MI_AUTO_ON = !MI_AUTO_ON; *need = 1; break;
+    case T_AUTO: MI_AUTO_ON = !MI_AUTO_ON; *need = 1; break;
     case T_GPU:
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.gpuNA"));
         printf("toolbar: GPU engine not available.\n");

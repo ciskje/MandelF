@@ -1,5 +1,11 @@
 # CHANGELOG — linux-c
 
+## 7.7.6 - 2026-12-08
+
+- Toolbar gains the visible `Auto` checkbox (SPEC §5.2): the automatic
+  iteration toggle lived hidden behind clicking the value box (`T_MIVAL`)
+  and the `a` key; now it is a real checkbox with checkmark, same state.
+
 ## 7.7.5 - 2026-12-08
 
 - Robustness catch-up (parity with windows-c 7.8.x): ffmpeg encode runs
