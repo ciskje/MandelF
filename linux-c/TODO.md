@@ -1,7 +1,7 @@
 # TODO — linux-c
 
 - [x] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, verified on Linux 2026-12-08): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (content 1229x691 for screen 1366x768 in the log; maximized windows stay maximized — WM behavior, resize applies unmaximized) + save preset 0 = 4K display + `Ctrl+B` opens bench + menu `Generate` + SPEC hint + back-to-set 120f.
-- [ ] audit fixes (code in main from Mac, UNVERIFIED): JPG `rc=0` on success; zenity fork+exec (no shell); NULL-check headless mallocs; CSV quoting; AaIndex default 0 + finite cast — `linux-c:[ ]` — CODE IN MAIN (Mac, unbuilt, shell-escape variant instead of fork+exec — filters are multi-fragment shell strings); remaining (none — all applied) — on Linux: build + `--diag`, then Z-bump + CHANGELOG + release
+- [x] audit fixes (shipped in 7.7.1, verified on Linux 2026-12-08): JPG `rc=0` on success; menu repaint before blocking dialogs; Makefile stdio probe; NULL-check headless mallocs; CSV quoting; AaIndex default 0 + finite cast — shell-escape variant instead of fork+exec kept (filters are multi-fragment shell strings).
 - [x] `linux-c`: menu closes (and repaints) BEFORE the action — no more stale dropdown behind blocking zenity dialogs, for both menu clicks and shortcut keys.
 - [x] `linux-c`: JPG save fix — `save_jpg` never set `rc = 0` (every JPG failed even on libjpeg builds); GUI without libjpeg now names the missing package instead of generic FAILED.
 - [x] `linux-c`: heavy opts — symmetry mirror 2x when cy==0 (bit-identical, diag-checked AA1x+AA4x), fast t^0.35 via log2/exp2 (identical index, ~0 end-to-end: escape dominates), `make pgo` opt-in (no gain measured: chaotic branches).
