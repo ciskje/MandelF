@@ -89,7 +89,10 @@ public enum Fractal {
     /// Whole-frame or tile render (§2.8, §3.1). RGBA bytes, nil if cancelled.
     /// Rows run on all cores (chunk = max(8, h/(procs*8))); each row uses the
     /// scalar or 4-lane vector core by precision and simdAvailable.
-    public static func render(_ p: RenderParams) -> [UInt8]? {
+    /// progress: called with completed rows; return false to cancel
+    /// (like linux-c `--diag` per-band percent).
+    public static func render(_ p: RenderParams,
+                              progress: ((Int) -> Bool)? = nil) -> [UInt8]? {
         let k = p.aa
         let lut = Palette.lut(palette: p.palette, maxIter: p.maxIter)
         let invMax = 1.0 / Double(p.maxIter)
@@ -101,13 +104,16 @@ public enum Fractal {
         let chunk = max(8, p.height / (procs * 8)) // §3.1
         let vector = simdAvailable
         let stop = Locked(false)
+        let done = Locked(0)
+        let h = p.height
+        let report: (Int) -> Bool = progress ?? { _ in true }
         out.withUnsafeMutableBufferPointer { buf in
             guard let base = buf.baseAddress else { return }
             DispatchQueue.concurrentPerform(
-                iterations: (p.height + chunk - 1) / chunk) { c in
+                iterations: (h + chunk - 1) / chunk) { c in
                 if p.isCancelled() || stop.value { return }
                 let y0 = c * chunk
-                let y1 = min(y0 + chunk, p.height)
+                let y1 = min(y0 + chunk, h)
                 for y in y0 ..< y1 {
                     if vector, p.useDouble {
                         renderRowVD(y: y, p: p, k: k, lut: lut, invMax: invMax,
@@ -124,6 +130,8 @@ public enum Fractal {
                                         base: base)
                     }
                 }
+                done.value += (y1 - y0)
+                if !report(done.value) { stop.value = true; return }
                 if p.isCancelled() { stop.value = true }
             }
         }

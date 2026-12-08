@@ -17,6 +17,8 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `generic`: headless `--shot` render progress percent (stderr `shot N%`, like linux-c `--diag` per-band) — `mac-swift:[x]` (7.7.2: `Fractal.render(progress:)`, false = cancel; no behavior change otherwise) / `win-c:[ ]` / `win-py:[ ]` / `mac-py:[ ]` / `linux-c:[x]` (already has)
+
 - [x] `linux-c`: menus trimmed of toolbar duplicates, then aligned to windows-c (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state, favorites, log dialog, separators; Generate = screenshot/video/back-to-set).
 - [x] `linux-c`: heavy opts — symmetry mirror 2x when cy==0 (bit-identical, diag-checked AA1x+AA4x), fast t^0.35 via log2/exp2 (identical index, ~0 end-to-end: escape dominates), `make pgo` opt-in (no gain measured: chaotic branches).
 - [x] `linux-c`: zoom video per §6.3 (`v` / Bench menu 120f/30fps/view AA + CLI `--video` with options; ease-out + per-frame auto-MI, ffmpeg H.264 or kept PNGs, worker job + status progress, Esc cancels).

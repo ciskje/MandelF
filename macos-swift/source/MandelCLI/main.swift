@@ -100,9 +100,13 @@ case "--shot":
                          aa: aa, useDouble: true, julia: julia,
                          jcx: a.count > 10 ? Double(a[10]) ?? Spec.defaultJcx : Spec.defaultJcx,
                          jcy: a.count > 11 ? Double(a[11]) ?? Spec.defaultJcy : Spec.defaultJcy)
-    guard let px = Fractal.render(p),
+    guard let px = Fractal.render(p, progress: { done in
+        fputs(String(format: "\rshot %d%%", done * 100 / max(1, h)), stderr)
+        return true
+    }),
           Png.write(rgba: px, width: w, height: h, to: URL(fileURLWithPath: a[0]))
     else { exit(1) }
+    fputs("\n", stderr)
     print("saved \(a[0])")
 default:
     usage()

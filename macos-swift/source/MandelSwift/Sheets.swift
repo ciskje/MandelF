@@ -16,11 +16,16 @@ struct ExportSheet: View {
     @State private var working = false
     @State private var cancel = Locked(false)
 
-    static var presets: [(String, Int, Int)] {
-        [(L10n.tr("ex.current"), 0, 0), ("Full HD 1920×1080", 1920, 1080),
-         ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
-         ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
-         (L10n.tr("ex.custom"), 0, 0)]
+    /// Presets with the live view size, like windows-c
+    /// (e.g. "Vista corrente (1280×720)").
+    var presets: [(String, Int, Int)] {
+        let vw = max(Spec.exportMin, Int(model.viewW))
+        let vh = max(240, Int(model.viewH))
+        return [(String(format: L10n.tr("ex.current"), vw, vh), 0, 0),
+                ("Full HD 1920×1080", 1920, 1080),
+                ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
+                ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
+                (L10n.tr("ex.custom"), 0, 0)]
     }
 
     var size: (Int, Int)? {
@@ -35,7 +40,7 @@ struct ExportSheet: View {
             else { return nil }
             return (w, h)
         }
-        return (Self.presets[preset].1, Self.presets[preset].2)
+        return (presets[preset].1, presets[preset].2)
     }
 
     var aa: Int { aaSel == 0 ? model.aa : 1 << (aaSel - 1) }
@@ -43,8 +48,8 @@ struct ExportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker(L10n.tr("ex.size"), selection: $preset) {
-                ForEach(0 ..< Self.presets.count, id: \.self) { i in
-                    Text(Self.presets[i].0).tag(i)
+                ForEach(0 ..< presets.count, id: \.self) { i in
+                    Text(presets[i].0).tag(i)
                 }
             }
             if preset == 6 {
