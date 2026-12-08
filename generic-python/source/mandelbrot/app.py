@@ -440,8 +440,10 @@ class MandelbrotApp:
         if not path:
             return
         try:
-            base = os.path.abspath(d)
-            if os.path.commonpath([base, os.path.abspath(path)]) != base:
+            # realpath: risolve symlink (niente escape via link) e il
+            # commonpath su percorsi reali rifiuta anche `zone-evil/…`.
+            base = os.path.realpath(d)
+            if os.path.commonpath([base, os.path.realpath(path)]) != base:
                 self._err(_("st.favoutside"))
                 return
         except Exception as ex:
@@ -676,9 +678,18 @@ class MandelbrotApp:
                            "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                            "-c:v", "libx264", "-pix_fmt", "yuv420p",
                            "-crf", "18", out]
-                    r = subprocess.run(cmd, capture_output=True, timeout=900)
-                    if r.returncode != 0:
-                        tail = r.stderr.decode("utf-8", "replace").strip().splitlines()[-10:]
+                    # Popen + communicate: a timeout scaduto il figlio va
+                    # killato, run() lo abbandonerebbe in background.
+                    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.PIPE)
+                    try:
+                        _, err = p.communicate(timeout=900)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                        p.wait()
+                        raise RuntimeError("ffmpeg timed out, killed")
+                    if p.returncode != 0:
+                        tail = err.decode("utf-8", "replace").strip().splitlines()[-10:]
                         raise RuntimeError("ffmpeg: " + " | ".join(tail))
                     shutil.rmtree(tmp, ignore_errors=True)
                     self._video_result = ("done", out)
@@ -1771,7 +1782,11 @@ class MandelbrotApp:
             "jcy": S._JCY,
         }
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            # O_NOFOLLOW: se il path finale e' un symlink, fallisce invece di
+            # troncare il bersaglio (check-then-use ravvicinato al realpath).
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                         | getattr(os, "O_NOFOLLOW", 0), 0o644)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(c, f, indent=2, ensure_ascii=False)
                 f.write("\n")
             return True
@@ -1801,12 +1816,18 @@ class MandelbrotApp:
                 c = json.load(f)
             self.cx = float(c["cx"])
             self.cy = float(c["cy"])
-            self.half = max(float(c["half"]), MIN_HALF)
-            self.mi = min(50000, max(50, int(c.get("mi", self.mi))))
+            self.half = float(c["half"])
+            self.mi = c.get("mi", self.mi)
             self.mi_auto = bool(c.get("mi_auto", self.mi_auto))
             S._JULIA = bool(c.get("julia", False))
             S._JCX = float(c.get("jcx", -0.7))
             S._JCY = float(c.get("jcy", 0.27015))
+            # NaN/Inf avvelenano vista e Julia senza errori: rifiuta tutto.
+            if not (math.isfinite(self.cx) and math.isfinite(self.cy)
+                    and math.isfinite(self.half) and self.half > 0
+                    and math.isfinite(S._JCX) and math.isfinite(S._JCY)):
+                raise ValueError("non-finite zone")
+            self.mi = min(50000, max(50, int(self.mi)))
         except Exception as ex:
             self._err(_("st.zloaderr") + str(ex))
             return
@@ -2478,16 +2499,28 @@ def _shot(argv):
         aa = int(a[8]) if len(a) > 8 else 1
     except (ValueError, IndexError):
         return usage()
-    if (w <= 0 or h <= 0 or scale <= 0
-            or not (math.isfinite(cx) and math.isfinite(cy) and math.isfinite(scale))):
+    if not (math.isfinite(cx) and math.isfinite(cy)
+            and math.isfinite(scale) and scale > 0):
+        return usage()
+    # v7.8.1: limiti anti-OOM (il workspace f64 e' ~150B/px: 16Mpx ~= 2.5GB
+    # di picco) + mai sovrascrivere in silenzio + jcx/jcy finiti.
+    if not (1 <= w <= 7680 and 1 <= h <= 7680):
         return usage()
     if pal not in range(len(PALETTES)) or aa not in (1, 2, 4, 8):
         return usage()
+    if aa * w * aa * h > 16 * 1024 * 1024:
+        print("shot too big: AA·W·AA·H over 16 Mpx", file=sys.stderr)
+        return 2
+    if os.path.exists(out):
+        print("file exists, not overwriting: %s" % out, file=sys.stderr)
+        return 2
     julia = len(a) > 9 and a[9] == "julia"
     try:
         jcx = float(a[10]) if len(a) > 10 else -0.7
         jcy = float(a[11]) if len(a) > 11 else 0.27015
     except ValueError:
+        return usage()
+    if not (math.isfinite(jcx) and math.isfinite(jcy)):
         return usage()
     mi = max(50, min(50000, mi))  # SPEC clamp iterazioni
     S._ACTIVE = "cpu"

@@ -23,6 +23,8 @@ def _default_backend():
 
 S._ACTIVE = _default_backend()
 S._GPU = S._ACTIVE != "cpu"
+# v7.8.1: un solo render CPU alla volta (workspace condiviso, vedi compute).
+_COMPUTE_LOCK = threading.Lock()
 
 def _backend_fg():
     return BACKEND_FG.get(S._ACTIVE, "#1f6feb")
@@ -122,10 +124,12 @@ def compute(cx, cy, half, w, h, mi, buf=None, prec=None, my_gen=0,
     if S._ACTIVE != "cpu":
         return compute_gpu(cx, cy, half, w, h, mi, buf=buf, prec=prec,
                            julia=julia, jcx=jcx, jcy=jcy)
-    # v5.3.0: la precisione selezionata (f32/f64) vale anche per la CPU.
-    return compute_cpu(cx, cy, half, w, h, mi, my_gen=my_gen,
-                       prec=prec or S._PREC, julia=julia, jcx=jcx, jcy=jcy,
-                       progress=progress)
+    # v7.8.1: S._CPU_WS e' condiviso tra i worker (vista/export/foto/video):
+    # un render CPU alla volta, niente bande intrecciate.
+    with _COMPUTE_LOCK:
+        return compute_cpu(cx, cy, half, w, h, mi, my_gen=my_gen,
+                           prec=prec or S._PREC, julia=julia, jcx=jcx, jcy=jcy,
+                           progress=progress)
 def _gpu_warmup():
     try:
         compute_gpu(CX0, CY0, HALF0, 64, 64, 64, prec="f32")

@@ -17,6 +17,9 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `audit`: windows-c fixes — LUT cached by (palette,maxIter); DX serialization gate (CUDA parity); favorite check with trailing separator + wider catch; GoForward cap 200; CSV float label + overwrite prompt — `win-c:[ ]` — on the Windows machine
+- [ ] `audit`: linux-c fixes — JPG `rc=0` on success; zenity fork+exec (no shell); NULL-check headless mallocs; CSV quoting; AaIndex default 0 + finite cast — `linux-c:[ ]` — on the Linux machine
+
 - [ ] `generic`: export preset 0 = 4K display (long side 3840 at the live screen aspect, wallpaper-ready; replaces Current view; SPEC §6.2 updated) — `mac-swift:[x]` (7.8.0: `Spec.display4K` + SelfCheck) / `win-c:[ ]` / `win-py:[x]` / `mac-py:[x]` (7.8.0 shared generic-python) / `linux-c:[ ]` — win-c + linux-c on their machines
 - [ ] `generic`: headless `--shot` render progress percent (stderr `shot N%`, like linux-c `--diag` per-band) — `mac-swift:[x]` (7.7.2: `Fractal.render(progress:)`, false = cancel; no behavior change otherwise) / `win-c:[ ]` / `win-py:[ ]` / `mac-py:[x]` (7.7.1: `--shot` CPU f64 + AA box-filter, `progress()` in compute_cpu/engine.compute) / `linux-c:[x]` (already has)
 

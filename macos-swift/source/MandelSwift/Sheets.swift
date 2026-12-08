@@ -95,9 +95,9 @@ struct ExportSheet: View {
         let pal = model.palette, k = aa, it = model.effIter
         let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
         let eng = model.activeMetal()
-        let flag = Locked(false)
+        let flag = cancel
+        flag.value = false
         let fb = Locked(false)
-        cancel = flag
         Task.detached(priority: .userInitiated) {
             var big = [UInt8](repeating: 0, count: w * h * 4)
             let t = Spec.tile
@@ -221,8 +221,8 @@ struct VideoSheet: View {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         working = true
         keptDir = nil
-        let flag = Locked(false)
-        cancel = flag
+        let flag = cancel
+        flag.value = false
         Task.detached(priority: .userInitiated) {
             let frames = Video.frames(fromScale: z.scale, fromX: z.centerX,
                                       fromY: z.centerY, count: n)
@@ -244,13 +244,15 @@ struct VideoSheet: View {
             }
             let err: String? = if flag.value {
                 "cancelled"
+            } else if !ok {
+                "render failed"
             } else if ok, let outURL, hasFfmpeg {
                 Video.encode(framesDir: dir, fps: fps, count: n,
                              out: outURL, cancel: flag)
             } else {
                 nil
             }
-            let remove = err == nil // delete temp dir on success OR failure (§6.3)
+            let remove = hasFfmpeg && err == nil // keep PNGs when ffmpeg absent OR render failed (§6.3)
             if remove { try? FileManager.default.removeItem(at: dir) }
             await MainActor.run {
                 working = false
@@ -394,8 +396,8 @@ struct BenchmarkSheet: View {
             preview = NSImage(cgImage: cg, size: NSSize(width: 320, height: 180))
         }
         let dbl = model.useDouble
-        let flag = Locked(false)
-        cancel = flag
+        let flag = cancel
+        flag.value = false
         let lastTick = Locked(Date())
         let report: (Double, Int) -> Bool = { el, frames in
             if flag.value { return false }

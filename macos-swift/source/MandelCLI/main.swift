@@ -94,6 +94,14 @@ case "--shot":
         fputs("usage: MandelCLI --shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]\n", stderr)
         exit(2)
     }
+    // Same bounds as the GUI export dialog: no OOM/NaN renders from a typo.
+    guard (Spec.exportMin ... Spec.exportMax).contains(w),
+          (Spec.exportMin ... Spec.exportMax).contains(h),
+          scale.isFinite, scale > 0
+    else {
+        fputs("dimensions: integers 320…16384 px; scale must be finite > 0\n", stderr)
+        exit(2)
+    }
     let julia = a.count > 9 && a[9] == "julia"
     let p = RenderParams(width: w, height: h, centerX: cx, centerY: cy,
                          scale: scale, maxIter: Spec.clampIter(mi), palette: pal,

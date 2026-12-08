@@ -36,6 +36,10 @@ public enum EngineSel: Hashable {
     @Published private(set) var canBack = false
     @Published private(set) var canForward = false
     private var token = 0
+    /// Worker-side mirror of `token`: the progress hook runs off-actor and
+    /// can only read Sendable state — a stale render sees the mismatch and
+    /// stops itself (§1.5 "superseded renders are aborted").
+    private let tokenMirror = Locked(0)
     private var lastPreview = Date.distantPast
     private var backTask: Task<Void, Never>?
     var viewW = 800.0
@@ -162,7 +166,8 @@ public enum EngineSel: Hashable {
                     self.status = "\(base) \(pct)%"
                 }
             }
-            return true
+            // Abort superseded renders instead of burning cores on them.
+            return t == self.tokenMirror.value
         }
     }
 
@@ -194,6 +199,7 @@ public enum EngineSel: Hashable {
         }
         token += 1
         let t = token
+        tokenMirror.value = t
         let rw = max(1, preview ? w / 2 : w)
         let rh = max(1, preview ? h / 2 : h)
         let params = RenderParams(width: rw, height: rh, centerX: centerX,
@@ -367,8 +373,10 @@ public enum EngineSel: Hashable {
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "favorite.json"
         if panel.runModal() == .OK, let url = panel.url {
-            // Must stay inside the zone folder (§5.9).
-            guard url.path.hasPrefix(Store.zoneDir.path) else {
+            // Must stay inside the zone folder (§5.9): standardized + trailing
+            // separator, so `zone-evil/…` no longer passes the prefix test.
+            guard url.standardizedFileURL.path.hasPrefix(
+                Store.zoneDir.standardizedFileURL.path + "/") else {
                 status = L10n.tr("st.favinside")
                 return
             }

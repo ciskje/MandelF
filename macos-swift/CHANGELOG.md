@@ -1,5 +1,14 @@
 # CHANGELOG — macos-swift
 
+## v7.8.1
+
+- Audit fixes: video keeps PNGs and reports failure instead of false
+  "Saved" (kept-dir path preserved); favorites confined with
+  standardized path + trailing separator; `--shot` validates
+  dimensions/scale like the GUI dialog; Cancel never lands on a stale
+  flag; superseded CPU renders abort via token mirror.
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.8.0
 
 - Export preset 0 is now 4K at the live screen aspect (long side 3840,
