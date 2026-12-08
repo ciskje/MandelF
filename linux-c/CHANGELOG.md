@@ -1,5 +1,16 @@
 # CHANGELOG — linux-c
 
+## 7.7.5 - 2026-12-08
+
+- Robustness catch-up (parity with windows-c 7.8.x): ffmpeg encode runs
+  under `timeout -k 10 -s TERM` with a generous `120 + 2*frames` s budget
+  (a hung encode used to wedge the worker forever; PNGs are kept and the
+  timeout reported); the export sheet closes itself after a successful
+  save (failures stay open for retry); headless `--shot` refuses >16 MP
+  and existing files instead of writing blindly.
+- Verified: make clean, `--diag`/`--bench`/`--shot` PASS (incl. refusal
+  paths), `--video` smoke through the timeout wrapper, fresh screenshots.
+
 ## 7.7.4 - 2026-12-08
 
 - Fix: `Esc`/`q` with a menu, popup or the About box open quit the app

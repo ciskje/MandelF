@@ -37,10 +37,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.4"
+#define VERSION "7.7.5"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
@@ -1980,6 +1981,7 @@ static void paint_bench_dialog(void);
 static void open_bench_dialog(void);
 static void paint_save_dialog(void);
 static void open_save_dialog(void);
+static void close_save_dialog(void);
 static int DRAGGING = 0, LDX = 0, LDY = 0; /* drag-pan state (no renders) */
 static long LAST_PAINT = 0, LAST_MOTION = 0, LAST_PREV = 0;
 static int FULL_SENT = 0; /* full render already requested for current view */
@@ -2922,7 +2924,7 @@ static void save_job(int gen, double cx, double cy, double half,
     }
     pthread_mutex_unlock(&WMTX);
     printf("save: %s\n", cur ? W_RES : "superseded");
-    if (cur) notify(10, 0, 0);
+    if (cur) notify(10, rc == 0 ? 1 : 0, 0);
 }
 
 /* ffmpeg present? runtime probe (cached); no output parsing beyond non-empty. */
@@ -2998,12 +3000,28 @@ static void shell_dq_escape(const char *in, char *out, size_t n) {
 static int video_assemble(const char *dir, int n, int fps,
                           const char *out, char *err, size_t errn) {
     char cmd[2304], eout[2048];
+    /* Bound a hung encode (parity with windows-c 7.8.5: generous
+     * per-frame budget, TERM then KILL). Needs coreutils `timeout`;
+     * without it the old unbounded behavior stays. */
+    static int have_timeout = -1;
+    if (have_timeout < 0)
+        have_timeout = system("command -v timeout >/dev/null 2>&1") == 0;
+    int budget = 120 + 2 * n;
+    if (budget < 120) budget = 120;
     shell_dq_escape(out, eout, sizeof eout);
-    snprintf(cmd, sizeof cmd,
-             "ffmpeg -y -v error -framerate %d -i \"%s/f%%04d.png\" "
-             "-frames:v %d -vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" "
-             "-c:v libx264 -pix_fmt yuv420p -crf 18 \"%s\" 2>&1",
-             fps, dir, n, eout);
+    if (have_timeout)
+        snprintf(cmd, sizeof cmd,
+                 "timeout -k 10 -s TERM %d "
+                 "ffmpeg -y -v error -framerate %d -i \"%s/f%%04d.png\" "
+                 "-frames:v %d -vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" "
+                 "-c:v libx264 -pix_fmt yuv420p -crf 18 \"%s\" 2>&1",
+                 budget, fps, dir, n, eout);
+    else
+        snprintf(cmd, sizeof cmd,
+                 "ffmpeg -y -v error -framerate %d -i \"%s/f%%04d.png\" "
+                 "-frames:v %d -vf \"pad=ceil(iw/2)*2:ceil(ih/2)*2\" "
+                 "-c:v libx264 -pix_fmt yuv420p -crf 18 \"%s\" 2>&1",
+                 fps, dir, n, eout);
     FILE *p = popen(cmd, "r");
     if (!p) {
         snprintf(err, errn, "cannot run ffmpeg");
@@ -3015,7 +3033,12 @@ static int video_assemble(const char *dir, int n, int fps,
         snprintf(tail[nl % 4], sizeof tail[0], "%s", line);
         nl++;
     }
-    int rc = pclose(p);
+    int st = pclose(p);
+    if (have_timeout && WIFEXITED(st) && WEXITSTATUS(st) == 124) {
+        snprintf(err, errn, "ffmpeg timed out after %d s", budget);
+        return -1;
+    }
+    int rc = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
     if (rc != 0) {
         size_t o = 0;
         err[0] = 0;
@@ -3412,7 +3435,9 @@ static void on_notify(long code, long p1, long p2) {
         JOB_ACTIVE = 0;
         SAVE_RUN = 0;
         busy_off();
-        if (SW) paint_save_dialog();
+        /* success closes the sheet (parity with macos-swift 7.8.4);
+         * failure/cancel stays open so settings can be retried. */
+        if (SW) { if (p1) close_save_dialog(); else paint_save_dialog(); }
     } else if (code == 11) { /* video frame progress: p1=i, p2=n */
         snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.videoFrame"),
                  (int)p1, (int)p2);
@@ -4597,6 +4622,16 @@ int main(int argc, char **argv) {
         if (h < 16) h = 16;
         if (w > 7680) w = 7680;
         if (h > 4320) h = 4320;
+        if ((int64_t)w * h > 16LL * 1024 * 1024) {
+            fprintf(stderr, "shot: too big (%dx%d > 16 MPixel)\n", w, h);
+            return 1;
+        }
+        FILE *ex = fopen(argv[2], "r");
+        if (ex) {
+            fclose(ex);
+            fprintf(stderr, "shot: %s exists (not overwritten)\n", argv[2]);
+            return 1;
+        }
         unsigned char *fb = malloc((size_t)w*h*3);
         if (!fb) { fprintf(stderr, "shot: out of memory\n"); return 1; }
         int mi = eff_mi();
