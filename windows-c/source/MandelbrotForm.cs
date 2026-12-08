@@ -45,7 +45,7 @@ public partial class MandelbrotForm : Form
     private const double DefaultJcy = 0.27015;
     private Point _lastPos;   // last position during drag
     private bool _moved;      // true if drag threshold exceeded
-    private int _lastPanTick; // Environment.TickCount of last pan render
+    private long _lastPanTick; // Environment.TickCount64 of last pan render (64-bit: never wraps like the 32-bit TickCount)
 
     public MandelbrotForm()
     {
@@ -1186,7 +1186,7 @@ public partial class MandelbrotForm : Form
         ShiftView(from, e.Location); // instant feedback under the cursor (linux-c parity); the throttled preview below refines it
 
         // Throttle: avoids queuing a render for every pixel of movement.
-        int now = Environment.TickCount;
+        long now = Environment.TickCount64;
         if (now - _lastPanTick >= PanThrottleMs)
         {
             _lastPanTick = now;

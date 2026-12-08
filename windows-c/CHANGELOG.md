@@ -4,6 +4,13 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.9.x — MandelF lockstep (windows-c takes the lead: instant drag shift)
+- **v7.9.1** — Fixed drag previews never starting on machines up more than
+  ~24.9 days: the 80 ms pan throttle used 32-bit `Environment.TickCount`,
+  which goes negative after its wrap, so `now - last >= 80` stayed false
+  for weeks (only the release render ran). Now 64-bit, never wraps.
+  Verified with scripted mouse drags + screenshots.
+  Files: `MandelbrotForm.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`,
+  `CHANGELOG.md`, `README.md`.
 - **v7.9.0** — Drag pans immediately: the current frame is shifted by the
   mouse delta on every move (instant feedback under the cursor, exposed
   strips stay black), then the throttled preview refines it — panning works
