@@ -1,5 +1,15 @@
 # CHANGELOG — macos-swift
 
+## v7.7.0
+
+- Joins the lockstep lead (windows-c / generic-python 7.7.0): 7.6.0 parity
+  (aligned file naming, UI wording, status hint, GPU float-only picker
+  gating, `diag_gpu.txt`, window-bounds/menu-tooltip deviations recorded)
+  plus EFIGS UI (SPEC §5.13: 127 strings x en/fr/it/de/es, View → Language
+  submenu with autonyms, `Language` setting, live apply).
+- Verified on Apple Silicon with Xcode 27.2: build 0 warnings,
+  SelfCheck 46/46 (incl. naming format, Julia, L10n table + spot checks).
+
 ## v7.3.1
 
 - Ponytail-audit refactor, no behavior change: padded SIMD4 rows (tail

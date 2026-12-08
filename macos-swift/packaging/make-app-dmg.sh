@@ -6,12 +6,14 @@ set -e
 cd "$(dirname "$0")/.."
 VER="${1:?usage: make-app-dmg.sh <version>}"
 SCRATCH="${TMPDIR}mandel-swift-build"
-BIN="$SCRATCH/arm64-apple-macosx/release/MandelF"
+swift build -c release --scratch-path "$SCRATCH"
+# Binary location varies with the toolchain's build-dir layout — resolve it
+# instead of hardcoding (Xcode 27 puts it under out/Products/Release/).
+BIN="$(swift build -c release --scratch-path "$SCRATCH" --show-bin-path)/MandelF"
 STAGE="${TMPDIR}mandel-swift-stage"
 APP="$STAGE/MandelF-swift.app"
 DMG="MandelF-swift-$VER-arm64.dmg"
 
-swift build -c release --scratch-path "$SCRATCH"
 rm -rf "$STAGE" "dist/$DMG"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/"
