@@ -17,6 +17,8 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `linux-c`: catch up to 7.8.0 then 7.9.0 (lockstep join-the-leader): 7.8 = display4K preset, match aspect, tile progress, shot progress+cap+no-overwrite, export auto-close, ffmpeg timeout, render progress, EFIGS (all in tree — verify on Linux) + 7.9 = instant drag feedback (shift_frame + 80 ms preview already in tree — user-tested daily) — on the Linux machine: build + `--diag`, GUI smoke, Z-bump + CHANGELOG + tag + `dist/` + GitHub release each
+
 - [ ] `generic`: instant drag feedback (shift current frame by mouse delta, then throttled preview refines; windows-c takes the lead with 7.9.0) — `win-c:[x]` (7.9.0) / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` / `linux-c:[x]` (shift_frame by mouse delta + quarter-res preview at 80 ms, SPEC §5.5 spirit) — each env on its own machine (generic-python shares the code of both shells)
 - [ ] `generic`: export preset 0 label — macos-swift 7.8.6 WIP renames "4K display" to "Proporzioni schermo" (all 5 langs); when it ships, align the label everywhere (windows-c `e.p0`, generic-python `p.current`, SPEC §6.2) or record the deviation — owner decision on release
 - [x] `generic`: CPU throughput vs historical references — RESOLVED 2026-12-08: measured 21.32 MPixel/s (GUI 7.9.0) and 20.9 (CLI release) vs bar 21.3; the earlier 1.4/2.4 readings came from unoptimized Debug builds, identical on 7.7.1 (no regression). Machine OK. Drag stall had a different root cause (32-bit TickCount wrap after ~24.9 d uptime killed all pan previews; fixed in windows-c 7.9.1).

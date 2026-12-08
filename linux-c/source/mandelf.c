@@ -41,7 +41,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.6"
+#define VERSION "7.8.0"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z

@@ -1,5 +1,16 @@
 # CHANGELOG — linux-c
 
+## 7.8.0 - 2026-12-08
+
+- Lockstep catch-up with macos-swift/generic-python 7.8.x (same intent
+  set, no new behavior): 4K display export preset, match screen aspect,
+  live tile progress in the save dialog, headless `--shot` progress +
+  16 MP cap + no-overwrite, export auto-close after save, ffmpeg under
+  `timeout -k 10 -s TERM` (120+2s/frame budget), live render % in the
+  status bar, EFIGS UI. All verified on Linux (make clean,
+  `--diag`/`--bench`/`--shot`/`--video` incl. refusal and ffmpeg-failure
+  paths with PNGs kept).
+
 ## 7.7.6 - 2026-12-08
 
 - Toolbar gains the visible `Auto` checkbox (SPEC §5.2): the automatic
