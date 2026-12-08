@@ -137,7 +137,7 @@ A zone stores center, scale, iterations, Julia mode, and Julia constant.
 
 ### Generate
 
-PNG export offers the current view, Full HD, 2K, 4K, 8K, Double 4K, or Custom presets. Custom width and height must be integers from 320 through 16384. The dialog selects antialiasing and, when the compute engines are active, 32-bit or 64-bit precision. Rendering is cancellable and uses 512x512 working tiles.
+PNG export offers a 4K display preset (long side 3840 at the current screen aspect, wallpaper-ready), Full HD, 2K, 4K, 8K, Double 4K, or Custom presets. Custom width and height must be integers from 320 through 16384. The dialog selects antialiasing and, when the compute engines are active, 32-bit or 64-bit precision. Rendering is cancellable and uses 512x512 working tiles.
 
 Zoom video export renders a transition from the current view to the full set and is unavailable when already at the full set. It keeps the starting point in frame, uses logarithmic scale interpolation with ease-out timing, and computes automatic iterations for every frame. The dialog supports 60...480 frames, 24/30/60 fps, selected antialiasing, and the compute-engine precision choice. Frames are rendered at the view resolution.
 

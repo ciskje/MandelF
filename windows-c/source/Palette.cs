@@ -41,13 +41,15 @@ internal static class PaletteColors
     private static readonly object LutGate = new();
     private static int[]? _cachedLut;
     private static Palette _cachedPalette = (Palette)(-1);
+    private static int _cachedMaxIter = -1;
 
     // Returns the cached fast color table for the render hot loop.
-    internal static int[] GetLut(Palette palette)
+    // Cached per (palette, maxIter) pair (SPEC §2.4: one shared table).
+    internal static int[] GetLut(Palette palette, int maxIter)
     {
         lock (LutGate)
         {
-            if (_cachedLut != null && _cachedPalette == palette)
+            if (_cachedLut != null && _cachedPalette == palette && _cachedMaxIter == maxIter)
                 return _cachedLut;
             int p = (int)palette;
             var lut = new int[LutSize];
@@ -64,6 +66,7 @@ internal static class PaletteColors
             }
             _cachedLut = lut;
             _cachedPalette = palette;
+            _cachedMaxIter = maxIter;
             return lut;
         }
     }

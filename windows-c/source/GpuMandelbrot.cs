@@ -72,9 +72,11 @@ internal static class GpuMandelbrot
     private static int[]? _renderPixels;
     private static int _renderCount;
     // Device palette table (packed ARGB, same entries as PaletteColors.GetLut),
-    // uploaded once per palette/iteration combination and reused across frames.
+    // uploaded once per (palette, maxIter) combination (SPEC §2.4) and reused
+    // across frames.
     private static ulong _dLut;
     private static Palette _lutPalette = (Palette)(-1);
+    private static int _lutMaxIter = -1;
     // Explicit wave allocation: tuned 2D threads-per-block per precision
     // (default 32x8 = 256 threads = 8 warps; refined by the init probe, see TuneBlocks).
     private static int _blockFloatX = 32;
@@ -414,6 +416,7 @@ internal static class GpuMandelbrot
             _renderPixels = null;
             _renderCount = 0;
             _lutPalette = (Palette)(-1);
+            _lutMaxIter = -1;
             if (_module != IntPtr.Zero)
             {
                 try
@@ -448,14 +451,15 @@ internal static class GpuMandelbrot
     }
 
     // Ensures the device palette table matches the requested palette/iterations.
-    // Uploads once per combination; frames reuse it. Must run under RenderGate
-    // with the context current.
+    // Uploads once per (palette, maxIter) combination; frames reuse it.
+    // Must run under RenderGate with the context current.
     // Param palette (Palette): Input: palette baked into the table.
-    private static void EnsureLut(Palette palette)
+    // Param maxIter (int): Input: iteration budget (cache key with palette).
+    private static void EnsureLut(Palette palette, int maxIter)
     {
-        if (_dLut != 0 && _lutPalette == palette)
+        if (_dLut != 0 && _lutPalette == palette && _lutMaxIter == maxIter)
             return;
-        int[] host = PaletteColors.GetLut(palette);
+        int[] host = PaletteColors.GetLut(palette, maxIter);
         if (_dLut != 0)
         {
             CudaNative.Free(_dLut);
@@ -464,6 +468,7 @@ internal static class GpuMandelbrot
         _dLut = CudaNative.Alloc((ulong)host.Length * 4);
         CudaNative.CopyHtoD(_dLut, host);
         _lutPalette = palette;
+        _lutMaxIter = maxIter;
     }
 
     // Computes the frame on the GPU (kernel launch + copy back to RAM).
@@ -494,7 +499,7 @@ internal static class GpuMandelbrot
             double topY = centerY - (bigH * 0.5) * pixelSize;
             var view = new GpuViewParams(centerX, centerY, pixelSize, topY, bmp.Width, bmp.Height, maxIter, k,
                 julia ? 1 : 0, juliaCx, juliaCy, fullWidth, fullHeight, offsetX, offsetY);
-            EnsureLut(palette);
+            EnsureLut(palette, maxIter);
             int count = bmp.Width * bmp.Height;
             if (_renderCount != count)
             {

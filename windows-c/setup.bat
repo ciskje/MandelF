@@ -41,6 +41,10 @@ if %errorlevel% neq 0 (
 )
 
 echo === Step 2: compiling "%ISS%" ===
+rem Never ship debugger symbols, diagnostics scraps or logs: the .iss
+rem Excludes line is kept, but ISCC has been observed compressing the
+rem junk anyway, so delete it deterministically before compiling.
+del /q "%~dp0published\*.pdb" "%~dp0published\diag_gpu.txt" "%~dp0published\*.log" 2>nul
 if not exist "%~dp0dist" mkdir "%~dp0dist"
 "%ISCC%" /O"%~dp0dist" "%ISS%"
 set "EXITCODE=%ERRORLEVEL%"

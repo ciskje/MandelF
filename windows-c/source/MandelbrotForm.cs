@@ -472,6 +472,15 @@ public partial class MandelbrotForm : Form
     {
         if (_backZones.Count == 0) return;
         _forwardZones.Push(CurrentZone());
+        if (_forwardZones.Count > 200)
+        {
+            // Drop the oldest (bottom) entries: Take keeps the newest 200
+            // (top-first), Reverse replays them oldest-first so the newest
+            // stays on top. Materialize before Clear (lazy enumeration).
+            var keep = _forwardZones.Take(200).Reverse().ToList();
+            _forwardZones.Clear();
+            foreach (var z in keep) _forwardZones.Push(z);
+        }
         var prev = _backZones[^1];
         _backZones.RemoveAt(_backZones.Count - 1);
         ApplyZone(prev);
@@ -482,6 +491,8 @@ public partial class MandelbrotForm : Form
     {
         if (_forwardZones.Count == 0) return;
         _backZones.Add(CurrentZone());
+        while (_backZones.Count > 200)
+            _backZones.RemoveAt(0);
         ApplyZone(_forwardZones.Pop());
         UpdateHistoryMenu();
     }
@@ -659,8 +670,13 @@ public partial class MandelbrotForm : Form
                 FileName = "favorite.json",
             };
             if (dlg.ShowDialog() != DialogResult.OK) return;
+            // Stay inside ZonesDir: the raw StartsWith also matches siblings
+            // like "...\zone-evil" (prefix without separator).
+            string zonesRoot = Path.GetFullPath(ZonesDir);
+            if (!zonesRoot.EndsWith(Path.DirectorySeparatorChar))
+                zonesRoot += Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(dlg.FileName).StartsWith(
-                    Path.GetFullPath(ZonesDir), StringComparison.OrdinalIgnoreCase))
+                    zonesRoot, StringComparison.OrdinalIgnoreCase))
             {
                 MessageBox.Show(this, string.Format(Lang.Get("g.favdir"), ZonesDir),
                     Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -671,7 +687,7 @@ public partial class MandelbrotForm : Form
             File.WriteAllText(dlg.FileName, json);
             lblStatus.Text = string.Format(Lang.Get("s.favsaved"), Path.GetFileName(dlg.FileName));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             MessageBox.Show(this, string.Format(Lang.Get("g.faverr"), ex.Message),
                 Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -686,7 +702,7 @@ public partial class MandelbrotForm : Form
             return Directory.GetFiles(ZonesDir, "*.json")
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception)
         {
             return Array.Empty<string>();
         }
@@ -713,7 +729,7 @@ public partial class MandelbrotForm : Form
                     File.Delete(captured);
                     lblStatus.Text = string.Format(Lang.Get("s.favdel"), name);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex)
                 {
                     MessageBox.Show(this, string.Format(Lang.Get("g.favdel"), ex.Message),
                         Lang.Get("d.fav"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -730,7 +746,7 @@ public partial class MandelbrotForm : Form
         {
             json = File.ReadAllText(path);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             WarnZone(Lang.Get("d.fav"), ex.Message);
             return;

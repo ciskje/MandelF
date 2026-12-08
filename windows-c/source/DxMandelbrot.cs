@@ -198,6 +198,13 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
     private static ID3D11ShaderResourceView? _lutSrv;
     private static ID3D11SamplerState? _lutSampler;
     private static Palette _lutPalette = (Palette)(-1);
+    private static int _lutMaxIter = -1;
+
+    // Single gate serializing all rendering and benchmark operations
+    // (CUDA parity, SPEC §4.1: RenderGate in GpuMandelbrot). Monitor is
+    // reentrant, so nested calls on the same thread (e.g. Dispose calling
+    // EndBenchmarkOffscreen) are safe.
+    private static readonly object RenderGate = new();
 
     public static bool IsReady => _device != null;
     public static string LastError { get; private set; } = "";
@@ -426,13 +433,14 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
     // Same entries as PaletteColors.GetLut (packed ARGB); the shader samples them
     // with linear filtering, so adjacent entries interpolate like the CPU table.
     // Param palette (Palette): Input: palette baked into the texture.
-    private static void EnsureLut(Palette palette)
+    // Param maxIter (int): Input: iteration budget (cache key with palette).
+    private static void EnsureLut(Palette palette, int maxIter)
     {
         if (_device == null || _context == null)
             throw new InvalidOperationException("DirectX not initialized.");
-        if (_lutTex != null && _lutSrv != null && _lutPalette == palette)
+        if (_lutTex != null && _lutSrv != null && _lutPalette == palette && _lutMaxIter == maxIter)
             return;
-        int[] table = PaletteColors.GetLut(palette);
+        int[] table = PaletteColors.GetLut(palette, maxIter);
         _lutSrv?.Dispose(); _lutSrv = null;
         _lutTex?.Dispose();
         var desc = new Texture1DDescription
@@ -470,6 +478,7 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
             _context.Unmap(_lutTex, 0);
         }
         _lutPalette = palette;
+        _lutMaxIter = maxIter;
     }
 
     private static void CreateViews(int width, int height)
@@ -547,11 +556,14 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
 
     public static void Render(double centerX, double centerY, double scale, int width, int height, int maxIter, int aa, Palette palette, double juliaCx = 0, double juliaCy = 0, bool julia = false)
     {
-        if (!IsReady) return;
-        EnsureLut(palette);
-        DrawFrame(BuildParams(centerX, centerY, scale, width, height, maxIter, aa,
-            juliaCx: juliaCx, juliaCy: juliaCy, julia: julia), _rtv!, _ps!, width, height);
-        _swapChain!.Present(0, PresentFlags.None);
+        lock (RenderGate)
+        {
+            if (!IsReady) return;
+            EnsureLut(palette, maxIter);
+            DrawFrame(BuildParams(centerX, centerY, scale, width, height, maxIter, aa,
+                juliaCx: juliaCx, juliaCy: juliaCy, julia: julia), _rtv!, _ps!, width, height);
+            _swapChain!.Present(0, PresentFlags.None);
+        }
     }
 
     // Prepares the offscreen benchmark: render target in the GPU memory at the
@@ -560,8 +572,10 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
     // the real completion of the frames. No swapchain, no Present.
     public static void BeginBenchmarkOffscreen(int width, int height)
     {
-        if (!IsReady) throw new InvalidOperationException("DirectX not initialized.");
-        EndBenchmarkOffscreen();
+        lock (RenderGate)
+        {
+            if (!IsReady) throw new InvalidOperationException("DirectX not initialized.");
+            EndBenchmarkOffscreen();
         width = Math.Max(1, width);
         height = Math.Max(1, height);
         // Memory estimate: R8G8B8A8 render target (4 bytes/pixel) x2 margin.
@@ -594,24 +608,28 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
         _benchQueries = new ID3D11Query?[BenchFlightMax];
         for (int i = 0; i < _benchQueries.Length; i++)
             _benchQueries[i] = _device.CreateQuery(new QueryDescription(QueryType.Event, QueryFlags.None));
+        }
     }
 
     // Releases the offscreen benchmark resources.
     public static void EndBenchmarkOffscreen()
     {
-        if (_benchQueries != null)
+        lock (RenderGate)
         {
-            foreach (var q in _benchQueries)
-                q?.Dispose();
-            _benchQueries = Array.Empty<ID3D11Query?>();
-        }
-        _benchRtv?.Dispose(); _benchRtv = null;
-        _benchTarget?.Dispose(); _benchTarget = null;
-        // Restore the swapchain render target and viewport for subsequent renders.
-        if (_rtv != null && _context != null)
-        {
-            _context.OMSetRenderTargets(_rtv);
-            _context.RSSetViewport(new Viewport(_backWidth, _backHeight));
+            if (_benchQueries != null)
+            {
+                foreach (var q in _benchQueries)
+                    q?.Dispose();
+                _benchQueries = Array.Empty<ID3D11Query?>();
+            }
+            _benchRtv?.Dispose(); _benchRtv = null;
+            _benchTarget?.Dispose(); _benchTarget = null;
+            // Restore the swapchain render target and viewport for subsequent renders.
+            if (_rtv != null && _context != null)
+            {
+                _context.OMSetRenderTargets(_rtv);
+                _context.RSSetViewport(new Viewport(_backWidth, _backHeight));
+            }
         }
     }
 
@@ -637,6 +655,14 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
     // Per frame only Draw + End(query) remain.
     // Param tick: Optional periodic callback (completed frames, seconds).
     public static (double Seconds, int Frames) RunBenchmarkFramesOffscreen(double centerX, double centerY, double scale, int gridW, int gridH, int maxIter, TimeSpan budget, Action<int, double>? tick, CancellationToken ct)
+    {
+        lock (RenderGate)
+        {
+            return RunBenchmarkFramesOffscreenCore(centerX, centerY, scale, gridW, gridH, maxIter, budget, tick, ct);
+        }
+    }
+
+    private static (double Seconds, int Frames) RunBenchmarkFramesOffscreenCore(double centerX, double centerY, double scale, int gridW, int gridH, int maxIter, TimeSpan budget, Action<int, double>? tick, CancellationToken ct)
     {
         if (_benchRtv == null || _benchQueries.Length == 0)
             throw new InvalidOperationException("Offscreen benchmark not prepared (BeginBenchmarkOffscreen).");
@@ -798,15 +824,29 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
     // Captures the backbuffer in a Bitmap (for Save PNG).
     public static Bitmap Capture()
     {
-        if (!IsReady) throw new InvalidOperationException("DirectX not initialized.");
-        using ID3D11Texture2D backbuffer = _swapChain!.GetBuffer<ID3D11Texture2D>(0);
-        return ReadTextureToBitmap(backbuffer, _backWidth, _backHeight);
+        lock (RenderGate)
+        {
+            if (!IsReady) throw new InvalidOperationException("DirectX not initialized.");
+            using ID3D11Texture2D backbuffer = _swapChain!.GetBuffer<ID3D11Texture2D>(0);
+            return ReadTextureToBitmap(backbuffer, _backWidth, _backHeight);
+        }
     }
 
     // Renders a COLORED frame of the area onto a render-target outside the
     // swapchain and returns it as a Bitmap: the benchmark preview for the
     // DirectX engine (without presenting anything on the main window).
     public static Bitmap? RenderPreviewToBitmap(double centerX, double centerY, double scale, int width, int height, int maxIter, int aa, Palette palette,
+        int fullWidth = 0, int fullHeight = 0, int offsetX = 0, int offsetY = 0,
+        double juliaCx = 0, double juliaCy = 0, bool julia = false)
+    {
+        lock (RenderGate)
+        {
+            return RenderPreviewToBitmapCore(centerX, centerY, scale, width, height, maxIter, aa, palette,
+                fullWidth, fullHeight, offsetX, offsetY, juliaCx, juliaCy, julia);
+        }
+    }
+
+    private static Bitmap? RenderPreviewToBitmapCore(double centerX, double centerY, double scale, int width, int height, int maxIter, int aa, Palette palette,
         int fullWidth = 0, int fullHeight = 0, int offsetX = 0, int offsetY = 0,
         double juliaCx = 0, double juliaCy = 0, bool julia = false)
     {
@@ -831,7 +871,7 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
             using ID3D11Texture2D target = _device!.CreateTexture2D(desc);
             using ID3D11RenderTargetView rtv = _device.CreateRenderTargetView(target);
 
-            EnsureLut(palette);
+            EnsureLut(palette, maxIter);
             DrawFrame(BuildParams(centerX, centerY, scale, width, height, maxIter, aa,
                 fullWidth, fullHeight, offsetX, offsetY, juliaCx, juliaCy, julia), rtv, _ps!, width, height);
 
@@ -896,18 +936,22 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
 
     public static void Dispose()
     {
-        EndBenchmarkOffscreen();
-        _lutSrv?.Dispose(); _lutSrv = null;
-        _lutTex?.Dispose(); _lutTex = null;
-        _lutSampler?.Dispose(); _lutSampler = null;
-        _lutPalette = (Palette)(-1);
-        _cbuffer?.Dispose(); _cbuffer = null;
-        _benchPs?.Dispose(); _benchPs = null;
-        _ps?.Dispose(); _ps = null;
-        _vs?.Dispose(); _vs = null;
-        _rtv?.Dispose(); _rtv = null;
-        _swapChain?.Dispose(); _swapChain = null;
-        _context?.Dispose(); _context = null;
-        _device?.Dispose(); _device = null;
+        lock (RenderGate)
+        {
+            EndBenchmarkOffscreen();
+            _lutSrv?.Dispose(); _lutSrv = null;
+            _lutTex?.Dispose(); _lutTex = null;
+            _lutSampler?.Dispose(); _lutSampler = null;
+            _lutPalette = (Palette)(-1);
+            _lutMaxIter = -1;
+            _cbuffer?.Dispose(); _cbuffer = null;
+            _benchPs?.Dispose(); _benchPs = null;
+            _ps?.Dispose(); _ps = null;
+            _vs?.Dispose(); _vs = null;
+            _rtv?.Dispose(); _rtv = null;
+            _swapChain?.Dispose(); _swapChain = null;
+            _context?.Dispose(); _context = null;
+            _device?.Dispose(); _device = null;
+        }
     }
 }

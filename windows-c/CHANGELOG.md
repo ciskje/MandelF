@@ -4,6 +4,20 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.7.x — MandelF lockstep
+- **v7.7.1** — Z-bump audit batch (no new intents): verified the Mac-authored
+  CLI/export/ffmpeg code in main (`--bench-gpu` alias, unknown-flag usage,
+  export 128 Mpx preflight `e.toobig`, ffmpeg PATH separator/quotes/bare name
+  + TryParse defaults — build 0 warnings, smoke flags); LUT cache keyed by
+  (palette, maxIter) per SPEC §2.4 (CPU/CUDA/DirectX); DirectX RenderGate
+  (single-gate parity with CUDA, SPEC §4.1); favorites stay inside `zone/`
+  (trailing-separator prefix check, wider catch); Back/Forward history capped
+  at 200; CSV precision labels unified to `32-bit`/`64-bit` (CLI = GUI) +
+  Save dialog OverwritePrompt; export preset 0 = 4K display (long side 3840
+  at the screen aspect, replaces Current view, SPEC §6.2).
+  Files: `Program.cs`, `Palette.cs`, `Mandelbrot.cs`, `GpuMandelbrot.cs`,
+  `DxMandelbrot.cs`, `MandelbrotForm.cs`, `BenchmarkForm.cs`,
+  `Diagnostics.cs`, `ExportForm.cs`, `Lang.cs`, `AppVersion.cs`, `.csproj`,
+  `TODO.md`, `CHANGELOG.md`, `README.md`.
 - **v7.7.0** — EFIGS UI (SPEC §5.13): every user-visible string in English,
   Français, Italiano, Deutsch, Español (`Lang.cs`, 215 keys); View → Language
   submenu (System default + autonyms, persisted, applied live); `Language`

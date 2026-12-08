@@ -150,7 +150,7 @@ public static class Mandelbrot
         int samples = k * k;
         // Fast path data, hoisted out of the per-subsample loop: the palette table
         // removes Pow + stop search, invMaxIter removes the division.
-        int[] lut = PaletteColors.GetLut(palette);
+        int[] lut = PaletteColors.GetLut(palette, maxIter);
         double invMaxIter = 1.0 / Math.Max(1, maxIter);
         bool isMandelbrot = !julia;
         var args = new TileArgs(w, h, k, samples, maxIter, offsetX, offsetY,

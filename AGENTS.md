@@ -90,7 +90,7 @@ code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.7.0` on windows-c, `7.6.0` on linux-c, `7.8.2` on
+- Current: mixed — `7.7.1` on windows-c, `7.6.0` on linux-c, `7.8.2` on
   generic-python, `7.8.5` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`

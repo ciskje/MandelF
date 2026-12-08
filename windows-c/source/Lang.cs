@@ -188,7 +188,7 @@ internal static class Lang
         // Export dialog
         Add(t, "e.title", "Export high-resolution PNG", "Exporter PNG haute résolution", "Esporta PNG ad alta risoluzione", "PNG in Hochauflösung exportieren", "Exportar PNG de alta resolución");
         Add(t, "e.preset", "Preset:", "Préréglage :", "Predefinito:", "Voreinstellung:", "Ajuste:");
-        Add(t, "e.p0", "Current view", "Vue actuelle", "Vista corrente", "Aktuelle Ansicht", "Vista actual");
+        Add(t, "e.p0", "4K display", "Écran 4K", "Schermo 4K", "4K-Bildschirm", "Pantalla 4K");
         Add(t, "e.p1", "Full HD (1920×1080)", "Full HD (1920×1080)", "Full HD (1920×1080)", "Full HD (1920×1080)", "Full HD (1920×1080)");
         Add(t, "e.p2", "2K (2560×1440)", "2K (2560×1440)", "2K (2560×1440)", "2K (2560×1440)", "2K (2560×1440)");
         Add(t, "e.p3", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)");

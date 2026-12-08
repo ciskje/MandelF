@@ -257,7 +257,9 @@ public partial class BenchmarkForm : Form
         {
             Filter = "CSV (*.csv)|*.csv",
             FileName = "benchmark.csv",
-            OverwritePrompt = false,
+            // Append-only (history is never truncated): still prompt on an
+            // existing file so rows never land in the wrong CSV silently.
+            OverwritePrompt = true,
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         try

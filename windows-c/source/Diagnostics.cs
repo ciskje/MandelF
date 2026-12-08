@@ -310,7 +310,9 @@ internal static class Diagnostics
     //   CUDA 32-bit), false for double (default, the GUI benchmark workload).
     public static void BenchCpu(int runs, TimeSpan budget, string? csvPath = null, bool useFloat = false)
     {
-        string precision = useFloat ? "float" : "double";
+        // CSV precision labels match the GUI benchmark ("32-bit"/"64-bit",
+        // same workloads as CUDA 32/64-bit) so CLI and GUI rows compare.
+        string precision = useFloat ? "32-bit" : "64-bit";
         Console.WriteLine($"Standardized CPU benchmark ({CpuName()} [{Mandelbrot.CpuSimdLabel}]): {runs} runs of {budget.TotalSeconds:0} s, " +
             $"area {BenchmarkStandard.Width}x{BenchmarkStandard.Height} AA{BenchmarkStandard.Aa} " +
             $"({BenchmarkStandard.PixelsPerFrame / 1e6:0.##} MPixel/frame), " +

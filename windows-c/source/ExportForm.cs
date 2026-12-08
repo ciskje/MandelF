@@ -47,7 +47,7 @@ public partial class ExportForm : Form
     {
         InitializeComponent();
         if (presetDefault >= 0 && presetDefault < cmbPreset.Items.Count)
-            cmbPreset.SelectedIndex = presetDefault; // screenshot: starts from View, all free
+            cmbPreset.SelectedIndex = presetDefault; // screenshot: starts from 4K display, all free
         Program.ApplyIcon(this);
 
         _cx = cx;
@@ -111,6 +111,17 @@ public partial class ExportForm : Form
 
     private void Prec_CheckedChanged(object? sender, EventArgs e) => UpdateEngineLabel();
 
+    // 4K display preset (SPEC §6.2): long side 3840 at the current screen
+    // aspect — wallpaper-ready. Replaces the old "Current view" preset.
+    private static void Display4K(out int w, out int h)
+    {
+        var scr = (ActiveForm is Control c ? Screen.FromControl(c) : null)?.Bounds
+            ?? Screen.PrimaryScreen!.Bounds;
+        int sw = Math.Max(1, scr.Width), sh = Math.Max(1, scr.Height);
+        if (sw >= sh) { w = 3840; h = Math.Max(1, (int)Math.Round(3840.0 * sh / sw)); }
+        else { h = 3840; w = Math.Max(1, (int)Math.Round(3840.0 * sw / sh)); }
+    }
+
     // Requested resolution and AA: preset or validated custom boxes.
     // Over 128 Mpx of output (~512 MB bitmap) is refused up front instead
     // of dying in OutOfMemory after a long stall.
@@ -121,6 +132,7 @@ public partial class ExportForm : Form
         _resolveError = "e.invalid";
         switch (cmbPreset.SelectedIndex)
         {
+            case 0: Display4K(out w, out h); break; // 4K display
             case 1: w = 1920; h = 1080; break; // Full HD
             case 2: w = 2560; h = 1440; break; // 2K
             case 3: w = 3840; h = 2160; break; // 4K
@@ -132,7 +144,7 @@ public partial class ExportForm : Form
                     || w < 320 || w > 16384 || h < 320 || h > 16384)
                     return false;
                 break;
-            default: w = _viewW0; h = _viewH0; break; // current view
+            default: Display4K(out w, out h); break; // 4K display (safe fallback)
         }
         if ((long)w * h > 128L * 1024 * 1024) { _resolveError = "e.toobig"; return false; }
         reqAa = cmbAAExp.SelectedIndex <= 0 ? _aa : 1 << (cmbAAExp.SelectedIndex - 1);
