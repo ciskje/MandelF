@@ -1,5 +1,15 @@
 # CHANGELOG — macos-swift
 
+## v7.7.2
+
+- Headless `--shot` now prints render progress (`shot N%` on stderr,
+  per completed rows; mirrors the linux-c `--diag` per-band percent);
+  `Fractal.render` gains an optional `progress` callback (cancel on false,
+  default nil = old behavior).
+- Export Size preset 0 shows the live view resolution
+  (e.g. "Vista corrente (1280×720)" per language).
+- Verified: build 0 warnings, SelfCheck 46/46, seal OK.
+
 ## v7.7.1
 
 - Fix: the Help menu was duplicated (custom `CommandMenu` alongside the
