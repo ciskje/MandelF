@@ -18,7 +18,7 @@ cd linux-c/source && make && ./mandelf
 # headless checks (no X needed):
 ./mandelf --diag && ./mandelf --bench 8 && ./mandelf --shot shot.ppm 960x540
 # distributable tarball in dist/:
-../packaging/build.sh 7.8.0
+../packaging/build.sh 7.9.0
 ```
 
 Render runs on a worker thread (UI never blocks): view renders are
@@ -29,7 +29,7 @@ upgrade when needed.`
 
 ## Versioning
 
-`7.8.0` (lockstep, see root AGENTS.md). Single source:
+`7.9.0` (lockstep, see root AGENTS.md). Single source:
 `source/mandelf.c` (`#define VERSION`). HISTORY lives in `CHANGELOG.md`.
 
 ## UI language (EFIGS, SPEC §5.13)

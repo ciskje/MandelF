@@ -17,7 +17,7 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
-- [ ] `linux-c`: catch up to 7.8.0 then 7.9.0 (lockstep join-the-leader): 7.8 = display4K preset, match aspect, tile progress, shot progress+cap+no-overwrite, export auto-close, ffmpeg timeout, render progress, EFIGS (all in tree — verify on Linux) + 7.9 = instant drag feedback (shift_frame + 80 ms preview already in tree — user-tested daily) — on the Linux machine: build + `--diag`, GUI smoke, Z-bump + CHANGELOG + tag + `dist/` + GitHub release each
+- [x] `linux-c`: catch up to 7.8.0 then 7.9.0 (lockstep join-the-leader): 7.8 = display4K preset, match aspect, tile progress, shot progress+cap+no-overwrite, export auto-close, ffmpeg timeout, render progress, EFIGS (all verified on Linux 2026-12-08) + 7.9 = instant drag feedback (shift_frame + 80 ms preview, user-tested daily; 7.9.1 TickCount wrap N/A — 64-bit clock) — released `linux-c-v7.8.0` + `linux-c-v7.9.0` (tag + `dist/` + GitHub releases; retention: last 2)
 
 - [ ] `generic`: instant drag feedback (shift current frame by mouse delta, then throttled preview refines; windows-c takes the lead with 7.9.0) — `win-c:[x]` (7.9.0) / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` / `linux-c:[x]` (shift_frame by mouse delta + quarter-res preview at 80 ms, SPEC §5.5 spirit) — each env on its own machine (generic-python shares the code of both shells)
 - [ ] `generic`: export preset 0 label — macos-swift 7.8.6 WIP renames "4K display" to "Proporzioni schermo" (all 5 langs); when it ships, align the label everywhere (windows-c `e.p0`, generic-python `p.current`, SPEC §6.2) or record the deviation — owner decision on release

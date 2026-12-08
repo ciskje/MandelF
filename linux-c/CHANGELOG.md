@@ -1,5 +1,14 @@
 # CHANGELOG — linux-c
 
+## 7.9.0 - 2026-12-08
+
+- Lockstep join with windows-c 7.9.x (same instant-drag intent): the view
+  already pans immediately — the displayed frame shifts by the mouse delta
+  on every move (80 ms throttled quarter-res preview refines it, exposed
+  strips stay black) — daily user-tested, no code change needed. The
+  7.9.1 TickCount-wrap fix does not apply (64-bit `now_ms`, immune by
+  construction). Verified on Linux: make clean, `--diag` PASS.
+
 ## 7.8.0 - 2026-12-08
 
 - Lockstep catch-up with macos-swift/generic-python 7.8.x (same intent
