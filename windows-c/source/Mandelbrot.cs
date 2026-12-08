@@ -60,10 +60,12 @@ public static class Mandelbrot
     // Param useDouble (bool): Input: precision switch, like the other engines (no
     //   fallback). True = double 64-bit everywhere; false = float 32-bit everywhere,
     //   including deep zoom and Julia (less precise there, by user choice).
-    public static void Render(Bitmap bmp, double centerX, double centerY, double scale, int maxIter, Palette palette, int supersample, CancellationToken ct, double juliaCx = 0, double juliaCy = 0, bool julia = false, bool useDouble = true)
+    // Param progress (IProgress<double>?): Input: optional 0..1 fraction reporter
+    //   (throttled ~5 Hz + final) for live status; null = no reporting.
+    public static void Render(Bitmap bmp, double centerX, double centerY, double scale, int maxIter, Palette palette, int supersample, CancellationToken ct, double juliaCx = 0, double juliaCy = 0, bool julia = false, bool useDouble = true, IProgress<double>? progress = null)
     {
         RenderTile(bmp, centerX, centerY, scale, maxIter, palette, supersample, ct,
-            0, 0, bmp.Width, bmp.Height, juliaCx, juliaCy, julia, useDouble);
+            0, 0, bmp.Width, bmp.Height, juliaCx, juliaCy, julia, useDouble, progress);
     }
 
     // Packed inputs of one tile render, so row workers take two arguments.
@@ -134,7 +136,7 @@ public static class Mandelbrot
     //   false = float 32-bit at any scale and mode.
     public static void RenderTile(Bitmap bmp, double centerX, double centerY, double scale, int maxIter, Palette palette,
         int supersample, CancellationToken ct, int offsetX, int offsetY, int fullWidth, int fullHeight,
-        double juliaCx = 0, double juliaCy = 0, bool julia = false, bool useDouble = true)
+        double juliaCx = 0, double juliaCy = 0, bool julia = false, bool useDouble = true, IProgress<double>? progress = null)
     {
         int w = bmp.Width;
         int h = bmp.Height;
@@ -178,6 +180,9 @@ public static class Mandelbrot
                 var partitioner = Partitioner.Create(0, h, RenderRowChunk(h));
                 // Same sample coordinates on the global k-times grid in every path,
                 // so tiled output stays pixel-identical to a whole-frame render.
+                // Optional progress: rows completed, reported throttled (~5 Hz + final).
+                long doneRows = 0;
+                long lastReportTicks = 0;
                 int vecLanes = !useFloat
                     ? (use512 ? Vector512<double>.Count : Vector<double>.Count)
                     : (use512 ? Vector512<float>.Count : Vector<float>.Count);
@@ -194,6 +199,15 @@ public static class Mandelbrot
                         {
                             RenderRowVector(in args, target, y, vecLanes, !useFloat, use512);
                         }
+                    }
+                    if (progress != null)
+                    {
+                        long n = Interlocked.Add(ref doneRows, range.Item2 - range.Item1);
+                        long now = Environment.TickCount64;
+                        long prev = Volatile.Read(ref lastReportTicks);
+                        if ((now - prev >= 200 || n >= h) &&
+                            Interlocked.CompareExchange(ref lastReportTicks, now, prev) == prev)
+                            progress.Report((double)n / h);
                     }
                 });
             }

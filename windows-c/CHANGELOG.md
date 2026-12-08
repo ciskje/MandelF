@@ -3,6 +3,17 @@
 Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
+## v7.8.x — MandelF lockstep (joins macos-swift/generic-python 7.8.x)
+- **v7.8.5** — Catch-up to the leader: `--shot` headless CPU renders (stderr
+  `shot N%`, 16 Mpx cap, no-overwrite, finite inputs); live render progress
+  in the status bar (CPU throttled ~5 Hz); live per-tile progress in the
+  export sheet; export sheet auto-closes after a successful save; ffmpeg
+  killed on timeout (generous per-frame budget); 4K display preset and Match
+  Screen Aspect carried over from 7.7.1/7.7.2. No other behavior change.
+  Files: `Program.cs`, `Diagnostics.cs`, `Mandelbrot.cs`,
+  `MandelbrotForm.cs`, `ExportForm.cs`, `ZoomVideoForm.cs`, `Lang.cs`,
+  `AppVersion.cs`, `.csproj`, `TODO.md`, `CHANGELOG.md`, `SPECS.md`,
+  `README.md`.
 ## v7.7.x — MandelF lockstep
 - **v7.7.2** — Match Screen Aspect (parity with macos-swift 7.8.5): View menu
   item + `Ctrl+T` resizes the window so the view aspect matches the screen

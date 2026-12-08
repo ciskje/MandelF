@@ -56,9 +56,10 @@ dotnet publish "source\MandelbrotViewer.csproj" -c Release -r win-x64 --self-con
 ## Versioning (mandatory)
 
 - The version lives in the source: `source/AppVersion.cs` (constants
-  `Major`, `Minor`, `Patch`) + `<Version>` in the `.csproj`. The two must match.
-- Format `X.Y.Z`. The UI shows `AppVersion.Display`: if `Z` is 0 use the
-  short notation `X.Y`.
+  `Major`, `Minor`, `Patch`, `Build`) + `<Version>` in the `.csproj`. All three
+  carry the full `X.Y.Z.B` (build 0 until the first rebuild); they must match.
+- Format `X.Y.Z.B` (root AGENTS.md lockstep). The UI shows `AppVersion.Display`
+  (`X.Y` if `Z` is 0, else `X.Y.Z` — build never shown); About/log show `Full`.
 - Bump rules (repo policy: the version is the implemented spec intent set —
   bump only for intents the other envs do not have yet, new or catch-up):
   - `Z` (patch): small new behavior/tweak.

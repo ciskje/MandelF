@@ -67,15 +67,18 @@ if not m:
 else:
     declared = dict((env.strip(), ver)
                     for ver, env in re.findall(r"`([\d.]+)` on\s+([a-z-]+)", m.group(1)))
+    def norm4(v):
+        # X.Y.Z.B; pre-scheme 3-part versions read as build 0.
+        return tuple(map(int, (v.split(".") + ["0"])[:4]))
+
     tags = subprocess.run(["git", "tag", "--list"], capture_output=True,
                           text=True, check=True).stdout.split()
     latest = {}
     for t in tags:
-        mm = re.match(r"^([a-z-]+)-v(\d+\.\d+\.\d+)$", t)
+        mm = re.match(r"^([a-z-]+)-v(\d+\.\d+\.\d+(?:\.\d+)?)$", t)
         if mm:
             env, ver = mm.group(1), mm.group(2)
-            if env not in latest or tuple(map(int, ver.split("."))) > tuple(
-                    map(int, latest[env].split("."))):
+            if env not in latest or norm4(ver) > norm4(latest[env]):
                 latest[env] = ver
     pyver = re.search(r'VERSION = "([\d.]+)"',
                       open("generic-python/source/mandelbrot/__init__.py",
@@ -84,7 +87,7 @@ else:
     for env, ver in declared.items():
         if env not in latest:
             fail(f"AGENTS.md: {env} has no tags/VERSION to compare")
-        elif latest[env] != ver:
+        elif norm4(latest[env]) != norm4(ver):
             fail(f"AGENTS.md: {env} says {ver} but newest is {latest[env]}")
 print(f"Current: line checked ({', '.join(f'{k}={v}' for k, v in sorted(declared.items()))})")
 

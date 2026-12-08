@@ -194,12 +194,22 @@ public partial class ExportForm : Form
         bool useDouble = UseDouble; // capture on the UI thread (worker must not touch controls)
         btnStart.Text = Lang.Get("b.cancel");
         btnClose.Enabled = false;
+        // Live tile progress (parity with macos-swift 7.8.3): determinate bar.
+        int tilesX = (w + TileSize - 1) / TileSize, tilesY = (h + TileSize - 1) / TileSize;
+        progressBar.Style = ProgressBarStyle.Continuous;
+        progressBar.Maximum = Math.Max(1, tilesX * tilesY);
+        progressBar.Value = 0;
         progressBar.Visible = true;
+        var tileProgress = new Progress<int>(done =>
+        {
+            if (!token.IsCancellationRequested && !IsDisposed)
+                progressBar.Value = Math.Min(progressBar.Maximum, done);
+        });
         lblResult.Text = string.Format(Lang.Get("e.rendering"), w, h, effAa);
 
         try
         {
-            Bitmap? bmp = await Task.Run(() => RenderExport(w, h, effAa, useDouble, token), token);
+            Bitmap? bmp = await Task.Run(() => RenderExport(w, h, effAa, useDouble, token, tileProgress), token);
             try
             {
                 if (IsDisposed) return;
@@ -218,6 +228,7 @@ public partial class ExportForm : Form
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 bmp.Save(dlg.FileName, ImageFormat.Png);
                 lblResult.Text = string.Format(Lang.Get("e.saved"), w, h, effAa, Path.GetFileName(dlg.FileName));
+                Close(); // macos-swift 7.8.4 parity: the sheet closes itself after a successful save
             }
             finally
             {
@@ -246,10 +257,11 @@ public partial class ExportForm : Form
     // Renders the view at the chosen resolution with the active engine
     // (null when DirectX is not ready; the DX preview is synchronous and not cancellable
     // - closing discards the result).
-    private Bitmap? RenderExport(int w, int h, int aa, bool useDouble, CancellationToken ct)
+    private Bitmap? RenderExport(int w, int h, int aa, bool useDouble, CancellationToken ct, IProgress<int>? progress = null)
     {
         ct.ThrowIfCancellationRequested();
         var result = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        int done = 0;
         try
         {
             for (int y = 0; y < h; y += TileSize)
@@ -279,6 +291,7 @@ public partial class ExportForm : Form
                             x, y, w, h, _jcx, _jcy, _julia, useDouble);
                     }
                     CopyTile(tile, result, x, y);
+                    progress?.Report(Interlocked.Increment(ref done));
                 }
             }
             return result;

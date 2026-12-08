@@ -6,10 +6,11 @@
 public static class AppVersion
 {
     public const int Major = 7;
-    public const int Minor = 7;
-    public const int Patch = 2;
+    public const int Minor = 8;
+    public const int Patch = 5;
+    public const int Build = 0;
 
-    public static string Full => $"{Major}.{Minor}.{Patch}";
+    public static string Full => $"{Major}.{Minor}.{Patch}.{Build}";
 
-    public static string Display => Patch == 0 ? $"{Major}.{Minor}" : Full;
+    public static string Display => Patch == 0 ? $"{Major}.{Minor}" : $"{Major}.{Minor}.{Patch}";
 }

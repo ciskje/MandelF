@@ -186,6 +186,7 @@ The executable supports these non-UI commands:
 
 - One benchmark command per engine (CPU with optional float mode), each with an optional device/card selector and CSV output.
 - One diagnostics command per GPU engine, verifying initialization and rendering.
+- `--shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]`: headless CPU double-precision PNG render with on-chip SSAA, progress percent on stderr, 16 Mpx sample cap, no-overwrite, finite-coordinate validation.
 
 The optional device argument selects one target; without it, available targets are enumerated. CSV output appends benchmark rows in the same format as the benchmark window export.
 

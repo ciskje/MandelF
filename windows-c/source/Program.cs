@@ -8,7 +8,7 @@ static class Program
     {
         // Diagnostics and benchmarks without UI: --diag-dx [card] | --diag-gpu |
         // --bench-dx [card] | --bench-cuda [device] | --bench-gpu [device] |
-        // --bench-cpu [float] [--csv file]
+        // --bench-cpu [float] [--csv file] | --shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]
         // (see Diagnostics.cs). `--csv file` appends one row per run to the CSV.
         // --bench-gpu is the SPEC alias for this env's primary GPU backend (CUDA).
         if (args.Length > 0 && args[0] == "--diag-dx")
@@ -40,10 +40,15 @@ static class Program
             Diagnostics.DiagGpu();
             return;
         }
+        if (args.Length > 0 && args[0] == "--shot")
+        {
+            Diagnostics.Shot(args[1..]);
+            return;
+        }
         if (args.Length > 0 && args[0].StartsWith("--"))
         {
             Console.Error.WriteLine("unknown option: " + args[0]);
-            Console.Error.WriteLine("usage: MandelbrotViewer [--diag-dx [card] | --diag-gpu | --bench-dx [card] | --bench-cuda [device] | --bench-gpu [device] | --bench-cpu [float]] [--csv file]");
+            Console.Error.WriteLine("usage: MandelbrotViewer [--diag-dx [card] | --diag-gpu | --bench-dx [card] | --bench-cuda [device] | --bench-gpu [device] | --bench-cpu [float]] [--csv file] | --shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]");
             return;
         }
         // To customize application configuration such as set high DPI settings or default font,

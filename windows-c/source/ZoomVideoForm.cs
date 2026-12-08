@@ -287,10 +287,18 @@ public partial class ZoomVideoForm : Form
         proc.ErrorDataReceived += (s, e) => { if (e.Data != null) stderr.AppendLine(e.Data); };
         proc.Start();
         proc.BeginErrorReadLine();
+        // Deadline so a wedged ffmpeg cannot hang the dialog forever
+        // (parity with generic-python 7.8.1): generous per-frame budget.
+        TimeSpan deadline = TimeSpan.FromSeconds(Math.Max(120, frames * 2));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             while (!proc.WaitForExit(500))
+            {
                 ct.ThrowIfCancellationRequested();
+                if (sw.Elapsed > deadline)
+                    throw new TimeoutException(string.Format(Lang.Get("v.fftimeout"), (int)deadline.TotalSeconds));
+            }
             proc.WaitForExit(); // rejoins the async readers
         }
         catch

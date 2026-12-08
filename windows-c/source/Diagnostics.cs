@@ -350,4 +350,78 @@ internal static class Diagnostics
             Console.WriteLine($"  CSV not written ({csvPath}): {ex.Message}");
         }
     }
+
+    // Headless PNG render (parity with generic-python --shot / linux-c --diag):
+    // CPU double engine, on-chip SSAA, progress "shot N%" on stderr. No UI.
+    // Exits the process: 0 saved, 1 render/save failure, 2 bad arguments.
+    public static void Shot(string[] argv)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        int Usage()
+        {
+            Console.Error.WriteLine("usage: MandelbrotViewer --shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]");
+            return 2;
+        }
+        if (argv.Length < 8) Environment.Exit(Usage());
+        string path = argv[0];
+        int w = 0, h = 0, maxIter = 0, pal = 0, k = 1;
+        double cx = 0, cy = 0, scale = 0;
+        bool ok = int.TryParse(argv[1], out w) && int.TryParse(argv[2], out h)
+            && double.TryParse(argv[3], System.Globalization.NumberStyles.Float, inv, out cx)
+            && double.TryParse(argv[4], System.Globalization.NumberStyles.Float, inv, out cy)
+            && double.TryParse(argv[5], System.Globalization.NumberStyles.Float, inv, out scale)
+            && int.TryParse(argv[6], out maxIter) && int.TryParse(argv[7], out pal);
+        if (argv.Length > 8)
+        {
+            if (!int.TryParse(argv[8], out k)) ok = false;
+        }
+        bool julia = false;
+        double jcx = -0.7, jcy = 0.27015; // SPEC §2.1 default c (same as MandelbrotForm reset)
+        if (argv.Length > 9)
+        {
+            if (!string.Equals(argv[9], "julia", StringComparison.OrdinalIgnoreCase)) ok = false;
+            else
+            {
+                julia = true;
+                if (argv.Length < 12) ok = false;
+                else ok = ok && double.TryParse(argv[10], System.Globalization.NumberStyles.Float, inv, out jcx)
+                    && double.TryParse(argv[11], System.Globalization.NumberStyles.Float, inv, out jcy);
+            }
+        }
+        if (!ok || !double.IsFinite(cx) || !double.IsFinite(cy) || !double.IsFinite(scale) || scale <= 0
+            || w < 1 || w > 8192 || h < 1 || h > 8192 || pal < 0 || pal > 6
+            || (k != 1 && k != 2 && k != 4 && k != 8)
+            || (julia && (!double.IsFinite(jcx) || !double.IsFinite(jcy))))
+            Environment.Exit(Usage());
+        maxIter = Math.Clamp(maxIter, 50, 50000);
+        if ((long)w * h * k * k > 16L * 1024 * 1024)
+        {
+            Console.Error.WriteLine($"shot too big: {w}x{h} AA{k}x over 16 Mpx of samples");
+            Environment.Exit(1);
+        }
+        if (File.Exists(path))
+        {
+            Console.Error.WriteLine($"shot: refusing to overwrite existing file {path}");
+            Environment.Exit(1);
+        }
+        try
+        {
+            using var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            object errLock = new();
+            var progress = new Progress<double>(f =>
+            {
+                lock (errLock) Console.Error.Write($"\rshot {(int)Math.Round(f * 100)}%");
+            });
+            Mandelbrot.Render(bmp, cx, cy, scale, maxIter, (Palette)pal, k,
+                CancellationToken.None, jcx, jcy, julia, useDouble: true, progress);
+            lock (errLock) Console.Error.WriteLine("\rshot 100%");
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            Console.WriteLine($"saved {path}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"shot failed: {ex.GetType().Name}: {ex.Message}");
+            Environment.Exit(1);
+        }
+    }
 }

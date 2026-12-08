@@ -74,15 +74,38 @@ a row to `TODO.md` with the platform note before implementing:
 Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 `linux-c:[ ]` = shipped in that environment.
 
-## Versioning (lockstep X.Y.Z)
+## Versioning (lockstep X.Y.Z.B)
 
-Same version number on all environments: `X.Y.Z` = the same intent set.
-An environment publishes `X.Y.Z` when it has implemented those intents;
-if one lags, its release waits (never stamp a version whose intents the
-code does not have).
+Same version number on all environments: `X.Y.Z.B` = the same source
+lineage. An environment publishes `X.Y.Z.B` when it has implemented those
+intents; if one lags, its release waits (never stamp a version whose
+intents the code does not have).
 
+- X.Y defines the function set: any two environments (or releases) sharing
+  the same major and minor numbers MUST expose the same user-visible
+  functions (same spec intents). A new user-visible behavior always bumps
+  Y (or X), never Z alone.
+- X.Y.Z defines the interface: releases sharing major, minor and patch
+  MUST be identical in interface, functions and menus (same dialogs,
+  labels, shortcuts, file schemas). Z differs only for behavior-preserving
+  changes: fixes, wording, refactors, internal optimizations with identical
+  output, docs-only and build-only changes.
+- B (build) counts artifact rebuilds of the same `X.Y.Z` source (repackaged
+  installer, toolchain change, rebuilt bundle). Same `X.Y.Z` + higher B is
+  the same program, built again; it never adds, removes or changes behavior.
+  First release of an `X.Y.Z` line starts at build 0.
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
+- Display rule: window titles and short labels show `X.Y` (when Z is 0) or
+  `X.Y.Z` (build never shown); About dialogs, logs and diagnostics show the
+  full `X.Y.Z.B`.
+- Tags carry the full number: `env-vX.Y.Z.B` (e.g. `windows-c-v7.7.2.0`).
+  Pre-scheme 3-part tags/releases are read as build 0 (identical source
+  lineage by definition above).
+- Grandfather clause: releases published before this scheme (notably the
+  small-behavior Z bumps `7.6.1`, `7.6.2`, `7.7.2`, `macos-python-v7.7.1`,
+  `macos-swift-v7.8.3…v7.8.5`) stay as stamped; the X.Y/X.Y.Z identity
+  rules bind all releases from here on.
 - Bump rule (standing): an environment bumps — moves to a new number —
   only when it implements spec intents (features) the other environments
   do not have yet: either brand-new intents (it takes the lead) or
@@ -90,7 +113,7 @@ code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.7.2` on windows-c, `7.6.0` on linux-c, `7.8.2` on
+- Current: mixed — `7.8.5` on windows-c, `7.6.0` on linux-c, `7.8.2` on
   generic-python, `7.8.5` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`

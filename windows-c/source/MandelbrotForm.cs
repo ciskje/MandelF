@@ -152,10 +152,23 @@ public partial class MandelbrotForm : Form
         try
         {
             var bmp = new Bitmap(w, h);
+            // Live render progress in the status bar (parity with macos-swift 7.7.3):
+            // CPU rows report throttled 0..1 fractions; GPU reports 0 at start.
+            // The generation check drops late reports so they never overwrite
+            // the final result line of a newer render.
+            string computing = lblStatus.Text;
+            IProgress<double> progress = new Progress<double>(f =>
+            {
+                if (!token.IsCancellationRequested && !IsDisposed && ReferenceEquals(_renderCts, cts))
+                    lblStatus.Text = computing + $"  {(int)Math.Round(f * 100)}%";
+            });
             if (useCuda)
+            {
+                progress.Report(0);
                 gpuDouble = await Task.Run(() => GpuMandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, UseDoublePrecision, token, _jcx, _jcy, _julia), token);
+            }
             else
-                await Task.Run(() => Mandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, token, _jcx, _jcy, _julia, UseDoublePrecision), token);
+                await Task.Run(() => Mandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, token, _jcx, _jcy, _julia, UseDoublePrecision, progress), token);
 
             if (preview && (bmp.Width != fullW || bmp.Height != fullH))
                 bmp = Upscale(bmp, fullW, fullH);

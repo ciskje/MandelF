@@ -287,6 +287,7 @@ internal static class Lang
         Add(t, "v.fnofound", "absent → PNG sequence remains.", "absent → la séquence PNG reste.", "assente → resta la sequenza PNG.", "fehlt → PNG-Sequenz bleibt.", "ausente → queda la secuencia PNG.");
         Add(t, "v.noframes", "No rendered frames to encode.", "Aucune image à encoder.", "Nessun fotogramma da codificare.", "Keine gerenderten Frames zum Kodieren.", "No hay fotogramas para codificar.");
         Add(t, "v.ffail", "ffmpeg failed (exit {0}): {1}", "Échec ffmpeg (sortie {0}) : {1}", "ffmpeg non riuscito (uscita {0}): {1}", "ffmpeg fehlgeschlagen (Exit {0}): {1}", "falló ffmpeg (salida {0}): {1}");
+        Add(t, "v.fftimeout", "ffmpeg timed out after {0} s, killed", "ffmpeg expiré après {0} s, tué", "ffmpeg scaduto dopo {0} s, terminato", "ffmpeg Zeitüberschreitung nach {0} s, beendet", "ffmpeg agotó {0} s, terminado");
         Add(t, "s.initfail", "initialization failed", "échec d'initialisation", "inizializzazione non riuscita", "Initialisierung fehlgeschlagen", "falló la inicialización");
         Add(t, "s.nodev", "no device available", "aucun appareil disponible", "nessun dispositivo disponibile", "kein Gerät verfügbar", "ningún dispositivo disponible");
         Add(t, "s.gpudx", "GPU: {0} (DirectX)", "GPU : {0} (DirectX)", "GPU: {0} (DirectX)", "GPU: {0} (DirectX)", "GPU: {0} (DirectX)");
