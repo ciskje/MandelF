@@ -1,5 +1,17 @@
 # CHANGELOG — linux-c
 
+## 7.9.1 - 2026-12-08
+
+- Audit fixes: `save_ppm` now writes tmp+rename (was truncate-on-write,
+  could leave corrupt files on disk-full); `--shot` opens with
+  `O_CREAT|O_EXCL` (race-free no-overwrite); `jfind` skips over string
+  values so a key name inside a value is not mistaken for the key;
+  favorites list uses `qsort` instead of bubble sort; file header and
+  AGENTS.md updated to match reality (7.9.x, non-blocking, PNG/JPG,
+  zones/favorites, tiling).
+- Verified: make clean, `--diag` PASS (137 keys), `--shot` fresh/refuse/
+  no-tmp-leftovers, GUI export 3840×2158 PNG via tiles saved OK.
+
 ## 7.9.0 - 2026-12-08
 
 - Lockstep join with windows-c 7.9.x (same instant-drag intent): the view
