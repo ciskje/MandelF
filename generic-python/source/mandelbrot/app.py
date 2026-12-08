@@ -8,6 +8,7 @@ import threading
 import queue
 import math
 import os
+import sys
 import json
 import tempfile
 import time
@@ -2447,7 +2448,69 @@ class MandelbrotApp:
             self.status.config(text=_("st.photostale"))
         else:
             self._show(img, _("q.aaphoto").format(n, n), rt)
-def main():
+def _shot(argv):
+    """Headless PNG render (v7.7.1, parita' macos-swift 7.7.2 / linux-c --diag):
+    cpu f64, AA via box-filter (stesso code-path dell'export), progress
+    `shot N%` su stderr. Nessun Tk coinvolto."""
+    a = argv
+
+    def usage():
+        print("usage: mandel.py --shot out.png W H cx cy scale maxIter palette aa"
+              " [julia [jcx jcy]]", file=sys.stderr)
+        return 2
+
+    if len(a) < 8:
+        return usage()
+    try:
+        out, w, h = a[0], int(a[1]), int(a[2])
+        cx, cy, scale = float(a[3]), float(a[4]), float(a[5])
+        mi, pal = int(a[6]), int(a[7])
+        aa = int(a[8]) if len(a) > 8 else 1
+    except (ValueError, IndexError):
+        return usage()
+    if (w <= 0 or h <= 0 or scale <= 0
+            or not (math.isfinite(cx) and math.isfinite(cy) and math.isfinite(scale))):
+        return usage()
+    if pal not in range(len(PALETTES)) or aa not in (1, 2, 4, 8):
+        return usage()
+    julia = len(a) > 9 and a[9] == "julia"
+    try:
+        jcx = float(a[10]) if len(a) > 10 else -0.7
+        jcy = float(a[11]) if len(a) > 11 else 0.27015
+    except ValueError:
+        return usage()
+    mi = max(50, min(50000, mi))  # SPEC clamp iterazioni
+    S._ACTIVE = "cpu"
+    apply_palette(list(PALETTES)[pal])
+    total = aa * h
+    last = [0]
+
+    def progress(done):
+        pct = done * 100 // max(1, total)
+        if pct != last[0]:
+            last[0] = pct
+            sys.stderr.write("\rshot %d%%" % pct)
+            sys.stderr.flush()
+        return True
+
+    big = compute(cx, cy, scale / 2.0, aa * w, total, mi, prec="f64",
+                  julia=julia, jcx=jcx, jcy=jcy, progress=progress)
+    if aa > 1:
+        arr = np.asarray(big)
+        small = (arr.reshape(h, aa, w, aa, 3).mean(axis=(1, 3)) + 0.5).astype(np.uint8)
+        img = Image.fromarray(small, "RGB")
+    else:
+        img = big if big.size == (w, h) else big.resize((w, h), Image.BILINEAR)
+    img.save(out)
+    sys.stderr.write("\n")
+    print("saved %s" % out)
+    return 0
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["--shot"]:
+        return _shot(args[1:])
     root = tk.Tk()
     MandelbrotApp(root)
     root.mainloop()

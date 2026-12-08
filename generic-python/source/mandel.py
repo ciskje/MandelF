@@ -1,6 +1,6 @@
 # ============================================================================
 # Insieme di Mandelbrot - visualizzatore interattivo
-# VERSIONE: 7.7.0
+# VERSIONE: 7.7.1
 # ----------------------------------------------------------------------------
 # Shim di compatibilita': il programma vive nel pacchetto mandelbrot/
 # (config/palette/state/mem/cuda/metal/vulkan/cpu/engine/app).
@@ -47,7 +47,8 @@
 from mandelbrot import VERSION, HISTORY, CX0, CY0, HALF0, MI0, auto_mi  # noqa: F401
 from mandelbrot import apply_palette, compute_cpu  # noqa: F401 (make_icon.py)
 from mandelbrot.app import MandelbrotApp, main  # noqa: F401
+import sys
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -190,11 +190,13 @@ def _cpu_ws(w, h, prec):
         S._CPU_WS[key] = ws
     return ws
 def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64",
-                julia=False, jcx=-0.7, jcy=0.27015):
+                julia=False, jcx=-0.7, jcy=0.27015, progress=None):
     # v5.3.0: prec = "f32"/"f64" (default f64). Tutti gli array di lavoro sono
     # del dtype corrispondente; il percorso f64 resta bit-identico al
     # precedente (stesse operazioni, stesso ordine, stesso dtype).
     # v7.7.0: Julia mode (z0 = pixel, c fissa, mai early-out — SPEC §2.5).
+    # v7.7.1: progress(righe completate) per banda (come linux-c --diag);
+    # False = cancella (stesso esito del job obsoleto: frame scartato).
     ws = _cpu_ws(w, h, prec)
     fdt = np.float32 if prec == "f32" else np.float64
     real, imag = ws["real"], ws["imag"]
@@ -252,11 +254,15 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64",
         # prange, quindi un check in-kernel non vedrebbe il bump.
         BANDS = 16
         band = (h + BANDS - 1) // BANDS
+        rows_done = 0
         for b0 in range(0, h, band):
             if my_gen != 0 and S._GEN[0] != my_gen:
                 break  # job obsoleto: stop (il worker scarta il frame)
             _mandel_escape(c, diverged, it, mag, mi, b0, min(b0 + band, h),
                             julia_i, jcx_w, jcy_w)
+            rows_done = min(b0 + band, h)
+            if progress is not None and not progress(rows_done):
+                break  # come job obsoleto: risultato parziale, scartato
     else:
         # Fallback numpy (e riferimento del gate di correttezza).
         # v5.0.0: quadrato complesso in parti esplicite (a*a-b*b, 2*a*b),
@@ -296,6 +302,10 @@ def compute_cpu(cx, cy, half, w, h, mi, my_gen=0, prec="f64",
                 diverged |= m
                 it[m] = i + 1  # SPEC §2.1: iter conta gli update (1-based)
                 mag[m] = zr[m] * zr[m] + zi[m] * zi[m]
+            # v7.7.1: il fallback numpy non ha bande per riga (loop per
+            # iterazione): un solo report a fine loop (loop ~tutto il costo).
+            if progress is not None and not progress(h):
+                pass  # frame parziale, scartato come job obsoleto
     # v5.2.0: coloring IDENTICO al kernel GPU (smooth iteration):
     # nu = it + 1 - log2(0.5*ln|z|^2), t = (nu/mi)^0.35, dove |z|^2 e' il
     # modulo al momento della fuga (mag, > 4). I pixel mai fuggiti

@@ -404,6 +404,11 @@ Sotto solo scarti + gotcha API.
 
 - Avvio sempre da default (insieme intero + MI auto); vista precedente solo via
   `Carica zona...`.
+- CLI headless `--shot` (v7.7.1, parità macos-swift 7.7.2 / linux-c `--diag`):
+  `mandel.py --shot out.png W H cx cy scale maxIter palette aa [julia [jcx jcy]]`
+  (scale = larghezza complessa, palette 0..6, aa 1/2/4/8, MI clamp 50...50000);
+  render CPU f64 con AA via box-filter (stesso code-path dell'export), progress
+  `shot N%` su stderr, `saved <file>` su stdout, exit 2 su uso errato.
 
 ## 10. Benchmark
 - Dialog conferma custom (`Toplevel` modale centrato, radio Standard/Esperta,

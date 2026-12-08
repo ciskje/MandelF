@@ -109,9 +109,10 @@ def hw_name():
     S._HW_CACHE[S._ACTIVE] = name
     return name
 def compute(cx, cy, half, w, h, mi, buf=None, prec=None, my_gen=0,
-            julia=None, jcx=None, jcy=None):
+            julia=None, jcx=None, jcy=None, progress=None):
     # v7.7.0: Julia di default dallo stato (render interattivi); i benchmark
     # passano julia=False esplicito (workload Mandelbrot fisso).
+    # v7.7.1: progress callback solo sul path CPU (path GPU: kernel monolitico).
     if julia is None:
         julia = S._JULIA
     if jcx is None:
@@ -123,7 +124,8 @@ def compute(cx, cy, half, w, h, mi, buf=None, prec=None, my_gen=0,
                            julia=julia, jcx=jcx, jcy=jcy)
     # v5.3.0: la precisione selezionata (f32/f64) vale anche per la CPU.
     return compute_cpu(cx, cy, half, w, h, mi, my_gen=my_gen,
-                       prec=prec or S._PREC, julia=julia, jcx=jcx, jcy=jcy)
+                       prec=prec or S._PREC, julia=julia, jcx=jcx, jcy=jcy,
+                       progress=progress)
 def _gpu_warmup():
     try:
         compute_gpu(CX0, CY0, HALF0, 64, 64, 64, prec="f32")
