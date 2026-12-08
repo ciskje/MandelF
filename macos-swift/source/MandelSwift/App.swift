@@ -86,7 +86,7 @@ struct MandelApp: App {
                 }
                     .keyboardShortcut("R", modifiers: [.command, .shift])
             }
-            CommandMenu(L10n.tr("menu.help")) {
+            CommandGroup(replacing: .help) {
                 Button(L10n.tr("menu.showlog")) { sheet = .log }
             }
         }

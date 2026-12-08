@@ -1,5 +1,12 @@
 # CHANGELOG — macos-swift
 
+## v7.7.1
+
+- Fix: the Help menu was duplicated (custom `CommandMenu` alongside the
+  system one) — now replaces the system group (`CommandGroup(replacing:
+  .help)`), single menu as SPEC requires.
+- Verified: build 0 warnings, SelfCheck 46/46, seal OK.
+
 ## v7.7.0
 
 - Joins the lockstep lead (windows-c / generic-python 7.7.0): 7.6.0 parity
