@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] v7.9.0: instant drag feedback — windows-c takes the lead (new minor per X.Y rule: same X.Y ⇒ same functions; shift-on-drag is new user-visible behavior) — completed (build 0 warnings, smoke GUI v7.9.0, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.8.5: catch-up to the leader (join macos-swift/generic-python 7.8.x: --shot, live render/export progress, export auto-close, ffmpeg timeout) — completed (build 0 warnings, smoke --shot/GUI v7.8.5, installer verified clean, bump + CHANGELOG + release)
 - [x] audit fixes (code in main from Mac, verified on Windows 2026-12-08): --bench-gpu alias + unknown-flag usage exit (Program.cs); export 128 Mpx preflight with e.toobig (ExportForm.cs + Lang.cs 5 langs); ffmpeg PATH separator/quotes/bare name + TryParse defaults (ZoomVideoForm.cs) — completed (dotnet build 0 warnings 0 errors, smoke flags, Z-bump v7.7.1 + CHANGELOG + release)
 - [x] audit 6+9+10: crash-safe settings write, French plural for 0, shared AA-combo helper — completed (tmp+rename both envs, build 0 errors, py_compile ok)

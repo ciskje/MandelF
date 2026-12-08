@@ -335,6 +335,29 @@ public partial class MandelbrotForm : Form
         _centerY += (from.Y - to.Y) * pixelSize;
     }
 
+    // Instant drag feedback: shift the current frame by the mouse delta so the
+    // view follows the cursor immediately (the mapping uses square pixels, so a
+    // rigid shift is pixel-exact). Exposed strips stay black until the render
+    // refines them. Used for the bitmap engine; the DirectX engine redraws
+    // full frames on its timer instead.
+    private void ShiftView(Point from, Point to)
+    {
+        var cur = _fractal;
+        if (cur == null || IsDisposed) return;
+        if (cur.Size != pictureBox.ClientSize) return;
+        int dx = to.X - from.X, dy = to.Y - from.Y;
+        if (dx == 0 && dy == 0) return;
+        var shifted = new Bitmap(cur.Width, cur.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = System.Drawing.Graphics.FromImage(shifted))
+        {
+            g.Clear(System.Drawing.Color.Black);
+            g.DrawImageUnscaled(cur, dx, dy);
+        }
+        _fractal = shifted;
+        pictureBox.Image = shifted;
+        cur.Dispose();
+    }
+
     private void Reset()
     {
         PushHistory();
@@ -1157,8 +1180,10 @@ public partial class MandelbrotForm : Form
         if (!_moved && Distance(_downPos, e.Location) < DragThresholdPx) return; // still a possible click
 
         _moved = true;
-        PanBy(_lastPos, e.Location);
+        var from = _lastPos;
+        PanBy(from, e.Location);
         _lastPos = e.Location;
+        ShiftView(from, e.Location); // instant feedback under the cursor (linux-c parity); the throttled preview below refines it
 
         // Throttle: avoids queuing a render for every pixel of movement.
         int now = Environment.TickCount;
