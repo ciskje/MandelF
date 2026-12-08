@@ -40,7 +40,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.2"
+#define VERSION "7.7.3"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
@@ -3141,8 +3141,12 @@ static void anim_job(int gen, double sx, double sy, double ss, int n,
         double te = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
         double sc = ss * pow(full_sc / ss, te);
         double hh = sc / 2.0;
-        double ccx = sx + (CX0 - sx) * te;
-        double ccy = sy + (CY0 - sy) * te;
+        /* center follows the SCALE (parity with windows-c / SPEC §5.11):
+         * linear in te would rush to the target while still deep. */
+        double span = full_sc - ss;
+        double u = span > 0 ? (sc - ss) / span : 1.0;
+        double ccx = sx + (CX0 - sx) * u;
+        double ccy = sy + (CY0 - sy) * u;
         int mi = auto_mi(hh);
         if (!render_job_slices(priv, w, h, ccx, ccy, hh, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,

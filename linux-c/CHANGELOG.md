@@ -1,5 +1,13 @@
 # CHANGELOG — linux-c
 
+## 7.7.3 - 2026-12-08
+
+- Fix: Home (back-to-set) followed the wrong trajectory — center moved
+  linearly in eased time, rushing to the target while still deeply
+  zoomed. Center now follows the scale (parity with windows-c §5.11):
+  zoom out first, pan during the last decades. Verified live (4×
+  "home: done", full set restored).
+
 ## 7.7.2 - 2026-12-08
 
 - Tiled hi-res PNG export (SPEC §6.2): the save path renders 512×512
