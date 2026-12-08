@@ -1,5 +1,12 @@
 # CHANGELOG — macos-swift
 
+## v7.7.3
+
+- View renders now show live progress in the status bar
+  (`Computing … 42%`, CPU path only; GPU frames stay on the base text).
+  Stale renders never touch the status (token guard).
+- Verified: build 0 warnings, SelfCheck 46/46.
+
 ## v7.7.2
 
 - Headless `--shot` now prints render progress (`shot N%` on stderr,

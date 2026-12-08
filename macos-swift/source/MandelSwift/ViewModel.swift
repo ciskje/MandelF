@@ -139,12 +139,31 @@ public enum EngineSel: Hashable {
     /// Render on the active engine. fellBack=true means the GPU failed and
     /// the CPU result was returned instead (§4.9).
     nonisolated static func renderOn(_ eng: MetalEngine?,
-                                     _ p: RenderParams) -> (px: [UInt8]?, fellBack: Bool) {
+                                     _ p: RenderParams,
+                                     progress: ((Int) -> Bool)? = nil) -> (px: [UInt8]?, fellBack: Bool) {
         if let eng {
             if let px = eng.render(p) { return (px, false) }
-            return (Fractal.render(p), true)
+            return (Fractal.render(p, progress: progress), true)
         }
-        return (Fractal.render(p), false)
+        return (Fractal.render(p, progress: progress), false)
+    }
+
+    /// Status percent tracker for CPU renders: "base N%" hops to the main
+    /// actor; stale tokens ignored so superseded renders never touch the
+    /// status (§5.4). GPU renders have no per-row progress and keep `base`.
+    nonisolated func progressHook(base: String, t: Int, total: Int) -> (Int) -> Bool {
+        let lastPct = Locked(-1)
+        return { done in
+            let pct = done * 100 / max(1, total)
+            if pct != lastPct.value {
+                lastPct.value = pct
+                Task { @MainActor in
+                    guard t == self.token else { return }
+                    self.status = "\(base) \(pct)%"
+                }
+            }
+            return true
+        }
     }
 
     func engineLabel() -> String {
@@ -184,11 +203,13 @@ public enum EngineSel: Hashable {
                                   julia: julia, jcx: jcx, jcy: jcy)
         let auto = iterAuto
         let eng = activeMetal()
-        status = String(format: L10n.tr("st.computing"),
-                        preview ? L10n.tr("st.preview") + " " : "",
-                        rw, rh, params.maxIter)
+        let base = String(format: L10n.tr("st.computing"),
+                          preview ? L10n.tr("st.preview") + " " : "",
+                          rw, rh, params.maxIter)
+        status = base
         Task.detached(priority: .userInitiated) {
-            let (px, fellBack) = Self.renderOn(eng, params)
+            let hook = self.progressHook(base: base, t: t, total: rh)
+            let (px, fellBack) = Self.renderOn(eng, params, progress: hook)
             await MainActor.run {
                 guard t == self.token, let px, !px.isEmpty else { return }
                 if fellBack {
