@@ -869,6 +869,30 @@ static void do_reset(void) {
     hist_push();
 }
 
+/* Match Screen Aspect (parity with macos-swift 7.8.5 / windows-c 7.7.2,
+ * menu View key 't'): one-shot WYSIWYG framing — resize the window so the
+ * content aspect matches the screen aspect (ready for 4K-display export).
+ * Clamped to 95%/90% of the screen, min 400x200 content. The ConfigureNotify
+ * handler picks the new size up (buffer realloc + render). UNBUILT on this
+ * machine: verify on Linux (gcc + X11) before release. */
+static void do_match_aspect(void) {
+    int sw = DisplayWidth(G_D, G_SCR), sh = DisplayHeight(G_D, G_SCR);
+    if (sw <= 0 || sh <= 0 || !G_WIN) return;
+    int cw, ch;
+    if (sw >= sh) { cw = 3840; ch = (3840 * sh) / sw; }
+    else { ch = 3840; cw = (3840 * sw) / sh; }
+    int maxW = (sw * 95) / 100, maxH = (sh * 90) / 100;
+    if (ch > maxH) { ch = maxH; cw = (ch * sw) / sh; }
+    if (cw > maxW) { cw = maxW; ch = (cw * sh) / sw; }
+    if (cw < 400) cw = 400;
+    if (ch < 200) ch = 200;
+    XResizeWindow(G_D, G_WIN, (unsigned)cw,
+                  (unsigned)(ch + CHROME_TOP + STATUS_H));
+    snprintf(STATUS_MSG, sizeof STATUS_MSG,
+             "aspect %dx%d (screen %dx%d)", cw, ch, sw, sh);
+    printf("match aspect: content %dx%d for screen %dx%d\n", cw, ch, sw, sh);
+}
+
 /* Map window pixel to complex (pixel center). */
 static void win2c(int px, int py, double *ox, double *oy) {
     double hw2 = VW / 2.0;
@@ -894,7 +918,7 @@ static void print_help(void) {
            "  wheel up/down  zoom at cursor | left click zoom in 2x (Julia: set c) |\n"
            "  right click zoom out 2x | drag pan | arrows pan (Shift=fine)\n"
            "  +/- MI +-50 | a auto-MI | p palette | 1/2/3/4 AA | s save (size+AA+PNG/JPG/PPM) |\n"
-           "  b benchmark dialog | v zoom video | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
+           "  b benchmark dialog | v zoom video | t match screen aspect | r reset (Julia: resets c) | q/Esc quit (Esc cancels jobs)\n"
            "  Ctrl+O load zone / Ctrl+S save zone | Ctrl+D favorite | Ctrl+J Julia | Alt+Left/Right history\n"
            "  F1 about | v zoom video | r reset | s save (size+AA) | b bench | Esc cancel jobs\n"
            "  Home button = back-to-set animation (Esc stops it).\n",
@@ -1378,14 +1402,14 @@ static char MJUL[48] = "Julia mode  (Ctrl+J)";
 static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
     NULL, "Benchmark...  (Ctrl+B)", NULL, "Quit  (q)"};
 static const char *M_VIEW[] = {"Back  (Alt+Left)", "Forward  (Alt+Right)",
-    NULL, MJUL, NULL, "Save favorite zone...  (Ctrl+D)",
+    NULL, MJUL, "Match screen aspect  (t)", NULL, "Save favorite zone...  (Ctrl+D)",
     "Favorite zones...", "Delete favorite..."};
 static const char *M_BENCH[] = {"Screenshot...  (s)", "Zoom video...  (v)",
     "Back to set (&RealTime)"};
 static const char *M_HELP[] = {"About  (F1)", NULL, "Show log / diagnostics...",
     "Print keys to terminal"};
 static const char **MENUS[4] = {M_FILE, M_VIEW, M_BENCH, M_HELP};
-static const int MENU_N[4] = {6, 8, 3, 4};
+static const int MENU_N[4] = {6, 9, 3, 4};
 static int MENU_OPEN = -1;
 static int SHOW_ABOUT = 0;
 static int TITLE_X[4], TITLE_W[4];
@@ -2029,9 +2053,10 @@ static void menu_run(int top, int idx, int *need, int *done) {
         if (idx == 0) { if (hist_go(-1)) *need = 1; }
         else if (idx == 1) { if (hist_go(1)) *need = 1; }
         else if (idx == 3) { JULIA = !JULIA; hist_push(); *need = 1; }
-        else if (idx == 5) do_fav_save();
-        else if (idx == 6) { if (do_fav_open()) *need = 1; }
-        else if (idx == 7) do_fav_delete();
+        else if (idx == 4) { do_match_aspect(); *need = 1; }
+        else if (idx == 6) do_fav_save();
+        else if (idx == 7) { if (do_fav_open()) *need = 1; }
+        else if (idx == 8) do_fav_delete();
     } else if (top == 2) {
         if (idx == 0) do_save_image();
         else if (idx == 1) do_save_video();
@@ -4396,6 +4421,10 @@ int main(int argc, char **argv) {
             else if (k == XK_v || k == XK_V) {
                 do_save_video();
                 need_deco = 1;
+            }
+            else if (k == XK_t || k == XK_T) {
+                do_match_aspect();
+                need = 1;
             }
             else if (k == XK_Left || k == XK_Right || k == XK_Up || k == XK_Down) {
                 double step = (e.xkey.state & ShiftMask) ? 0.01 : 0.1;
