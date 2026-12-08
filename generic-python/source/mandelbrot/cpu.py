@@ -68,14 +68,33 @@ def _numba_selftest(cdt):
     ], dtype=cdt).reshape(4, 4)
     d = np.zeros((4, 4), dtype=bool)
     d[0, 0] = True  # pre-diverged (come il prefiltro interior)
+    # Mandelbrot (z0=0, c=pixel) + Julia (z0=pixel, c costante): il cablaggio
+    # diverso di cr/ci e' coperto solo dal secondo caso.
+    for julia_i, jcx, jcy in ((0, 0.0, 0.0), (1, -0.7, 0.27015)):
+        if not _selftest_case(c, d, cdt, fdt, julia_i, fdt(jcx), fdt(jcy)):
+            return False
+    return True
+
+
+def _selftest_case(c, d, cdt, fdt, julia_i, jcx_w, jcy_w):
+    """Un caso 4x4 del self-test (Mandelbrot o Julia)."""
     it_numba = np.zeros((4, 4), dtype=np.int32)
     mag_numba = np.zeros((4, 4), dtype=fdt)
-    _mandel_escape(c, d, it_numba, mag_numba, 64, 0, 4, 0, fdt(0.0), fdt(0.0))
+    _mandel_escape(c, d.copy(), it_numba, mag_numba, 64, 0, 4,
+                   julia_i, jcx_w, jcy_w)
     # riferimento numpy (stessa formula del fallback in compute_cpu)
     zr = np.zeros((4, 4), dtype=fdt)
     zi = np.zeros((4, 4), dtype=fdt)
-    cr = c.real
-    ci = c.imag
+    if julia_i:
+        zr[:] = c.real
+        zi[:] = c.imag
+        cr = np.empty((4, 4), dtype=fdt)
+        ci = np.empty((4, 4), dtype=fdt)
+        cr.fill(jcx_w)
+        ci.fill(jcy_w)
+    else:
+        cr = c.real
+        ci = c.imag
     div = d.copy()
     it_ref = np.zeros((4, 4), dtype=np.int32)
     mag_ref = np.zeros((4, 4), dtype=fdt)

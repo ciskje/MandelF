@@ -27,6 +27,7 @@
 #include <X11/cursorfont.h>
 #ifdef __AVX__
 #include <immintrin.h>
+#include <limits.h>
 #endif
 #include <math.h>
 #include <pthread.h>
@@ -705,6 +706,7 @@ static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
     }
     jpeg_finish_compress(&cinfo);
     jpeg_destroy_compress(&cinfo);
+    rc = 0;
     if (fflush(f) != 0 || ferror(f)) rc = -1;
     fclose(f);
     f = NULL;
@@ -921,7 +923,12 @@ static double jgetd(const char *js, const char *key, double d) {
 }
 
 static int jgeti(const char *js, const char *key, int d) {
-    return (int)jgetd(js, key, (double)d);
+    double v = jgetd(js, key, (double)d);
+    /* (int)1e30 and (int)NaN are UB: clamp in double first. */
+    if (!isfinite(v)) return d;
+    if (v > (double)INT_MAX) return INT_MAX;
+    if (v < (double)INT_MIN) return INT_MIN;
+    return (int)v;
 }
 
 static int jgetb(const char *js, const char *key, int d) {
@@ -1024,7 +1031,7 @@ static void load_settings(int *wx, int *wy) {
     int pal = jgeti(js, "Palette", PAL_I);
     if (pal < 0 || pal > 6) pal = 0;
     PAL_I = pal;
-    int aai = jgeti(js, "AaIndex", 1);
+    int aai = jgeti(js, "AaIndex", 0);
     AA = (aai == 0) ? 1 : (aai == 1) ? 2 : (aai == 2) ? 4 : 8;
     PREC_F32 = jgetb(js, "Single", PREC_F32);
     JULIA = jgetb(js, "Julia", JULIA);
@@ -1038,7 +1045,8 @@ static void load_settings(int *wx, int *wy) {
     if (y > 4096) y = 4096;
     if (w < 64) w = 64;
     if (w > 4096) w = 4096;
-    if (h < 64) h = 64;
+    /* chrome (92) + status (22) need 114; keep 16 visible rows */
+    if (h < 130) h = 130;
     if (h > 4096) h = 4096;
     *wx = x; *wy = y; VW = w; VH = h;
     free(js);
@@ -1098,16 +1106,35 @@ static int hist_go(int dir) {
 
 static Cursor BUSY_CUR = None;
 
-/* Native file dialog via zenity (platform tool, no custom UI). */
+/* Native file dialog via zenity (platform tool, no custom UI). defname/title
+ * are shell-escaped: $HOME with an apostrophe must not break quoting. */
+static void shell_escape(char *out, size_t n, const char *s) {
+    /* ' -> '\'' inside single quotes */
+    size_t o = 0;
+    for (; *s && o + 4 < n; s++) {
+        if (*s == '\'') {
+            memcpy(out + o, "'\\''", 4);
+            o += 4;
+        } else {
+            out[o++] = *s;
+        }
+    }
+    out[o] = 0;
+}
 static int zenity_file(char *out, size_t n, int save, const char *title,
                        const char *defname, const char *filters) {
     char cmd[1400];
     char fb[128] = "";
-    if (defname && *defname)
-        snprintf(fb, sizeof fb, "--filename='%s'", defname);
+    char esct[256];
+    if (defname && *defname) {
+        char esc[512];
+        shell_escape(esc, sizeof esc, defname);
+        snprintf(fb, sizeof fb, "--filename='%s'", esc);
+    }
+    shell_escape(esct, sizeof esct, title ? title : "");
     snprintf(cmd, sizeof cmd,
              "zenity --file-selection %s --title='%s' %s %s 2>/dev/null",
-             save ? "--save --confirm-overwrite" : "", title, fb,
+             save ? "--save --confirm-overwrite" : "", esct, fb,
              filters ? filters : "");
     FILE *p = popen(cmd, "r");
     if (!p) return 0;
@@ -2188,16 +2215,16 @@ static void ensure_backing(void) {
     if (BACKING && BXW == VW && BXH == VH) return;
     if (BACKING) { XFreePixmap(G_D, BACKING); BACKING = None; }
     xft_draw_free(&XD_MAIN);
-    if (G_IMG) { XDestroyImage(G_IMG); G_IMG = NULL; XBUF = NULL; }
+    if (G_IMG) { XDestroyImage(G_IMG); G_IMG = NULL; free(XBUF); XBUF = NULL; }
     XBUF = malloc((size_t)VW * VH * 4);
     if (!XBUF) return;
     G_IMG = XCreateImage(G_D, DefaultVisual(G_D, G_SCR), 24, ZPixmap, 0,
                          (char *)XBUF, VW, VH, 32, 0);
-    if (!G_IMG) { XFree(XBUF); XBUF = NULL; return; }
+    if (!G_IMG) { free(XBUF); XBUF = NULL; return; }
     BACKING = XCreatePixmap(G_D, G_WIN, (unsigned)VW, (unsigned)VH,
                             (unsigned)DefaultDepth(G_D, G_SCR));
     if (!BACKING) {
-        XDestroyImage(G_IMG); G_IMG = NULL; XBUF = NULL; return;
+        XDestroyImage(G_IMG); G_IMG = NULL; free(XBUF); XBUF = NULL; return;
     }
     XD_MAIN = xft_draw_new(BACKING);
     BXW = VW; BXH = VH;
@@ -2876,6 +2903,9 @@ static void cpu_name(char *out, size_t n) {
                 if (L >= n) L = n - 1;
                 memcpy(out, p, L);
                 out[L] = 0;
+                /* CSV is comma-split: no commas in the device name. */
+                for (size_t i = 0; i < L; i++)
+                    if (out[i] == ',') out[i] = ';';
             }
             break;
         }
@@ -3795,6 +3825,7 @@ int main(int argc, char **argv) {
                VERSION, ncpu(),
                (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__) ? "little" : "big");
         unsigned char *fb = malloc(96*54*3);
+        if (!fb) { printf("diag: out of memory\n"); return 1; }
         double s = render_all(fb, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
         printf("diag: test render 96x54 mi=64 pal=fuoco in %.3fs\n", s);
         /* spot check: Fire t=0.5 must be (255,120,0) */
@@ -3806,6 +3837,7 @@ int main(int argc, char **argv) {
         /* SIMD vs scalar bit-identity check (f64 and f32) */
         {
             unsigned char *sc64 = malloc(96*54*3), *sc32 = malloc(96*54*3), *v32 = malloc(96*54*3);
+            if (!sc64 || !sc32 || !v32) { printf("diag: out of memory\n"); free(sc64); free(sc32); free(v32); free(fb); return 1; }
             Job j64 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=0,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc64,.w=96,.h=54};
             render_rows(&j64);
             PREC_F32 = 1;
@@ -3822,6 +3854,7 @@ int main(int argc, char **argv) {
         /* f32 path check: same zone must be near-identical (FMA-free build) */
         {
             unsigned char *f32 = malloc(96*54*3);
+            if (!f32) { printf("diag: out of memory\n"); free(fb); return 1; }
             PREC_F32 = 1;
             render_all(f32, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
             PREC_F32 = 0;
@@ -3838,6 +3871,7 @@ int main(int argc, char **argv) {
         /* Julia smoke: default c must escape almost everywhere at 96x54 */
         {
             unsigned char *jz = malloc(96*54*3);
+            if (!jz) { printf("diag: out of memory\n"); free(fb); return 1; }
             int save_j = JULIA;
             double save_cx = JCX, save_cy = JCY;
             JULIA = 1; JCX = -0.7; JCY = 0.27015;
@@ -3851,6 +3885,7 @@ int main(int argc, char **argv) {
             /* same grid, f32 loop: must agree up to boundary noise */
             {
                 unsigned char *jf = malloc(96*54*3);
+                if (!jf) { printf("diag: out of memory\n"); free(fb); return 1; }
                 PREC_F32 = 1;
                 render_all(jf, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
                 PREC_F32 = 0;
@@ -3972,12 +4007,13 @@ int main(int argc, char **argv) {
     }
     if (argc >= 2 && !strcmp(argv[1], "--bench")) {
         double budget = argc >= 3 ? atof(argv[2]) : 8.0;
-        if (!(budget > 0)) budget = 8.0;
+        if (!(budget >= 1 && budget <= 60)) budget = 8.0; /* typo-proof, no day-long runs */
         /* Standard zone (SPEC 6.1): 960x540, auto MI at bench half */
         double bcx = -0.7499302568795561, bcy = -0.015139113925433963;
         double bhalf = 5.226737155905588e-05;
         int bmi = auto_mi(bhalf), bw = 960, bh = 540;
         unsigned char *fb = malloc((size_t)bw*bh*3);
+        if (!fb) { printf("bench: out of memory\n"); return 1; }
         render_all(fb, bw, bh, bcx, bcy, bhalf, 64, 0, 1, 0); /* warmup */
         double t0 = now_s(); int frames = 0;
         while (now_s() - t0 < budget) {
@@ -3999,7 +4035,10 @@ int main(int argc, char **argv) {
         double shalf = 5.226737155905588e-05;
         if (argc >= 7) sscanf(argv[6], "%dx%d", &w, &h);
         if (argc >= 10) {
-            scx = atof(argv[7]); scy = atof(argv[8]); shalf = atof(argv[9]);
+            double tx = atof(argv[7]), ty = atof(argv[8]), th = atof(argv[9]);
+            if (isfinite(tx) && isfinite(ty) && isfinite(th) && th > 0) {
+                scx = tx; scy = ty; shalf = th;
+            }
         }
         if (frames < 2) frames = 2;
         if (frames > 480) frames = 480;
@@ -4149,7 +4188,8 @@ int main(int argc, char **argv) {
             int nw = e.xconfigure.width, nh = e.xconfigure.height;
             if (nw != VW || nh != VH) {
                 if (nw < 64) nw = 64;
-                if (nh < 64) nh = 64;
+                /* chrome (92) + status (22) need 114; keep 16 visible rows */
+                if (nh < 130) nh = 130;
                 if (nw > 7680) nw = 7680; /* same cap as headless --shot */
                 if (nh > 4320) nh = 4320;
                 int oldw = VW, oldh = VH;

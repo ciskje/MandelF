@@ -193,7 +193,8 @@ try:
     if Metal.MTLCreateSystemDefaultDevice() is not None:
         S._METAL_BE = MetalBackend()
         S._METAL_OK = True
-except Exception:
+except Exception as ex:
+    S.log("metal: init fallita: %r" % (ex,))
     S._METAL_OK = False
     S._METAL_BE = None
 def _compute_gpu_metal(cx, cy, half, w, h, mi, prec=None,

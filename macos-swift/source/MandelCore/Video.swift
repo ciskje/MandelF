@@ -35,7 +35,7 @@ public enum Video {
     }
 
     /// Encodes f%04d.png → MP4 (SPEC args). Returns nil on success, else the
-    /// last-10-lines stderr error. Terminating via `cancel` kills the tree.
+    /// last-10-lines stderr error. Cancel terminates (SIGKILL on ignore).
     public static func encode(framesDir: URL, fps: Int, count n: Int,
                               out: URL, cancel: Locked<Bool>) -> String? {
         guard let ffmpeg = findFFmpeg() else { return "ffmpeg not found" }
@@ -51,19 +51,30 @@ public enum Video {
         proc.standardError = err
         proc.standardOutput = FileHandle.nullDevice
         // Drain asynchronously: reading after wait deadlocks (§6.3).
-        var errData = Data()
+        // Locked: the handler runs on the pipe-reader thread.
+        let errData = Locked(Data())
         err.fileHandleForReading.readabilityHandler = { h in
-            errData.append(h.availableData)
+            var d = errData.value
+            d.append(h.availableData)
+            errData.value = d
         }
         do { try proc.run() } catch { return "\(error)" }
         while proc.isRunning {
             if cancel.value { proc.terminate(); break }
             Thread.sleep(forTimeInterval: 0.1)
         }
+        // SIGTERM can be ignored: escalate to SIGKILL after ~2 s, never
+        // wait forever. shortcut: kills the ffmpeg process only, not its
+        // children (libx264 runs as in-process threads: this covers it).
+        for _ in 0 ..< 20 {
+            if !proc.isRunning { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        if proc.isRunning { kill(proc.processIdentifier, SIGKILL) }
         proc.waitUntilExit()
         err.fileHandleForReading.readabilityHandler = nil
         guard proc.terminationStatus == 0, !cancel.value else {
-            let tail = (String(data: errData, encoding: .utf8) ?? "")
+            let tail = (String(data: errData.value, encoding: .utf8) ?? "")
                 .split(separator: "\n").suffix(10).joined(separator: "\n")
             return cancel.value ? "cancelled" : tail
         }

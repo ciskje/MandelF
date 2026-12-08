@@ -1,5 +1,13 @@
 # CHANGELOG — macos-swift
 
+## v7.8.2
+
+- Audit minors: ffmpeg stderr race fixed (Locked), SIGTERM escalated to
+  SIGKILL after ~2 s (single process, documented); back-to-set renders
+  off the main thread (Esc responsive) and no longer clobbers a
+  mid-animation AA change; `requestRenderNow` deleted.
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.8.1
 
 - Audit fixes: video keeps PNGs and reports failure instead of false

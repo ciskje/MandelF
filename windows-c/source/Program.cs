@@ -7,8 +7,10 @@ static class Program
     static void Main(string[] args)
     {
         // Diagnostics and benchmarks without UI: --diag-dx [card] | --diag-gpu |
-        // --bench-dx [card] | --bench-cuda [device] | --bench-cpu [float] [--csv file]
+        // --bench-dx [card] | --bench-cuda [device] | --bench-gpu [device] |
+        // --bench-cpu [float] [--csv file]
         // (see Diagnostics.cs). `--csv file` appends one row per run to the CSV.
+        // --bench-gpu is the SPEC alias for this env's primary GPU backend (CUDA).
         if (args.Length > 0 && args[0] == "--diag-dx")
         {
             Diagnostics.DiagDx(args.Length > 1 ? args[1] : null);
@@ -20,7 +22,7 @@ static class Program
             Diagnostics.BenchDx(device, runs: 3, budget: BenchmarkStandard.Budget, csvPath: csv);
             return;
         }
-        if (args.Length > 0 && args[0] == "--bench-cuda")
+        if (args.Length > 0 && (args[0] == "--bench-cuda" || args[0] == "--bench-gpu"))
         {
             var (device, csv) = ParseBenchArgs(args);
             Diagnostics.BenchCuda(device, runs: 3, budget: BenchmarkStandard.Budget, csvPath: csv);
@@ -36,6 +38,12 @@ static class Program
         if (args.Length > 0 && args[0] == "--diag-gpu")
         {
             Diagnostics.DiagGpu();
+            return;
+        }
+        if (args.Length > 0 && args[0].StartsWith("--"))
+        {
+            Console.Error.WriteLine("unknown option: " + args[0]);
+            Console.Error.WriteLine("usage: MandelbrotViewer [--diag-dx [card] | --diag-gpu | --bench-dx [card] | --bench-cuda [device] | --bench-gpu [device] | --bench-cpu [float]] [--csv file]");
             return;
         }
         // To customize application configuration such as set high DPI settings or default font,

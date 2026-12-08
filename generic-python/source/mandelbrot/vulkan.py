@@ -239,7 +239,8 @@ try:
         pass
     S._VULKAN_BE = VulkanBackend(_enum[S._VULKAN_ADAPTERS[0][0]])
     S._VULKAN_OK = True
-except Exception:
+except Exception as ex:
+    S.log("vulkan: init fallita: %r" % (ex,))
     S._VULKAN_OK = False
     S._VULKAN_BE = None
     S._VULKAN_ADAPTERS = []

@@ -92,12 +92,16 @@ public partial class ZoomVideoForm : Form
     // Path of ffmpeg (PATH) or null if absent.
     internal static string? FindFfmpeg()
     {
-        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             try
             {
-                string cand = Path.Combine(dir.Trim(), "ffmpeg.exe");
-                if (File.Exists(cand)) return cand;
+                string d = dir.Trim().Trim('"');
+                foreach (string exe in new[] { "ffmpeg.exe", "ffmpeg" })
+                {
+                    string cand = Path.Combine(d, exe);
+                    if (File.Exists(cand)) return cand;
+                }
             }
             catch
             {
@@ -110,8 +114,8 @@ public partial class ZoomVideoForm : Form
     private async void BtnStart_Click(object? sender, EventArgs e)
     {
         if (_rendering) { _cts?.Cancel(); return; }
-        int frames = int.Parse((string)cmbFrames.SelectedItem!);
-        int fps = int.Parse((string)cmbFps.SelectedItem!);
+        if (!int.TryParse((string?)cmbFrames.SelectedItem, out int frames)) frames = 120;
+        if (!int.TryParse((string?)cmbFps.SelectedItem, out int fps)) fps = 30;
         int effAa = SelectedAa();
 
         if (MandelbrotForm.StartScale / _endScale < 2.0)

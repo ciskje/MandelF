@@ -201,8 +201,9 @@ def set_cuda_device(i):
     S._CUDA_SPLIT_ON = False
     try:
         cp.cuda.Device(S._CUDA_DEVICES[S._CUDA_DEV][0]).use()
-    except Exception:
-        pass
+    except Exception as ex:
+        S.log("cuda: device use fallita: %r" % (ex,))
+        return False
     return True
 
 def _cuda_split_devs():
@@ -303,8 +304,8 @@ def _cuda_calibrate_split():
         S._CUDA_SPLIT_RATIO = min(0.9, max(0.1, r))
         # v6.2.1: subito dopo, parity split-vs-single (fail-safe automatico).
         _cuda_split_parity()
-    except Exception:
-        pass
+    except Exception as ex:
+        S.log("cuda: calibrazione split fallita: %r" % (ex,))
     finally:
         S._CUDA_SPLIT_CALIBRATING = False
 def _compute_gpu_cuda_split_arr(cx, cy, half, w, h, mi, prec=None,
@@ -445,8 +446,8 @@ def _cuda_split_parity():
         S._CUDA_SPLIT_PARITY_OK = False
         S._CUDA_SPLIT_ON = False
         S._HW_CACHE.pop("cuda", None)
-    except Exception:
-        pass
+    except Exception as ex:
+        S.log("cuda: parity split fallita: %r" % (ex,))
 
 def _pinned_view(w, h):
     """(PinnedMemory, vista numpy uint8 h*w*3) su memoria host pinned."""
@@ -472,8 +473,9 @@ def _compute_gpu_cuda(cx, cy, half, w, h, mi, buf=None, prec=None,
         try:
             return _compute_gpu_cuda_split(cx, cy, half, w, h, mi, prec=prec,
                                            julia=julia, jcx=jcx, jcy=jcy)
-        except Exception:
-            pass
+        except Exception as ex:
+            S.log("cuda: split fallito, single: %r" % (ex,))
+            S._HW_CACHE.pop("cuda", None)
     _dev = S._CUDA_DEVICES[S._CUDA_DEV][0] if S._CUDA_DEVICES else 0
     with cp.cuda.Device(_dev):
         need = w * h * 3

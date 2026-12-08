@@ -27,8 +27,10 @@ def norm_hw(name):
 
 
 def _canon(rps_q, hw, backend, prec, version, mi, secs):
-    return "|".join([str(int(rps_q)), hw, str(backend), str(prec),
-                     str(version).strip(), str(int(mi)), str(float(secs))])
+    # backend/prec case-insensitive ("CUDA" == "cuda"): tastiera vs screenshot.
+    return "|".join([str(int(rps_q)), hw, str(backend).lower().strip(),
+                     str(prec).lower().strip(), str(version).strip(),
+                     str(int(mi)), str(float(secs))])
 
 
 def _digest(data):

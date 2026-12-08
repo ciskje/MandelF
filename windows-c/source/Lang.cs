@@ -208,6 +208,7 @@ internal static class Lang
         Add(t, "e.failed", "Render failed (DirectX not ready?).", "Échec du rendu (DirectX pas prêt ?).", "Rendering non riuscito (DirectX non pronto?).", "Rendern fehlgeschlagen (DirectX nicht bereit?).", "Falló el render (¿DirectX no listo?).");
         Add(t, "e.cancelled", "Cancelled.", "Annulé.", "Annullato.", "Abgebrochen.", "Cancelado.");
         Add(t, "e.invalid", "Custom dimensions: integers 320…16384 px.", "Dimensions perso : entiers 320…16384 px.", "Dimensioni personalizzate: interi 320…16384 px.", "Eigene Größe: Ganzzahlen 320…16384 px.", "Dimensiones personalizadas: enteros 320…16384 px.");
+        Add(t, "e.toobig", "Too big: over 128 Mpx of output.", "Trop grand : plus de 128 Mpx.", "Troppo grande: oltre 128 Mpx.", "Zu groß: über 128 Mpx.", "Demasiado grande: más de 128 Mpx.");
         Add(t, "e.error", "Error: {0}", "Erreur : {0}", "Errore: {0}", "Fehler: {0}", "Error: {0}");
         // Zoom video dialog
         Add(t, "v.title", "Export zoom video", "Exporter vidéo du zoom", "Esporta video zoom", "Zoomvideo exportieren", "Exportar video del zoom");

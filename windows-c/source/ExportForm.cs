@@ -112,9 +112,13 @@ public partial class ExportForm : Form
     private void Prec_CheckedChanged(object? sender, EventArgs e) => UpdateEngineLabel();
 
     // Requested resolution and AA: preset or validated custom boxes.
+    // Over 128 Mpx of output (~512 MB bitmap) is refused up front instead
+    // of dying in OutOfMemory after a long stall.
+    private string _resolveError = "e.invalid";
     private bool ResolveSettings(out int w, out int h, out int reqAa, out int effAa)
     {
         w = h = reqAa = effAa = 0;
+        _resolveError = "e.invalid";
         switch (cmbPreset.SelectedIndex)
         {
             case 1: w = 1920; h = 1080; break; // Full HD
@@ -130,6 +134,7 @@ public partial class ExportForm : Form
                 break;
             default: w = _viewW0; h = _viewH0; break; // current view
         }
+        if ((long)w * h > 128L * 1024 * 1024) { _resolveError = "e.toobig"; return false; }
         reqAa = cmbAAExp.SelectedIndex <= 0 ? _aa : 1 << (cmbAAExp.SelectedIndex - 1);
         effAa = reqAa;
         return true;
@@ -139,7 +144,7 @@ public partial class ExportForm : Form
     {
         if (!ResolveSettings(out int w, out int h, out int reqAa, out int effAa))
         {
-            lblResult.Text = Lang.Get("e.invalid");
+            lblResult.Text = Lang.Get(_resolveError);
             return;
         }
         double mpixel = w * (double)h / 1e6;
@@ -167,7 +172,7 @@ public partial class ExportForm : Form
         if (_rendering) { _cts?.Cancel(); return; }
         if (!ResolveSettings(out int w, out int h, out _, out int effAa))
         {
-            lblResult.Text = Lang.Get("e.invalid");
+            lblResult.Text = Lang.Get(_resolveError);
             return;
         }
 

@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [ ] audit fixes (code in main from Mac, UNVERIFIED): --bench-gpu alias + unknown-flag usage exit (Program.cs); export 128 Mpx preflight with e.toobig (ExportForm.cs + Lang.cs 5 langs); ffmpeg PATH separator/quotes/bare name + TryParse defaults (ZoomVideoForm.cs) — on Windows: `dotnet build` 0 warnings, smoke flags, then Z-bump + CHANGELOG + release
 - [x] audit 6+9+10: crash-safe settings write, French plural for 0, shared AA-combo helper — completed (tmp+rename both envs, build 0 errors, py_compile ok)
 - [x] audit 2: --diag-gpu fallback to temp when the exe folder is read-only (no crash for installed users) — completed (temp fallback + console note, build 0 errors)
 - [x] audit 5: installer must not ship published/ junk (exclude diag_gpu.txt + strays) — completed (.iss Excludes)

@@ -288,15 +288,31 @@ public enum EngineSel: Hashable {
         backTask = Task { @MainActor in
             let savedAA = aaIndex
             aaIndex = 0 // forced 1x during animation (§5.11)
+            let w = max(1, Int(viewW) / 2), h = max(1, Int(viewH) / 2)
             for (i, f) in Video.frames(fromScale: scale, fromX: centerX, fromY: centerY,
                                        count: Spec.backFrames).enumerated() {
                 if Task.isCancelled { break }
                 scale = f.scale; centerX = f.centerX; centerY = f.centerY
                 status = String(format: L10n.tr("st.backprog"), i + 1, Spec.backFrames)
-                requestRenderNow()
+                // Render off-main: a deep-zoom frame must not freeze Esc.
+                let p = RenderParams(width: w, height: h, centerX: f.centerX,
+                                     centerY: f.centerY, scale: f.scale,
+                                     maxIter: effIter, palette: palette, aa: 1,
+                                     useDouble: useDouble, julia: julia,
+                                     jcx: jcx, jcy: jcy)
+                let eng = activeMetal()
+                let (px, _) = await Task.detached(priority: .userInitiated) {
+                    Self.renderOn(eng, p)
+                }.value
+                if Task.isCancelled { break }
+                if let px = px,
+                   let cg = Png.cgImage(rgba: px, width: w, height: h) {
+                    image = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
+                }
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
-            aaIndex = savedAA
+            // Keep the user's change if AA was touched mid-animation.
+            if aaIndex == 0 { aaIndex = savedAA }
             if Task.isCancelled {
                 status = L10n.tr("st.backcancel")
             } else {
@@ -311,21 +327,6 @@ public enum EngineSel: Hashable {
     func cancelBackToSet() { stopBackToSet() }
 
     func stopBackToSet() { backTask?.cancel(); backTask = nil; backToSetRunning = false }
-
-    /// Synchronous-feeling full render for the animation loop.
-    private func requestRenderNow() {
-        let w = max(1, Int(viewW) / 2), h = max(1, Int(viewH) / 2)
-        let params = RenderParams(width: w, height: h, centerX: centerX,
-                                  centerY: centerY, scale: scale,
-                                  maxIter: effIter, palette: palette, aa: 1,
-                                  useDouble: useDouble, julia: julia,
-                                  jcx: jcx, jcy: jcy)
-        let (px, _) = Self.renderOn(activeMetal(), params)
-        if let px = px,
-           let cg = Png.cgImage(rgba: px, width: w, height: h) {
-            image = NSImage(cgImage: cg, size: NSSize(width: w, height: h))
-        }
-    }
 
     // MARK: - Zones / favorites / PNG (§5.7, §5.9)
 
