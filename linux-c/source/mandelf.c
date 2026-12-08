@@ -756,7 +756,7 @@ static char SAVE_PATH[1024];
 static void open_save_dialog(void);
 /* Wallpaper sizes offered by Save image (s): same view, freshly rendered
  * full-bleed at the chosen size (unlike the on-screen frame, no chrome
- * strips). First row is always the current view size. */
+ * strips). First row is always the 4K display preset (SPEC §6.2). */
 static const struct { const char *label; int w, h; } SAVE_SIZES[] = {
     {"Portatile 1366x768", 1366, 768},
     {"Full HD 1920x1080", 1920, 1080},
@@ -764,6 +764,12 @@ static const struct { const char *label; int w, h; } SAVE_SIZES[] = {
     {"4K UHD 3840x2160", 3840, 2160},
     {"Doppio 4K 7680x2160", 7680, 2160},
 };
+
+/* 4K display preset (parity with generic-python 7.8.0 / SPEC §6.2):
+ * long side 3840 at the live screen aspect, wallpaper-ready.
+ * Prototype here (used by save_open_opts below); the body lives after the
+ * display globals (G_D/G_SCR) it reads. */
+static void save_4k_display(int *w, int *h);
 
 /* Short unique suffix for default save names (urandom hex, time/pid/counter
  * fallback) so repeated saves never overwrite each other. */
@@ -795,7 +801,8 @@ static void save_default_name(void) {
 }
 
 static void save_open_opts(void) {
-    SAVE_W = VW; SAVE_H = VH; SAVE_AA = AA;
+    save_4k_display(&SAVE_W, &SAVE_H); /* dialog opens on the 4K display preset */
+    SAVE_AA = AA;
     SAVE_POP = 0; SAVE_FOCUS = 1; SAVE_MSG[0] = 0;
     save_default_name();
 }
@@ -867,30 +874,6 @@ static void apply_reset_view(void) {
 static void do_reset(void) {
     apply_reset_view();
     hist_push();
-}
-
-/* Match Screen Aspect (parity with macos-swift 7.8.5 / windows-c 7.7.2,
- * menu View key 't'): one-shot WYSIWYG framing — resize the window so the
- * content aspect matches the screen aspect (ready for 4K-display export).
- * Clamped to 95%/90% of the screen, min 400x200 content. The ConfigureNotify
- * handler picks the new size up (buffer realloc + render). UNBUILT on this
- * machine: verify on Linux (gcc + X11) before release. */
-static void do_match_aspect(void) {
-    int sw = DisplayWidth(G_D, G_SCR), sh = DisplayHeight(G_D, G_SCR);
-    if (sw <= 0 || sh <= 0 || !G_WIN) return;
-    int cw, ch;
-    if (sw >= sh) { cw = 3840; ch = (3840 * sh) / sw; }
-    else { ch = 3840; cw = (3840 * sw) / sh; }
-    int maxW = (sw * 95) / 100, maxH = (sh * 90) / 100;
-    if (ch > maxH) { ch = maxH; cw = (ch * sw) / sh; }
-    if (cw > maxW) { cw = maxW; ch = (cw * sh) / sw; }
-    if (cw < 400) cw = 400;
-    if (ch < 200) ch = 200;
-    XResizeWindow(G_D, G_WIN, (unsigned)cw,
-                  (unsigned)(ch + CHROME_TOP + STATUS_H));
-    snprintf(STATUS_MSG, sizeof STATUS_MSG,
-             "aspect %dx%d (screen %dx%d)", cw, ch, sw, sh);
-    printf("match aspect: content %dx%d for screen %dx%d\n", cw, ch, sw, sh);
 }
 
 /* Map window pixel to complex (pixel center). */
@@ -1397,7 +1380,7 @@ static void do_zone_save(void) {
 }
 
 /* --- minimal menu bar (raw X11, no toolkit) --- */
-static const char *MENU_TITLES[4] = {"File", "View", "Export", "Help"};
+static const char *MENU_TITLES[4] = {"File", "View", "Generate", "Help"};
 static char MJUL[48] = "Julia mode  (Ctrl+J)";
 static const char *M_FILE[] = {"Load zone...  (Ctrl+O)", "Save zone...  (Ctrl+S)",
     NULL, "Benchmark...  (Ctrl+B)", NULL, "Quit  (q)"};
@@ -1831,7 +1814,7 @@ static void draw_about(Display *d, Window win, GC gc, XFontStruct *fs) {
     const char *lines[] = {
         "MandelF linux-c v" VERSION,
         "Native X11 viewer - same math as generic-python.",
-        "Menu bar on top: File / View / Bench / Help.",
+        "Menu bar on top: File / View / Generate / Help.",
         "Wheel zoom | click 2x | drag pan | s save | b bench | q quit",
         "Click or press any key to close.",
     };
@@ -1861,7 +1844,7 @@ static void draw_status(Display *d, Window win, GC gc, XFontStruct *fs) {
     XSetForeground(d, gc, COL_TXT);
     if (fs) {
         const char *msg = STATUS_MSG[0] ? STATUS_MSG :
-            "wheel zoom | click 2x | drag pan | s save | b bench | q quit";
+            "Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save";
         ui_draw_text(d, win, gc, 8, VH - 7, msg, (int)strlen(msg), COL_TXT, 0);
     }
 }
@@ -1967,6 +1950,30 @@ static void request_save(int sw, int sh, int saa, int sfmt,
     open_save_dialog();
 }
 
+/* Match Screen Aspect (parity with macos-swift 7.8.5 / windows-c 7.7.2,
+ * menu View key 't'): one-shot WYSIWYG framing — resize the window so the
+ * content aspect matches the screen aspect (ready for 4K-display export).
+ * Clamped to 95%/90% of the screen, min 400x200 content. The ConfigureNotify
+ * handler picks the new size up (buffer realloc + render). UNBUILT on this
+ * machine: verify on Linux (gcc + X11) before release. */
+static void do_match_aspect(void) {
+    int sw = DisplayWidth(G_D, G_SCR), sh = DisplayHeight(G_D, G_SCR);
+    if (sw <= 0 || sh <= 0 || !G_WIN) return;
+    int cw, ch;
+    if (sw >= sh) { cw = 3840; ch = (3840 * sh) / sw; }
+    else { ch = 3840; cw = (3840 * sw) / sh; }
+    int maxW = (sw * 95) / 100, maxH = (sh * 90) / 100;
+    if (ch > maxH) { ch = maxH; cw = (ch * sw) / sh; }
+    if (cw > maxW) { cw = maxW; ch = (cw * sh) / sw; }
+    if (cw < 400) cw = 400;
+    if (ch < 200) ch = 200;
+    XResizeWindow(G_D, G_WIN, (unsigned)cw,
+                  (unsigned)(ch + CHROME_TOP + STATUS_H));
+    snprintf(STATUS_MSG, sizeof STATUS_MSG,
+             "aspect %dx%d (screen %dx%d)", cw, ch, sw, sh);
+    printf("match aspect: content %dx%d for screen %dx%d\n", cw, ch, sw, sh);
+}
+
 static void request_anim(void) {
     double scale = HALF * 2.0;
     double full = fit_half() * 2.0;
@@ -1982,7 +1989,7 @@ static void request_anim(void) {
     pthread_mutex_lock(&WMTX);
     W_GEN++;
     W_KIND = 2;
-    W_SX = CX; W_SY = CY; W_SS = scale; W_AN = 60;
+    W_SX = CX; W_SY = CY; W_SS = scale; W_AN = 120;
     W_PAL = PAL_I; W_F32 = PREC_F32; W_W = VW; W_H = VH;
     W_JUL = JULIA; W_JCX = JCX; W_JCY = JCY;
     W_CANCEL = 0;
@@ -3459,8 +3466,23 @@ static TRect ABR = {90, 82, 250, 24, 0}; /* AA button */
 static TRect ENR = {90, 114, 270, 24, 0}; /* name entry */
 static int SPOP_X = 0, SPOP_Y = 0, SPOP_W = 0, SPOP_ROWH = 20, SPOP_N = 0;
 
+/* 4K display preset body (prototype near SAVE_SIZES: used earlier by
+ * save_open_opts). */
+static void save_4k_display(int *w, int *h) {
+    int sw = DisplayWidth(G_D, G_SCR), sh = DisplayHeight(G_D, G_SCR);
+    if (sw <= 0 || sh <= 0) { *w = 3840; *h = 2160; return; }
+    if (sw >= sh) { *w = 3840; *h = (3840 * sh) / sw; }
+    else { *h = 3840; *w = (3840 * sw) / sh; }
+    if (*w < 1) *w = 1;
+    if (*h < 1) *h = 1;
+}
+
 static void save_size_label(char *out, size_t n) {
-    if (SAVE_W == VW && SAVE_H == VH)
+    int dw, dh;
+    save_4k_display(&dw, &dh);
+    if (SAVE_W == dw && SAVE_H == dh)
+        snprintf(out, n, "Schermo 4K %dx%d", dw, dh);
+    else if (SAVE_W == VW && SAVE_H == VH)
         snprintf(out, n, "Vista corrente %dx%d", VW, VH);
     else {
         size_t i;
@@ -3525,8 +3547,11 @@ static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
     for (int i = 0; i < n; i++) {
         char lb[64];
         if (SAVE_POP == 1) {
-            if (i == 0) snprintf(lb, sizeof lb, "Vista corrente %dx%d",
-                                 VW, VH);
+            if (i == 0) {
+                int dw, dh;
+                save_4k_display(&dw, &dh);
+                snprintf(lb, sizeof lb, "Schermo 4K %dx%d", dw, dh);
+            }
             else snprintf(lb, sizeof lb, "%s", SAVE_SIZES[i - 1].label);
         } else {
             if (i == 0) snprintf(lb, sizeof lb, "Come vista (AA%dx)", AA);
@@ -3546,7 +3571,7 @@ static int save_pop_pick(int px, int py) {
     int i = (py - SPOP_Y) / SPOP_ROWH;
     if (i < 0 || i >= SPOP_N) return 0;
     if (SAVE_POP == 1) {
-        if (i == 0) { SAVE_W = VW; SAVE_H = VH; }
+        if (i == 0) { int dw, dh; save_4k_display(&dw, &dh); SAVE_W = dw; SAVE_H = dh; }
         else { SAVE_W = SAVE_SIZES[i - 1].w; SAVE_H = SAVE_SIZES[i - 1].h; }
     } else {
         SAVE_AA = (i == 0) ? AA : (i == 1) ? 1 : 1 << i;
@@ -4385,6 +4410,11 @@ int main(int argc, char **argv) {
             }
             else if ((e.xkey.state & ControlMask) && (k == XK_d || k == XK_D)) {
                 do_fav_save(); need_deco = 1;
+            }
+            else if ((e.xkey.state & ControlMask) && (k == XK_b || k == XK_B)) {
+                /* The menu labels Ctrl+B: match it explicitly (do not rely on
+                   the keysym surviving the Control modifier on all layouts). */
+                open_bench_dialog(); need_deco = 1;
             }
             else if (k == XK_F1) {
                 SHOW_ABOUT = 1; need_deco = 1;

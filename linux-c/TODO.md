@@ -1,6 +1,6 @@
 # TODO — linux-c
 
-- [ ] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, code from Windows, UNBUILT): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (XResizeWindow to screen aspect 3840-long-side, clamped, ConfigureNotify renders) — on Linux: `make` clean + smoke, then Z-bump + CHANGELOG + release
+- [ ] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, code from Windows, UNBUILT): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (XResizeWindow to screen aspect 3840-long-side, clamped, ConfigureNotify renders) + save preset 0 = 4K display + `Ctrl+B` opens bench + menu `Generate` + SPEC hint + back-to-set 120f — on Linux: `make` clean + smoke, then Z-bump + CHANGELOG + release
 - [ ] audit fixes (code in main from Mac, UNVERIFIED): JPG rc=0; zenity shell_escape for ' in $HOME; headless malloc NULL checks; cpu_name comma strip; jgeti finite clamp + AaIndex default 0; --bench budget 1…60 + --video finite zone; XBUF free() (not XFree) + resize-leak fix; min height 130 (chrome 92 + status 22 + 16) — on Linux: build + `--diag`, then Z-bump + CHANGELOG + release
 
 - [x] `linux-c`: heavy opts — symmetry mirror 2x when cy==0 (bit-identical, diag-checked AA1x+AA4x), fast t^0.35 via log2/exp2 (identical index, ~0 end-to-end: escape dominates), `make pgo` opt-in (no gain measured: chaotic branches).
