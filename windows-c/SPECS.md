@@ -147,7 +147,8 @@ Back-to-set animates the current main view to the full set in 120 frames at 30 f
 
 ### View
 
-The View menu provides history navigation, named favorite zones, and Julia mode. Favorites are stored as JSON files under the platform application-data directory; they can be opened or deleted from the menu. Julia mode and its constant are included in saved zones.
+The View menu provides history navigation, named favorite zones, Julia mode,
+and Match Screen Aspect (one-shot resize to the screen aspect, Ctrl+T). Favorites are stored as JSON files under the platform application-data directory; they can be opened or deleted from the menu. Julia mode and its constant are included in saved zones.
 
 ### Help and Status
 

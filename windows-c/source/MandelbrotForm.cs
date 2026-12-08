@@ -38,6 +38,7 @@ public partial class MandelbrotForm : Form
     private ToolStripMenuItem _favoritesMenu = null!;
     private ToolStripMenuItem _removeFavMenu = null!;
     private ToolStripMenuItem _juliaItem = null!;
+    private ToolStripMenuItem _aspectItem = null!;
     private bool _julia; // Julia mode: c fixed, z(0) = pixel point
     private double _jcx = DefaultJcx, _jcy = DefaultJcy;
     private const double DefaultJcx = -0.7;
@@ -505,6 +506,23 @@ public partial class MandelbrotForm : Form
         InvalidateView();
     }
 
+    // One-shot WYSIWYG framing (parity with macos-swift 7.8.5): resize the
+    // window so the view aspect matches the screen aspect, ready for the
+    // 4K display export preset. No history push (like Configure resizes).
+    private void MatchScreenAspect()
+    {
+        var scr = Screen.FromControl(this);
+        double saW = scr.Bounds.Width, saH = scr.Bounds.Height;
+        if (saW <= 0 || saH <= 0) return;
+        int cw = ClientSize.Width;
+        int ch = (int)Math.Round(cw * saH / saW);
+        int maxW = (int)(scr.WorkingArea.Width * 0.95);
+        int maxH = (int)(scr.WorkingArea.Height * 0.9);
+        if (ch > maxH) { ch = maxH; cw = (int)Math.Round(ch * saW / saH); }
+        if (cw > maxW) { cw = maxW; ch = (int)Math.Round(cw * saH / saW); }
+        ClientSize = new Size(Math.Max(400, cw), Math.Max(200, ch));
+    }
+
     private void UpdateHistoryMenu()
     {
         if (_backItem == null) return;
@@ -539,6 +557,11 @@ public partial class MandelbrotForm : Form
             Checked = _julia,
             CheckOnClick = true,
         };
+        _aspectItem = new ToolStripMenuItem(Lang.Get("m.aspect"), null, (s, e) => MatchScreenAspect())
+        {
+            ShortcutKeys = Keys.Control | Keys.T,
+            ToolTipText = Lang.Get("tt.aspect"),
+        };
         var addFav = new ToolStripMenuItem(Lang.Get("m.addfav"), null, (s, e) => SaveFavorite())
         {
             Name = "addFav",
@@ -560,7 +583,7 @@ public partial class MandelbrotForm : Form
         _langMenu = new ToolStripMenuItem(Lang.Get("m.lang")) { Name = "langMenu" };
         viewMenu.DropDownItems.AddRange(new ToolStripItem[] {
             _backItem, _forwardItem, new ToolStripSeparator(),
-            _juliaItem, new ToolStripSeparator(),
+            _juliaItem, _aspectItem, new ToolStripSeparator(),
             addFav, _favoritesMenu, _removeFavMenu,
             new ToolStripSeparator(), _langMenu });
         menuStrip.Items.Insert(1, viewMenu);
@@ -612,6 +635,7 @@ public partial class MandelbrotForm : Form
         _backItem.Text = Lang.Get("m.back"); _backItem.ToolTipText = Lang.Get("tt.vback");
         _forwardItem.Text = Lang.Get("m.fwd"); _forwardItem.ToolTipText = Lang.Get("tt.vfwd");
         _juliaItem.Text = Lang.Get("m.julia"); _juliaItem.ToolTipText = Lang.Get("tt.julia");
+        _aspectItem.Text = Lang.Get("m.aspect"); _aspectItem.ToolTipText = Lang.Get("tt.aspect");
         if (viewMenu != null)
         {
             var addFav = viewMenu.DropDownItems.Find("addFav", false).FirstOrDefault();

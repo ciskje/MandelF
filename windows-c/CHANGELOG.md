@@ -4,6 +4,12 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.7.x — MandelF lockstep
+- **v7.7.2** — Match Screen Aspect (parity with macos-swift 7.8.5): View menu
+  item + `Ctrl+T` resizes the window so the view aspect matches the screen
+  aspect (one-shot WYSIWYG framing for the 4K display export). Small new
+  behavior, no other change.
+  Files: `MandelbrotForm.cs`, `Lang.cs` (2 keys × 5 langs), `AppVersion.cs`,
+  `.csproj`, `TODO.md`, `CHANGELOG.md`, `README.md`.
 - **v7.7.1** — Z-bump audit batch (no new intents): verified the Mac-authored
   CLI/export/ffmpeg code in main (`--bench-gpu` alias, unknown-flag usage,
   export 128 Mpx preflight `e.toobig`, ffmpeg PATH separator/quotes/bare name

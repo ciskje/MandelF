@@ -61,6 +61,7 @@ internal static class Lang
         Add(t, "m.back", "Back", "Précédent", "Indietro", "Zurück", "Atrás");
         Add(t, "m.fwd", "Forward", "Suivant", "Avanti", "Weiter", "Adelante");
         Add(t, "m.julia", "&Julia mode", "Mode &Julia", "Modalità &Julia", "&Julia-Modus", "Modo &Julia");
+        Add(t, "m.aspect", "Match Screen &Aspect", "Ajuster au format de l'écran", "Adatta alle &proporzioni dello schermo", "An Bildschirmformat an&passen", "Ajustar a la &pantalla");
         Add(t, "m.addfav", "Save favorite zone…", "Enregistrer zone favorite…", "Salva zona preferita…", "Favoritenzone speichern…", "Guardar zona favorita…");
         Add(t, "m.favs", "Favorite zones", "Zones favorites", "Zone preferite", "Favoritenzonen", "Zonas favoritas");
         Add(t, "m.delfav", "Delete favorite", "Supprimer favori", "Elimina preferito", "Favorit löschen", "Eliminar favorita");
@@ -163,6 +164,7 @@ internal static class Lang
         Add(t, "tt.vback", "Go to previous view", "Vue précédente", "Vai alla vista precedente", "Zur vorherigen Ansicht", "Ir a la vista anterior");
         Add(t, "tt.vfwd", "Go to next view", "Vue suivante", "Vai alla vista successiva", "Zur nächsten Ansicht", "Ir a la vista siguiente");
         Add(t, "tt.julia", "Julia set with fixed c (click = sets c, rest unchanged)", "Ensemble Julia à c fixe (clic = définit c)", "Insieme Julia con c fissa (click = imposta c)", "Julia-Menge mit festem c (Klick = setzt c)", "Conjunto Julia con c fija (clic = fija c)");
+        Add(t, "tt.aspect", "Resize the window to the screen aspect (WYSIWYG framing for 4K export, Ctrl+T)", "Redimensionner au format de l'écran (cadrage WYSIWYG pour l'export 4K, Ctrl+T)", "Ridimensiona al formato dello schermo (inquadratura WYSIWYG per l'export 4K, Ctrl+T)", "Fenster an Bildschirmformat anpassen (WYSIWYG für 4K-Export, Strg+T)", "Redimensionar al formato de pantalla (encuadre WYSIWYG para exportar en 4K, Ctrl+T)");
         Add(t, "tt.addfav", "Save current view to favorites (JSON file)", "Enregistrer la vue dans les favoris (JSON)", "Salva la vista nei preferiti (JSON)", "Ansicht in Favoriten speichern (JSON)", "Guardar la vista en favoritas (JSON)");
         Add(t, "tt.favs", "Go to a saved favorite zone", "Aller à une zone favorite", "Vai a una zona preferita", "Zu gespeicherter Favoritenzone", "Ir a una zona favorita");
         Add(t, "tt.delfav", "Delete a favorite zone file", "Supprimer un fichier favori", "Elimina un file preferito", "Favoritenzonendatei löschen", "Eliminar un archivo de favorita");
