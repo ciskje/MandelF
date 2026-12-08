@@ -1,4 +1,4 @@
-/* MandelF linux-c v7.6.0 - native X11 viewer (C11, pthreads, no extra deps).
+/* MandelF linux-c v7.9.0 - native X11 viewer (C11, pthreads, no extra deps).
  *
  * Port of the generic-python math (SPEC root AGENTS.md + generic-python/spec.md):
  *  escape z=z*z+c, |z|^2>4; interior cardioid+bulb skip; smooth
@@ -9,12 +9,17 @@
  *  x=cx+half*(col-w/2)/(w/2), y=cy+half*(h/w)*(row-h/2)/(h/2).
  *
  * Controls: wheel up/down zoom at cursor (x1/1.43, x0.7); left x0.5 zoom in,
- *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle; p palette;
- *  1/2/3/4 AA 1x/2x/4x/8x; s save dialog (size+AA+PNG/JPG/PPM); b benchmark dialog;
+ *  right x2 zoom out; drag pan; +/- MI +-50; a auto toggle (also a visible
+ *  Auto checkbox); p palette; 1/2/3/4 AA 1x/2x/4x/8x; s save dialog
+ *  (size+AA+PNG/JPG/PPM, tiled render); b benchmark dialog; v zoom video
+ *  (ffmpeg with timeout); t match screen aspect; r reset; q/Esc quit
+ *  (Esc closes an open menu/popup first).
  * CLI: mandelf [--diag] [--bench [secs]] [--shot out.png|.jpg|.ppm [WxH]]
  *   [--video out.mp4 [frames] [fps] [aa] [WxH] [cx cy half]]
- * shortcut: blocking render (UI freezes while computing), PPM not PNG,
- *  no GPU/video/zones/favorites - upgrade when someone needs them.
+ *
+ * Renders run on a worker thread (UI never blocks): progressive display,
+ * generation counter, Esc cancels jobs. Zones/favorites are JSON files.
+ * Linux-only, CPU only (no GPU backend by design).
  */
 #define _POSIX_C_SOURCE 200809L
 #include <dirent.h>
@@ -40,6 +45,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 #define VERSION "7.9.0"
 #define BUILD 0
@@ -94,6 +100,9 @@ static const unsigned char PAL[7][3][5] = {
 static unsigned char LUT[7][256][3];
 static int LUT_PAL = -1;
 
+/* Palette-only cache: the color lookup normalizes smooth/maxIter upstream
+ * (in color_f32/color_f64), so the LUT itself is independent of maxIter
+ * (SPEC §2.4 caches by (palette,maxIter); here the pair reduces to palette). */
 static void build_lut(int p) {
     if (p == LUT_PAL) return;
     for (int i = 0; i < 256; i++) {
@@ -544,14 +553,28 @@ static double render_all(unsigned char *fb, int w, int h,
                          int mirror);
 static int sym_view(double cy, int jul, double jcy);
 
-static int save_ppm(const char *path, unsigned char *fb, int w, int h) {
-    FILE *f = fopen(path, "wb");
+/* Forward decls for the save-file helpers (write-then-rename, optional
+ * O_EXCL no-overwrite) defined next to save_png. */
+static FILE *wfopen_tmp(const char *path, char *tmp, size_t n, int no_overwrite);
+static int wcommit(const char *tmp, const char *path);
+
+static int save_ppm(const char *path, unsigned char *fb, int w, int h,
+                    int no_overwrite) {
+    char tm[1024];
+    size_t pl = strlen(path);
+    if (pl + 5 >= sizeof tm) return -1;
+    FILE *f = wfopen_tmp(path, tm, sizeof tm, no_overwrite);
     if (!f) return -1;
+    int rc = 0;
     fprintf(f, "P6\n%d %d\n255\n", w, h);
     size_t n = (size_t)w * h * 3;
-    size_t wr = fwrite(fb, 1, n, f);
+    if (fwrite(fb, 1, n, f) != n) rc = -1;
+    if (fflush(f) != 0 || ferror(f)) rc = -1;
     fclose(f);
-    return wr == n ? 0 : -1;
+    if (no_overwrite) return rc;
+    if (rc == 0) rc = wcommit(tm, path);
+    else remove(tm);
+    return rc;
 }
 
 /* --- minimal PNG writer (no zlib/libpng needed): 8-bit RGB, filter 0,
@@ -607,8 +630,15 @@ static unsigned adler32(const unsigned char *buf, size_t len) {
     return (s2 << 16) | s1;
 }
 
-/* Write-then-rename so a crash never leaves a corrupt file behind. */
-static FILE *wfopen_tmp(const char *path, char *tmp, size_t n) {
+/* Write-then-rename so a crash never leaves a corrupt file behind.
+ * no_overwrite=1 (headless --shot, one-shot CLI) refuses an existing
+ * file with O_EXCL; interactive saves overwrite on user confirmation. */
+static FILE *wfopen_tmp(const char *path, char *tmp, size_t n, int no_overwrite) {
+    if (no_overwrite) {
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (fd < 0) return NULL;
+        return fdopen(fd, "wb");
+    }
     snprintf(tmp, n, "%s.tmp", path);
     return fopen(tmp, "wb");
 }
@@ -618,7 +648,8 @@ static int wcommit(const char *tmp, const char *path) {
     return 0;
 }
 
-static int save_png(const char *path, unsigned char *fb, int w, int h) {
+static int save_png(const char *path, unsigned char *fb, int w, int h,
+                    int no_overwrite) {
     size_t tml = strlen(path) + 5;
     char *tm = malloc(tml);
     FILE *f = NULL;
@@ -630,7 +661,7 @@ static int save_png(const char *path, unsigned char *fb, int w, int h) {
     static const unsigned char sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
     unsigned char ihdr[13];
     if (!tm) return -1;
-    f = wfopen_tmp(path, tm, tml);
+    f = wfopen_tmp(path, tm, tml, no_overwrite);
     if (!f) { free(tm); return -1; }
     stride = (size_t)w * 3 + 1;
     raw = malloc(stride * (size_t)h);
@@ -680,8 +711,7 @@ done:
         if (ferror(f)) rc = -1;
         fclose(f);
     }
-    if (rc == 0) rc = wcommit(tm, path);
-    else remove(tm);
+    if (!no_overwrite) { if (rc == 0) rc = wcommit(tm, path); else remove(tm); }
     free(tm);
     return rc;
 }
@@ -692,7 +722,8 @@ done:
 
 /* JPEG via libjpeg (needs libjpeg-dev at build time; quality 90).
  * Returns -2 when built without it. */
-static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
+static int save_jpg(const char *path, unsigned char *fb, int w, int h,
+                    int no_overwrite) {
 #ifdef HAVE_JPEG
     size_t tml = strlen(path) + 5;
     char *tm = malloc(tml);
@@ -702,7 +733,7 @@ static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
     JSAMPROW row[1];
     int rc = -1;
     if (!tm) return -1;
-    f = wfopen_tmp(path, tm, tml);
+    f = wfopen_tmp(path, tm, tml, no_overwrite);
     if (!f) { free(tm); return -1; }
     cinfo.err = jpeg_std_error(&jerr);
     jpeg_create_compress(&cinfo);
@@ -724,8 +755,7 @@ static int save_jpg(const char *path, unsigned char *fb, int w, int h) {
     if (fflush(f) != 0 || ferror(f)) rc = -1;
     fclose(f);
     f = NULL;
-    if (rc == 0) rc = wcommit(tm, path);
-    else remove(tm);
+    if (!no_overwrite) { if (rc == 0) rc = wcommit(tm, path); else remove(tm); }
     free(tm);
     return rc;
 #else
@@ -930,10 +960,31 @@ static void print_help(void) {
 static const char *jfind(const char *js, const char *key) {
     char pat[64];
     snprintf(pat, sizeof pat, "\"%s\"", key);
-    const char *p = strstr(js, pat);
-    if (!p) return NULL;
-    p = strchr(p + strlen(pat), ':');
-    return p ? p + 1 : NULL;
+    /* Skip over string values: a value that happens to contain a key name
+     * (e.g. "Language": "Palette") must not be mistaken for that key. */
+    const char *p = js;
+    int in_str = 0;
+    for (; *p; p++) {
+        if (in_str) {
+            if (*p == '\\' && p[1]) { p++; continue; }
+            if (*p == '"') in_str = 0;
+            continue;
+        }
+        if (*p == '"') {
+            in_str = 1;
+            if (!strncmp(p, pat, strlen(pat))) {
+                /* Confirm this is a key: next non-space char is ':'. */
+                const char *q = p + strlen(pat);
+                while (*q == ' ' || *q == '\t') q++;
+                if (*q == ':') {
+                    in_str = 0;
+                    p = strchr(q, ':');
+                    return p ? p + 1 : NULL;
+                }
+            }
+        }
+    }
+    return NULL;
 }
 
 static double jgetd(const char *js, const char *key, double d) {
@@ -1404,6 +1455,10 @@ static void fav_dir(char *out, size_t n) {
 /* Sorted *.json listing (case-insensitive). Names with apostrophes are
  * skipped: picker commands are shell-quoted.
  * shortcut: shell-quoted zenity lists; rename such files to open them. */
+static int fav_name_cmp(const void *a, const void *b) {
+    return strcasecmp((const char *)a, (const char *)b);
+}
+
 static int fav_list_in(const char *dir, char names[][256], int cap) {
     DIR *d = opendir(dir);
     if (!d) return 0;
@@ -1419,14 +1474,7 @@ static int fav_list_in(const char *dir, char names[][256], int cap) {
         n++;
     }
     closedir(d);
-    for (int i = 0; i < n; i++)
-        for (int j = i + 1; j < n; j++)
-            if (strcasecmp(names[i], names[j]) > 0) {
-                char t[256];
-                memcpy(t, names[i], 256);
-                memcpy(names[i], names[j], 256);
-                memcpy(names[j], t, 256);
-            }
+    qsort(names, n, sizeof names[0], fav_name_cmp);
     return n;
 }
 
@@ -2379,7 +2427,7 @@ static void menu_run(int top, int idx, int *need, int *done) {
             if (fb) {
                 render_all(fb, w, h, CX, CY, HALF, eff_mi(), PAL_I, AA,
                          sym_view(CY, JULIA, JCY));
-                int rc = save_ppm("mandelf-shot.ppm", fb, w, h);
+                int rc = save_ppm("mandelf-shot.ppm", fb, w, h, 0);
                 printf("shot mandelf-shot.ppm (%s)\n", rc ? "FAILED" : "ok");
                 snprintf(STATUS_MSG, sizeof STATUS_MSG, tr("s.shot"),
                          "mandelf-shot.ppm", rc ? "FAILED" : "ok");
@@ -2933,9 +2981,9 @@ static void save_job(int gen, double cx, double cy, double half,
     pthread_mutex_unlock(&WMTX);
     int rc = -1;
     if (ok && cur && !cancelled) {
-        rc = (sfmt == 1) ? save_jpg(spath, priv, sw, sh) :
-             (sfmt == 2) ? save_ppm(spath, priv, sw, sh) :
-                           save_png(spath, priv, sw, sh);
+        rc = (sfmt == 1) ? save_jpg(spath, priv, sw, sh, 0) :
+             (sfmt == 2) ? save_ppm(spath, priv, sw, sh, 0) :
+                           save_png(spath, priv, sw, sh, 0);
     }
     free(priv);
     pthread_mutex_lock(&WMTX);
@@ -3006,7 +3054,7 @@ static int video_make_frames(const char *dir, double sx, double sy,
                                    sym_view(ccy, jul, jcy), 0, sw);
         if (!ok) { free(priv); return 1; } /* superseded/cancelled */
         snprintf(fp, sizeof fp, "%s/f%04d.png", dir, i);
-        if (save_png(fp, priv, sw, sh) != 0) { free(priv); return -1; }
+        if (save_png(fp, priv, sw, sh, 0) != 0) { free(priv); return -1; }
         if (tick && !tick(i + 1, n, ctx)) { free(priv); return 1; }
     }
     free(priv);
@@ -4665,6 +4713,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "shot: %s exists (not overwritten)\n", argv[2]);
             return 1;
         }
+        /* Refuse to overwrite: the open(O_EXCL) inside the writers is the
+         * race-free guard; this pre-check only gives the nicer message. */
         unsigned char *fb = malloc((size_t)w*h*3);
         if (!fb) { fprintf(stderr, "shot: out of memory\n"); return 1; }
         int mi = eff_mi();
@@ -4684,12 +4734,12 @@ int main(int argc, char **argv) {
         const char *ext = strrchr(argv[2], '.');
         int rc;
         if (ext && (!strcmp(ext, ".png") || !strcmp(ext, ".PNG")))
-            rc = save_png(argv[2], fb, w, h);
+            rc = save_png(argv[2], fb, w, h, 1);
         else if (ext && (!strcmp(ext, ".jpg") || !strcmp(ext, ".jpeg") ||
                          !strcmp(ext, ".JPG")))
-            rc = save_jpg(argv[2], fb, w, h);
+            rc = save_jpg(argv[2], fb, w, h, 1);
         else
-            rc = save_ppm(argv[2], fb, w, h);
+            rc = save_ppm(argv[2], fb, w, h, 1);
         if (rc == -2)
             printf("shot: JPG needs libjpeg-dev (rebuild with JPG)\n");
         printf("shot: %dx%d mi=%d pal=%s aa=%dx in %.2fs -> %s (%s)\n",

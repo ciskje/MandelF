@@ -24,8 +24,9 @@ cd linux-c/source && make && ./mandelf
 Render runs on a worker thread (UI never blocks): view renders are
 progressive (band by band, live % in the status bar) and a new request
 supersedes the in-flight one via a generation counter; Esc cancels an
-active benchmark/animation. `shortcut: PPM not PNG, no GPU/video/zones —
-upgrade when needed.`
+active benchmark/animation. Export renders are tiled (512x512, pixel-identical
+to whole-frame); `--shot` refuses >16 MPixel and existing files; ffmpeg is
+wrapped in `timeout -k 10 -s TERM`. CPU only (no GPU backend by design).
 
 ## Versioning
 
