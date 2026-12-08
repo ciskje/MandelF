@@ -278,6 +278,27 @@ public enum EngineSel: Hashable {
         if julia { jcx = Spec.defaultJcx; jcy = Spec.defaultJcy }
     }
 
+    /// One-shot WYSIWYG framing: resize the window so the view aspect
+    /// matches the current screen — exactly what export preset 0 (§6.2)
+    /// will contain, just with fewer pixels.
+    func matchScreenAspect() {
+        guard let win = NSApp.keyWindow,
+              let screen = win.screen ?? NSScreen.main else { return }
+        let sa = screen.frame.size
+        guard sa.width > 0, sa.height > 0 else { return }
+        let content = win.contentLayoutRect
+        let chrome = win.frame.height - content.height
+        var cw = content.width
+        var ch = cw * sa.height / sa.width
+        let maxW = screen.visibleFrame.width * 0.95
+        let maxH = screen.visibleFrame.height * 0.9
+        if ch > maxH { ch = maxH; cw = ch * sa.width / sa.height }
+        if cw > maxW { cw = maxW; ch = cw * sa.height / sa.width }
+        var f = win.frame
+        f.size = NSSize(width: max(400, cw), height: max(200, ch + chrome))
+        win.setFrame(f, display: true, animate: true)
+    }
+
     func backToSet() {
         if Spec.fullScale / scale < 2.0 {
             status = L10n.tr("st.alreadyfull")

@@ -55,6 +55,8 @@ struct MandelApp: App {
                 Divider()
                 Button((model.julia ? "✓ " : "") + L10n.tr("menu.julia")) { toggleJulia() }
                     .keyboardShortcut("j", modifiers: .command)
+                Button(L10n.tr("menu.aspect")) { model.matchScreenAspect() }
+                    .keyboardShortcut("t", modifiers: .command)
                 Divider()
                 Button(L10n.tr("menu.savefav")) { model.saveFavorite() }
                     .keyboardShortcut("d", modifiers: .command)

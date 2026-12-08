@@ -63,6 +63,8 @@ public enum L10n {
         "menu.forward": e("Forward", "Avant", "Avanti", "Vor", "Adelante"),
         "menu.julia": e("Julia mode", "Mode Julia", "Modalità Julia",
                         "Julia-Modus", "Modo Julia"),
+        "menu.aspect": e("Match Screen Aspect", "Adapter à l'écran", "Adatta allo schermo",
+                         "An Bildschirm anpassen", "Ajustar a la pantalla"),
         "menu.savefav": e("Save favorite zone...", "Enregistrer zone favorite...",
                           "Salva zona favorita...", "Lieblingszone speichern...",
                           "Guardar zona favorita..."),

@@ -1,5 +1,12 @@
 # CHANGELOG — macos-swift
 
+## v7.8.5
+
+- View menu gains "Match Screen Aspect" (Cmd+T): one-shot window resize
+  to the current screen aspect, so the view frames exactly what export
+  preset 0 will contain (WYSIWYG wallpaper framing).
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.8.4
 
 - Export sheet closes itself after a successful save (stays open on
