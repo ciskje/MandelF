@@ -48,6 +48,11 @@ check(Spec.autoIter(scale: 1.0453474311811176e-04) == 10915, "autoIter(bench)=10
 check(Spec.autoIter(scale: 1e30) == 50, "autoIter clamps low")
 check(Spec.autoIter(scale: 1e-30) == 50000, "autoIter clamps high")
 
+// §6.2 preset 0: 4K long side at the screen aspect
+check(Spec.display4K(screenW: 16, screenH: 9) == (3840, 2160), "display4K 16:9")
+check(Spec.display4K(screenW: 16, screenH: 10) == (3840, 2400), "display4K 16:10")
+check(Spec.display4K(screenW: 9, screenH: 16) == (2160, 3840), "display4K portrait")
+
 // §2.4 palettes + LUT
 check(Palette.stops[0][2] == (255, 120, 0), "Fire t=0.5")
 check(Palette.stops[1][3] == (130, 215, 255), "Ice t=0.75")

@@ -1599,15 +1599,25 @@ class MandelbrotApp:
                          args=(view, W, H, k, gen), daemon=True).start()
         self._export_poll()
 
+    def _display_4k(self):
+        """Preset 0 (v7.8.0, ex 'vista corrente'): 4K sul lato lungo con le
+        proporzioni dello schermo (pronto per wallpaper; punti-vs-pixel su
+        macOS cambiano solo la densita', mai le proporzioni)."""
+        sw = max(1, self.root.winfo_screenwidth())
+        sh = max(1, self.root.winfo_screenheight())
+        if sw >= sh:
+            return 3840, max(1, round(3840 * sh / sw))
+        return max(1, round(3840 * sw / sh)), 3840
+
     def _export_ask(self):
         """Modal export options: (W, H, k) with the size presets and the
         AA choice (As view = the persistent recalc scale), or None."""
-        cw, ch = self.canvas_size()
+        dw, dh = self._display_4k()
         win, body = self._dialog(_("p.title"), _("p.title"))
         row1 = tk.Frame(body)
         row1.pack(fill="x", pady=(2, 8))
         tk.Label(row1, text=_("p.size")).pack(side="left")
-        labels = [_("p.current").format(cw, ch)]
+        labels = [_("p.current").format(dw, dh)]
         labels += [f"{w}x{h}" for w, h in self._EXPORT_PRESETS]
         size_var = tk.StringVar(value=labels[0])
         tk.OptionMenu(row1, size_var, *labels).pack(side="left", padx=(10, 0))
@@ -1639,11 +1649,11 @@ class MandelbrotApp:
             i = labels.index(size_var.get())
         except ValueError:
             i = 0
-        W, H = (cw, ch) if i == 0 else self._EXPORT_PRESETS[i - 1]
+        W, H = (dw, dh) if i == 0 else self._EXPORT_PRESETS[i - 1]
         a = aa_var.get()
         k = self._recalc_n() if a == _("p.asview") else int(a[0])
-        # SPEC 6.2: current view clamped to >= 320x240.
-        return max(320, W), max(240, H), max(1, min(8, k))
+        # v7.8.0: preset 0 e' 4K schermo (sempre valido, niente clamp).
+        return W, H, max(1, min(8, k))
 
     def _export_worker(self, view, W, H, k, gen):
         # Same box-filter code-path as take_photo (all backends color on

@@ -17,6 +17,7 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `generic`: export preset 0 = 4K display (long side 3840 at the live screen aspect, wallpaper-ready; replaces Current view; SPEC §6.2 updated) — `mac-swift:[x]` (7.8.0: `Spec.display4K` + SelfCheck) / `win-c:[ ]` / `win-py:[x]` / `mac-py:[x]` (7.8.0 shared generic-python) / `linux-c:[ ]` — win-c + linux-c on their machines
 - [ ] `generic`: headless `--shot` render progress percent (stderr `shot N%`, like linux-c `--diag` per-band) — `mac-swift:[x]` (7.7.2: `Fractal.render(progress:)`, false = cancel; no behavior change otherwise) / `win-c:[ ]` / `win-py:[ ]` / `mac-py:[x]` (7.7.1: `--shot` CPU f64 + AA box-filter, `progress()` in compute_cpu/engine.compute) / `linux-c:[x]` (already has)
 
 - [x] `linux-c`: menus trimmed of toolbar duplicates, then aligned to windows-c (File/View/Generate/Help per SPEC: Benchmark item, Julia mode with state, favorites, log dialog, separators; Generate = screenshot/video/back-to-set).

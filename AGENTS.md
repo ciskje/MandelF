@@ -1140,12 +1140,13 @@ workload with its own history, like GPU 32-bit vs 64-bit.
 
 ### 6.2 PNG export (`ExportForm`)
 
-- Presets (dropdown, default index 3 = 4K): **Current view** (view size
-  clamped to ≥ 320x240), Full HD 1920×1080, 2K 2560×1440, 4K 3840×2160,
+- Presets (dropdown, default index 3 = 4K): **4K display** (long side 3840 px
+  at the current screen aspect — wallpaper-ready; replaces the old Current
+  view preset), Full HD 1920×1080, 2K 2560×1440, 4K 3840×2160,
   8K 7680×4320, Double 4K 7680×2160, **Custom…** (both sides integers
   **320 ... 16384**, strict validation with the message "Custom dimensions:
   integers 320…16384 px."). The screenshot entry (Generate menu) opens with
-  preset = Current view.
+  preset = 4K display.
 - AA dropdown: `As view, 1x, 2x, 4x, 8x` (As view = the active view AA);
   **no automatic AA reduction** at high resolutions (on-chip SSAA).
 - Precision radios (32/64) enabled for the GPU engine and CPU only (a GPU

@@ -16,12 +16,12 @@ struct ExportSheet: View {
     @State private var working = false
     @State private var cancel = Locked(false)
 
-    /// Presets with the live view size, like windows-c
-    /// (e.g. "Vista corrente (1280×720)").
+    /// Preset 0 is 4K at the live screen aspect (wallpaper-ready),
+    /// e.g. "Schermo 4K (3840×2400)" on a 16:10 Mac.
     var presets: [(String, Int, Int)] {
-        let vw = max(Spec.exportMin, Int(model.viewW))
-        let vh = max(240, Int(model.viewH))
-        return [(String(format: L10n.tr("ex.current"), vw, vh), 0, 0),
+        let screen = NSScreen.main?.frame.size ?? NSSize(width: 16, height: 9)
+        let (dw, dh) = Spec.display4K(screenW: screen.width, screenH: screen.height)
+        return [(String(format: L10n.tr("ex.current"), dw, dh), dw, dh),
                 ("Full HD 1920×1080", 1920, 1080),
                 ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
                 ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
@@ -29,10 +29,6 @@ struct ExportSheet: View {
     }
 
     var size: (Int, Int)? {
-        if preset == 0 {
-            return (max(Spec.exportMin, Int(model.viewW)),
-                    max(240, Int(model.viewH)))
-        }
         if preset == 6 {
             guard let w = Int(customW), let h = Int(customH),
                   (Spec.exportMin ... Spec.exportMax).contains(w),

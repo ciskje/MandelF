@@ -1,5 +1,13 @@
 # CHANGELOG — macos-swift
 
+## v7.8.0
+
+- Export preset 0 is now 4K at the live screen aspect (long side 3840,
+  wallpaper-ready; replaces Current view). Label shows live pixel size
+  (e.g. "Schermo 4K (3840×2400)") in all 5 languages; `Spec.display4K`
+  covered by SelfCheck.
+- Verified: build 0 warnings, SelfCheck 49/49.
+
 ## v7.7.3
 
 - View renders now show live progress in the status bar

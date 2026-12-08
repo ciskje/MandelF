@@ -22,6 +22,17 @@ public enum Spec {
     public static let tile = 512
     public static let exportMin = 320
     public static let exportMax = 16384
+    /// SPEC §6.2 export preset 0: 4K on the long side at the current
+    /// screen aspect (wallpaper-ready; on macOS points-vs-pixels changes
+    /// density only, never the aspect).
+    public static let display4KLong = 3840
+    public static func display4K(screenW: Double, screenH: Double) -> (Int, Int) {
+        let long = Double(display4KLong)
+        if screenW >= screenH {
+            return (display4KLong, max(1, Int((long * screenH / max(screenW, 1)).rounded())))
+        }
+        return (max(1, Int((long * screenW / max(screenH, 1)).rounded())), display4KLong)
+    }
     public static let videoFrames = [60, 120, 240, 480]
     public static let videoFps = [24, 30, 60]
     public static let backFrames = 120
