@@ -1,5 +1,13 @@
 # CHANGELOG — linux-c
 
+## 7.7.4 - 2026-12-08
+
+- Fix: `Esc`/`q` with a menu, popup or the About box open quit the app
+  instead of just dismissing. Now the first press only closes what is
+  open; quitting (or cancelling a job) takes a second press.
+- Headless `--shot` prints render progress percent on stderr
+  (`shot N%` per band, like the other envs).
+
 ## 7.7.3 - 2026-12-08
 
 - Fix: Home (back-to-set) followed the wrong trajectory — center moved

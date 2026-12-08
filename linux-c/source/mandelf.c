@@ -40,7 +40,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.3"
+#define VERSION "7.7.4"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
@@ -2793,6 +2793,18 @@ static void save_slice_done(int y0, int y1, void *ctx) {
     notify(9, 0, 0);
 }
 
+/* Headless --shot progress (stderr percent, like the other envs). */
+static void shot_slice_done(int y0, int y1, void *ctx) {
+    (void)y0; (void)y1;
+    VCtx *c = (VCtx *)ctx;
+    pthread_mutex_lock(&WMTX);
+    if (W_GEN != c->gen) { pthread_mutex_unlock(&WMTX); return; }
+    c->done++;
+    int pct = c->tot ? (100 * c->done) / c->tot : 100;
+    pthread_mutex_unlock(&WMTX);
+    fprintf(stderr, "shot %d%%\n", pct);
+}
+
 /* Tile finished: save-file progress (pixels stay in the private
  * buffer until the file write, so nothing flashes on screen). */
 static void save_tile_done(int done, int tot, void *ctx) {
@@ -4588,8 +4600,19 @@ int main(int argc, char **argv) {
         unsigned char *fb = malloc((size_t)w*h*3);
         if (!fb) { fprintf(stderr, "shot: out of memory\n"); return 1; }
         int mi = eff_mi();
-        double s = render_all(fb, w, h, CX, CY, HALF, mi, PAL_I, AA,
-                          sym_view(CY, JULIA, JCY));
+        int s_tot = 8;
+        int gen;
+        pthread_mutex_lock(&WMTX);
+        gen = W_GEN;
+        pthread_mutex_unlock(&WMTX);
+        VCtx ctx = {gen, 0, s_tot};
+        double t0 = now_s();
+        int ok = render_job_slices(fb, w, h, CX, CY, HALF, mi, mi, PAL_I, AA,
+                          PREC_F32, JULIA, JCX, JCY, 0, h,
+                          shot_slice_done, &ctx, gen, s_tot,
+                          sym_view(CY, JULIA, JCY), 0, w);
+        double s = now_s() - t0;
+        if (!ok) { fprintf(stderr, "shot: cancelled\n"); free(fb); return 1; }
         const char *ext = strrchr(argv[2], '.');
         int rc;
         if (ext && (!strcmp(ext, ".png") || !strcmp(ext, ".PNG")))
@@ -4843,12 +4866,17 @@ int main(int argc, char **argv) {
              * below (several open blocking zenity dialogs). */
             if (was_open) show_frame(1);
             if (k == XK_q || k == XK_Escape) {
-                int busy;
-                pthread_mutex_lock(&WMTX);
-                busy = JOB_ACTIVE;
-                if (busy) W_CANCEL = 1;
-                pthread_mutex_unlock(&WMTX);
-                if (!busy) break; /* quit */
+                if (was_open) need_deco = 1; /* dismiss only: the menu /
+                    popup / About box is already closed above, the app
+                    stays open */
+                else {
+                    int busy;
+                    pthread_mutex_lock(&WMTX);
+                    busy = JOB_ACTIVE;
+                    if (busy) W_CANCEL = 1;
+                    pthread_mutex_unlock(&WMTX);
+                    if (!busy) break; /* quit */
+                }
             }
             else if ((e.xkey.state & ControlMask) && (k == XK_o || k == XK_O)) {
                 if (do_zone_load()) need = 1; else need_deco = 1;
