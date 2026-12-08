@@ -16,7 +16,7 @@
 - [x] `linux-c`: Julia mode (render f32+f64, click sets c, R resets c, status, toolbar, View menu, zone round-trip).
 - [x] `linux-c`: history (200, Alt+Left/Right, View Back/Forward) + zone JSON via zenity + settings persistence + busy cursor.
 - [x] `linux-c`: SPEC convergence — benchmark dialog (colored preview, progress, result, CSV) per §6.1 (Cancel/CSV/Close, file `~/.config/MandelF/bench.csv`, best-per-engine chart).
-- [ ] `linux-c`: SPEC convergence — tiled hi-res PNG export per §6.2 (save renders direct full-frame; tiling only matters for low-mem 8K).
+- [x] `linux-c`: SPEC convergence — tiled hi-res PNG export per §6.2 (512×512 working tiles, row-major, copied row-by-row; `--diag` proves pixel-identity incl. mirror tiles and AA2x; direct full-frame kept for view/bench/`--shot`).
 - [x] `linux-c`: zoom video per §6.3 (`v` / Bench menu 120f/30fps/view AA + CLI `--video` with frames/fps/aa/size/zone options; ease-out + per-frame auto-MI, ffmpeg H.264 or kept PNGs, worker job + status progress, Esc cancels).
 - [x] `linux-c`: PNG save (built-in writer) + JPG via libjpeg (optional at build time); `s`/`j` keys + File menu + `--shot` by extension.
 - [x] `linux-c`: non-blocking render (worker thread + generation counter, like generic-python) — view/bench/anim off the UI thread, progressive display, Esc cancel.

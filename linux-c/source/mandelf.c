@@ -40,7 +40,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define VERSION "7.7.1"
+#define VERSION "7.7.2"
 #define BUILD 0
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
@@ -167,6 +167,8 @@ typedef struct {
     int y0, y1, next_y, pal, mi, mi_map, aa, f32, jul, scalar;
     double cx, cy, half, jcx, jcy;
     int vy0, vyh;
+    int ox, fw; /* tile origin X + full-frame width (tiling §1.5: subsample
+                 * positions stay on the global k-times grid) */
     unsigned char *fb;
     int w, h;
 } Job;
@@ -357,9 +359,11 @@ static void render_rows(Job *j) {
     int vy0 = j->vy0, vyh = j->vyh;
     if (vyh < 1) vyh = 1;
     /* mapping on the VISIBLE area (chrome strips excluded): view center
-     * lands on the visible center */
-    double hwx = half, hwy = half * (double)vyh / (double)w;
-    double hw2 = (double)w / 2.0;
+     * lands on the visible center. fw/ox extend the same math to tiles:
+     * the tile caller passes vy0 = -(global y origin), so buffer rows
+     * land on the global grid (tiling invariance, §1.5). */
+    double hwx = half, hwy = half * (double)vyh / (double)j->fw;
+    double hw2 = (double)j->fw / 2.0;
     double vcy = (double)vy0 + (double)vyh / 2.0, vhh = (double)vyh / 2.0;
     double inv_mi = 1.0 / (double)mi_map;
     float finv_mi = 1.0f / (float)mi_map;
@@ -387,7 +391,7 @@ static void render_rows(Job *j) {
                             double subx = (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
                             double px[8];
                             for (int i = 0; i < 8; i++) {
-                                double gx = (double)(col + i) + subx;
+                                double gx = (double)(j->ox + col + i) + subx;
                                 px[i] = cx + hwx * (gx - hw2) / hw2;
                             }
                             int it[8];
@@ -417,7 +421,7 @@ static void render_rows(Job *j) {
                             double subx = (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
                             double px[4];
                             for (int i = 0; i < 4; i++) {
-                                double gx = (double)(col + i) + subx;
+                                double gx = (double)(j->ox + col + i) + subx;
                                 px[i] = cx + hwx * (gx - hw2) / hw2;
                             }
                             int it[4];
@@ -443,7 +447,7 @@ static void render_rows(Job *j) {
                 unsigned char *dst = j->fb + ((size_t)row * w + col) * 3;
                 long acc[3] = {0,0,0};
                 for (int sy = 0; sy < aa; sy++) for (int sx = 0; sx < aa; sx++) {
-                    double gx = (double)col + (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
+                    double gx = (double)(j->ox + col) + (aa == 1 ? 0.5 : ((double)sx + 0.5) / aa);
                     double gy = (double)row + (aa == 1 ? 0.5 : ((double)sy + 0.5) / aa);
                     double px = cx + hwx * (gx - hw2) / hw2;
                     double py = cy + hwy * (gy - vcy) / vhh;
@@ -504,7 +508,8 @@ static void render_slice(unsigned char *fb, int w, int h,
                          double cx, double cy, double half,
                          int mi, int mi_map, int pal, int aa, int f32,
                          int jul, double jcx, double jcy,
-                         int vy0, int vyh, int y0, int y1) {
+                         int vy0, int vyh, int y0, int y1,
+                         int ox, int fw) {
     build_lut(pal);
     int rows = y1 - y0;
     if (rows < 1) return;
@@ -514,7 +519,8 @@ static void render_slice(unsigned char *fb, int w, int h,
         .y0 = y0, .y1 = y1, .next_y = y0,
         .pal = pal, .mi = mi, .mi_map = mi_map, .aa = aa, .f32 = f32,
         .jul = jul, .cx = cx, .cy = cy, .half = half, .jcx = jcx, .jcy = jcy,
-        .vy0 = vy0, .vyh = vyh < 1 ? 1 : vyh, .fb = fb, .w = w, .h = h
+        .vy0 = vy0, .vyh = vyh < 1 ? 1 : vyh, .fb = fb, .w = w, .h = h,
+        .ox = ox, .fw = fw < 1 ? w : fw
     };
     if (n <= 1) {
         render_rows(&shared);
@@ -2605,7 +2611,7 @@ static int render_job_slices(unsigned char *priv, int w, int h,
                              int jul, double jcx, double jcy,
                              int vy0, int vyh,
                              slice_cb cb, void *ctx, int gen, int s_tot,
-                             int mirror) {
+                             int mirror, int ox, int fw) {
     /* Mirror only full-frame renders: with chrome strips the visible
      * center is not the image center, so row H-1-r is NOT the conjugate
      * of row r (mirroring would smear black chrome over the fractal). */
@@ -2618,7 +2624,8 @@ static int render_job_slices(unsigned char *priv, int w, int h,
         pthread_mutex_unlock(&WMTX);
         if (!live) return 0;
         render_slice(priv, w, h, cx, cy, half, mi, mi_map, pal, aa, f32,
-                     jul, jcx, jcy, vy0, vyh, hh * s / s_tot, hh * (s + 1) / s_tot);
+                     jul, jcx, jcy, vy0, vyh, hh * s / s_tot, hh * (s + 1) / s_tot,
+                     ox, fw);
         if (cb) cb(hh * s / s_tot, hh * (s + 1) / s_tot, ctx);
     }
     if (do_mirror) {
@@ -2665,7 +2672,7 @@ static void view_job(int gen, double cx, double cy, double half,
                                         CHROME_TOP / 2,
                                         ph - CHROME_TOP / 2 - STATUS_H / 2,
                                         NULL, NULL, gen, 4,
-                                        sym_view(cy, jul, jcy));
+                                        sym_view(cy, jul, jcy), 0, pw);
             pthread_mutex_lock(&WMTX);
             int cur = (W_GEN == gen);
             if (cur && pok) {
@@ -2695,7 +2702,7 @@ static void view_job(int gen, double cx, double cy, double half,
     int ok = render_job_slices(priv, w, h, cx, cy, half, mi, mi, pal, aa, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
                                view_slice_done, &ctx, gen, s_tot,
-                               sym_view(cy, jul, jcy));
+                               sym_view(cy, jul, jcy), 0, w);
     if (!ok) { free(priv); return; } /* superseded: the newer job notifies */
     pthread_mutex_lock(&WMTX);
     int cur = (W_GEN == gen);
@@ -2728,7 +2735,7 @@ static void bench_job(int gen, int pal, int f32) {
     /* phase 1: colored preview (Fire, AA 1x), like the dialog shows */
     if (PREVIEW_BUF)
         render_slice(PREVIEW_BUF, bw, bh, bcx, bcy, bhalf, bmi, bmi, 0, 1, f32,
-                     0, 0.0, 0.0, 0, bh, 0, bh);
+                     0, 0.0, 0.0, 0, bh, 0, bh, 0, bw);
     pthread_mutex_lock(&WMTX);
     int pre = (W_GEN == gen);
     pthread_mutex_unlock(&WMTX);
@@ -2743,7 +2750,7 @@ static void bench_job(int gen, int pal, int f32) {
         return;
     }
     render_slice(tmp, bw, bh, bcx, bcy, bhalf, 64, 64, 0, 1, f32,
-                 0, 0.0, 0.0, 0, bh, 0, bh);
+                 0, 0.0, 0.0, 0, bh, 0, bh, 0, bw);
     double t0 = now_s();
     int fr = 0;
     for (;;) {
@@ -2752,7 +2759,7 @@ static void bench_job(int gen, int pal, int f32) {
         pthread_mutex_unlock(&WMTX);
         if (!live || now_s() - t0 >= 8.0) break;
         if (!render_job_slices(tmp, bw, bh, bcx, bcy, bhalf, bmi, bmi, pal,
-                               1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8, 0))
+                               1, f32, 0, 0.0, 0.0, 0, bh, NULL, NULL, gen, 8, 0, 0, bw))
             break; /* superseded/cancelled */
         fr++;
         notify(3, fr, 0);
@@ -2772,8 +2779,8 @@ static void bench_job(int gen, int pal, int f32) {
     if (cur) notify(4, 0, 0);
 }
 
-/* Slice finished: save-file progress only (pixels stay in the private
- * buffer until the file write, so nothing flashes on screen). */
+/* Slice finished: per-slice progress (view/video paths stream slices;
+ * the save path below reports per tile instead). */
 static void save_slice_done(int y0, int y1, void *ctx) {
     (void)y0; (void)y1;
     VCtx *c = (VCtx *)ctx;
@@ -2784,6 +2791,76 @@ static void save_slice_done(int y0, int y1, void *ctx) {
     W_PROG_T = c->tot;
     pthread_mutex_unlock(&WMTX);
     notify(9, 0, 0);
+}
+
+/* Tile finished: save-file progress (pixels stay in the private
+ * buffer until the file write, so nothing flashes on screen). */
+static void save_tile_done(int done, int tot, void *ctx) {
+    VCtx *c = (VCtx *)ctx;
+    pthread_mutex_lock(&WMTX);
+    if (W_GEN != c->gen) { pthread_mutex_unlock(&WMTX); return; }
+    W_PROG_D = done;
+    W_PROG_T = tot;
+    pthread_mutex_unlock(&WMTX);
+    notify(9, 0, 0);
+}
+
+#define SAVE_TILE 512 /* SPEC §6.2 working tile */
+
+/* Tiled save render (SPEC §6.2): 512x512 working tiles, row-major, copied
+ * row-by-row into the result bitmap — pixel-identical to a whole-image
+ * render (§1.5: ox and vy0 = -oy keep subsample positions on the global
+ * k-times grid). Mirror (symmetric views) happens at tile level: tiles
+ * fully below the middle are exact conjugate row copies (sources always
+ * rendered already, order is row-major); the straddling tile renders
+ * normally. progress(done, tot) runs per tile (NULL in headless use).
+ * Returns 1 when every tile rendered, 0 if superseded/cancelled. */
+static int render_save_tiles(unsigned char *priv, int sw, int sh,
+                             double cx, double cy, double half,
+                             int mi, int pal, int saa, int f32,
+                             int jul, double jcx, double jcy,
+                             int gen, int mirror,
+                             void (*progress)(int done, int tot, void *ctx),
+                             void *ctx) {
+    int ntx = (sw + SAVE_TILE - 1) / SAVE_TILE;
+    int nty = (sh + SAVE_TILE - 1) / SAVE_TILE;
+    int ntiles = ntx * nty, done = 0;
+    int mid = (sh + 1) / 2; /* rows >= mid mirror rows < mid */
+    unsigned char *tile = malloc((size_t)SAVE_TILE * SAVE_TILE * 3);
+    if (!tile) return 0;
+    for (int ty = 0; ty < nty; ty++) {
+        for (int tx = 0; tx < ntx; tx++) {
+            int x0 = tx * SAVE_TILE, y0 = ty * SAVE_TILE;
+            int tw = x0 + SAVE_TILE <= sw ? SAVE_TILE : sw - x0;
+            int th = y0 + SAVE_TILE <= sh ? SAVE_TILE : sh - y0;
+            pthread_mutex_lock(&WMTX);
+            int live = (W_GEN == gen && !W_CANCEL);
+            pthread_mutex_unlock(&WMTX);
+            if (!live) { free(tile); return 0; }
+            if (mirror && y0 >= mid) {
+                for (int r = 0; r < th; r++) {
+                    int src = sh - 1 - (y0 + r);
+                    memcpy(priv + ((size_t)(y0 + r) * sw + x0) * 3,
+                           priv + ((size_t)src * sw + x0) * 3,
+                           (size_t)tw * 3);
+                }
+            } else {
+                int ok = render_job_slices(tile, tw, th, cx, cy, half,
+                                           mi, mi, pal, saa, f32,
+                                           jul, jcx, jcy, -y0, sh,
+                                           NULL, NULL, gen, 4, 0,
+                                           x0, sw);
+                if (!ok) { free(tile); return 0; }
+                for (int r = 0; r < th; r++)
+                    memcpy(priv + ((size_t)(y0 + r) * sw + x0) * 3,
+                           tile + (size_t)r * tw * 3,
+                           (size_t)tw * 3);
+            }
+            if (progress) progress(++done, ntiles, ctx);
+        }
+    }
+    free(tile);
+    return 1;
 }
 
 static void save_job(int gen, double cx, double cy, double half,
@@ -2799,17 +2876,10 @@ static void save_job(int gen, double cx, double cy, double half,
         if (cur) notify(10, 0, 0);
         return;
     }
-    int s_tot = mi / 500; /* cancel latency scales with iterations,
-                             like the view job */
-    if (s_tot < 4) s_tot = 4;
-    if (s_tot > 64) s_tot = 64;
-    if (s_tot > sh) s_tot = sh;
-    if (s_tot < 1) s_tot = 1;
-    VCtx ctx = {gen, 0, s_tot};
-    int ok = render_job_slices(priv, sw, sh, cx, cy, half, mi, mi, pal, saa,
-                               f32, jul, jcx, jcy, 0, sh,
-                               save_slice_done, &ctx, gen, s_tot,
-                               sym_view(cy, jul, jcy));
+    VCtx ctx = {gen, 0, 0};
+    int ok = render_save_tiles(priv, sw, sh, cx, cy, half, mi, pal, saa, f32,
+                               jul, jcx, jcy, gen, sym_view(cy, jul, jcy),
+                               save_tile_done, &ctx);
     int cur, cancelled;
     pthread_mutex_lock(&WMTX);
     cur = (W_GEN == gen);
@@ -2887,7 +2957,7 @@ static int video_make_frames(const char *dir, double sx, double sy,
         int ok = render_job_slices(priv, sw, sh, ccx, ccy, sc / 2.0,
                                    mi, mi, pal, saa, f32, jul, jcx, jcy,
                                    0, sh, cb, &vctx, gen, s_tot,
-                                   sym_view(ccy, jul, jcy));
+                                   sym_view(ccy, jul, jcy), 0, sw);
         if (!ok) { free(priv); return 1; } /* superseded/cancelled */
         snprintf(fp, sizeof fp, "%s/f%04d.png", dir, i);
         if (save_png(fp, priv, sw, sh) != 0) { free(priv); return -1; }
@@ -3076,7 +3146,7 @@ static void anim_job(int gen, double sx, double sy, double ss, int n,
         int mi = auto_mi(hh);
         if (!render_job_slices(priv, w, h, ccx, ccy, hh, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP, h - CHROME_TOP - STATUS_H,
-                               NULL, NULL, gen, 4, sym_view(ccy, jul, jcy)))
+                               NULL, NULL, gen, 4, sym_view(ccy, jul, jcy), 0, w))
             { alive = 0; break; }
         pthread_mutex_lock(&WMTX);
         if (W_GEN != gen) {
@@ -3111,7 +3181,7 @@ static double render_all(unsigned char *fb, int w, int h,
     gen = W_GEN;
     pthread_mutex_unlock(&WMTX);
     render_job_slices(fb, w, h, cx, cy, half, mi, mi, pal, aa, PREC_F32,
-                      JULIA, JCX, JCY, 0, h, NULL, NULL, gen, 1, mirror);
+                      JULIA, JCX, JCY, 0, h, NULL, NULL, gen, 1, mirror, 0, w);
     gettimeofday(&t1, NULL);
     return (t1.tv_sec - t0.tv_sec) + (t1.tv_usec - t0.tv_usec) / 1e6;
 }
@@ -3157,7 +3227,7 @@ static void preview_job(int gen, double cx, double cy, double half,
     if (!priv) return;
     int ok = render_job_slices(priv, pw, ph, cx, cy, half, mi, mi, pal, 1, f32,
                                jul, jcx, jcy, CHROME_TOP / 2, ph - CHROME_TOP / 2 - STATUS_H / 2,
-                               NULL, NULL, gen, 4, sym_view(cy, jul, jcy));
+                               NULL, NULL, gen, 4, sym_view(cy, jul, jcy), 0, pw);
     if (ok) {
         pthread_mutex_lock(&WMTX);
         int cur = (W_GEN == gen);
@@ -3271,12 +3341,7 @@ static void on_notify(long code, long p1, long p2) {
                  (PREC_F32 && HALF * 2.0 < 1e-3) ? tr("s.beyond") : "",
                  jul);
         char title[256];
-        snprintf(title, sizeof title,
-                 "MandelF linux-c v%s | %+.6f %+.6fi | w %.2E | it %d%s | %s AA%dx%s | CPU-%s-%dT %.2fs",
-                 VERSION, CX, CY, HALF * 2, mi, MI_AUTO_ON ? " auto" : "",
-                 PAL_NAMES[PAL_I], AA, JULIA ? " Julia" : "",
-                 PREC_F32 ? "f32" : "f64",
-                 ncpu(), p2 / 1000.0);
+        snprintf(title, sizeof title, "MandelF linux-c v%s", VERSION);
         XStoreName(G_D, G_WIN, title);
         show_frame(1);
     } else if (code == 3) { /* bench progress: frames in p1 */
@@ -4208,12 +4273,12 @@ int main(int argc, char **argv) {
         {
             unsigned char *sc64 = malloc(96*54*3), *sc32 = malloc(96*54*3), *v32 = malloc(96*54*3);
             if (!sc64 || !sc32 || !v32) { printf("diag: out of memory\n"); free(sc64); free(sc32); free(v32); free(fb); return 1; }
-            Job j64 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=0,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc64,.w=96,.h=54};
+            Job j64 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=0,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc64,.w=96,.h=54,.ox=0,.fw=96};
             render_rows(&j64);
             PREC_F32 = 1;
             render_all(v32, 96, 54, CX0, CY0, HALF0, 64, 0, 1, 0);
             PREC_F32 = 0;
-            Job j32 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=1,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc32,.w=96,.h=54};
+            Job j32 = {.y0=0,.y1=54,.next_y=0,.pal=0,.mi=64,.mi_map=64,.aa=1,.f32=1,.jul=0,.scalar=1,.cx=CX0,.cy=CY0,.half=HALF0,.vy0=0,.vyh=54,.fb=sc32,.w=96,.h=54,.ox=0,.fw=96};
             render_rows(&j32);
             int d64 = memcmp(fb, sc64, 96*54*3), d32 = memcmp(v32, sc32, 96*54*3);
             printf("diag: simd-vs-scalar bit-identity f64=%s f32=%s\n",
@@ -4334,6 +4399,38 @@ int main(int argc, char **argv) {
             printf("diag: symmetry bit-identity AA1x+AA4x: %s\n",
                    ok ? "PASS" : "FAIL");
             if (!ok) return 1;
+        }
+        /* Tiled (512x512) vs whole-image identity (SPEC §6.2 + §1.5):
+         * 600x600 crosses tile edges on both axes; the symmetric zone
+         * exercises the tile-level mirror copies, the asymmetric one
+         * (AA2x) the global k-times subsample grid. */
+        {
+            int tw = 600, th = 600;
+            unsigned char *whole = malloc((size_t)tw*th*3);
+            unsigned char *tiled = malloc((size_t)tw*th*3);
+            int ok = whole && tiled;
+            int gen;
+            pthread_mutex_lock(&WMTX);
+            gen = W_GEN;
+            pthread_mutex_unlock(&WMTX);
+            if (ok) {
+                render_all(whole, tw, th, -0.75, 0.1, 1.2, 64, 0, 2, 0);
+                ok = render_save_tiles(tiled, tw, th, -0.75, 0.1, 1.2,
+                                       64, 0, 2, 0, 0, 0.0, 0.0,
+                                       gen, 0, NULL, NULL)
+                    && !memcmp(whole, tiled, (size_t)tw*th*3);
+            }
+            if (ok) {
+                render_all(whole, tw, th, -0.5, 0.0, 1.5, 64, 0, 1, 1);
+                ok = render_save_tiles(tiled, tw, th, -0.5, 0.0, 1.5,
+                                       64, 0, 1, 0, 0, 0.0, 0.0,
+                                       gen, 1, NULL, NULL)
+                    && !memcmp(whole, tiled, (size_t)tw*th*3);
+            }
+            free(whole); free(tiled);
+            printf("diag: tiled-vs-direct pixel-identity: %s\n",
+                   ok ? "PASS" : "FAIL");
+            if (!ok) { free(fb); return 1; }
         }
         /* EFIGS (§5.13): every key has all 5 languages with a non-empty
          * English fallback; lookup falls back to English and to the key. */

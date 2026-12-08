@@ -1,5 +1,15 @@
 # CHANGELOG — linux-c
 
+## 7.7.2 - 2026-12-08
+
+- Tiled hi-res PNG export (SPEC §6.2): the save path renders 512×512
+  working tiles, row-major, copied row-by-row into the result bitmap;
+  subsample positions stay on the global grid (pixel-identical to a
+  whole-image render, `--diag` proves it incl. mirror tiles and AA2x).
+  Mirror now happens at tile level (conjugate row copies).
+- Window title shows only `MandelF linux-c v7.7.2` (SPEC §5.1): the live
+  status bar already carries center/width/iterations/palette/AA/engine.
+
 ## 7.7.1 - 2026-12-08
 
 - Match Screen Aspect (parity macos-swift 7.8.5 / windows-c 7.7.2,
