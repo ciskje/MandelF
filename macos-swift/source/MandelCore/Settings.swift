@@ -14,13 +14,14 @@ public struct AppSettings: Codable {
     public var jcy = Spec.defaultJcy
     public var winX = 0, winY = 0, winW = 0, winH = 0
     public var maximized = false
+    public var language = "auto" // SPEC §5.13: auto = system UI language when EFIGS, else en
 
     enum CodingKeys: String, CodingKey {
         case iterAuto = "IterAuto", maxIter = "MaxIter", palette = "Palette"
         case aaIndex = "AaIndex", engine = "Engine", gpu = "Gpu"
         case single = "Single", julia = "Julia", jcx = "Jcx", jcy = "Jcy"
         case winX = "WinX", winY = "WinY", winW = "WinW", winH = "WinH"
-        case maximized = "Maximized"
+        case maximized = "Maximized", language = "Language"
     }
 
     public init() {}
@@ -49,6 +50,9 @@ public enum Store {
             s.jcx = Spec.defaultJcx; s.jcy = Spec.defaultJcy
         }
         if s.engine != "Cpu" && s.engine != "Gpu" { s.engine = "Cpu" }
+        if !L10n.codes.contains(s.language) && s.language != "auto" {
+            s.language = "auto"
+        }
         return s
     }
 

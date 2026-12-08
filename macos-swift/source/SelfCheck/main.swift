@@ -8,6 +8,29 @@ func check(_ cond: Bool, _ msg: String) {
     print("ok: \(msg)")
 }
 
+// SPEC §5.13 EFIGS: every table row has 5 non-empty cells, unknown key falls
+// back to English, auto resolves to a supported code.
+do {
+    let st = L10n.debugStats()
+    check(st.rows > 80, "L10n table size: \(st.rows)")
+    check(st.badKeys.isEmpty,
+          "L10n 5-lang complete\(st.badKeys.isEmpty ? "" : ": \(st.badKeys.prefix(3))")")
+    L10n.set("xx")
+    check(L10n.code == "en", "L10n unknown -> en")
+    L10n.set("auto")
+    check(L10n.codes.contains(L10n.code), "L10n auto resolves")
+    for c in L10n.codes {
+        L10n.set(c)
+        check(!L10n.tr("menu.view").isEmpty && !L10n.tr("be.chart").isEmpty,
+              "L10n tr(\(c)) non-empty")
+    }
+    L10n.set("fr"); check(L10n.tr("menu.view") == "Vue", "L10n fr spot")
+    L10n.set("de"); check(L10n.tr("menu.stop") == "Stopp (Esc)", "L10n de spot")
+    L10n.set("es"); check(L10n.tr("menu.savefav").hasPrefix("Guardar"), "L10n es spot")
+    L10n.set("it"); check(L10n.tr("menu.generate") == "Genera", "L10n it spot")
+    L10n.set("en")
+}
+
 check(Fractal.escapeD(ccx: 0, ccy: 0, z0x: 0, z0y: 0, maxIter: 100).0 == 100,
       "origin inside")
 check(Fractal.escapeD(ccx: -1, ccy: 0, z0x: 0, z0y: 0, maxIter: 100).0 == 100,

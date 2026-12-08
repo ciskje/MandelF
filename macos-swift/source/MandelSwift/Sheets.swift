@@ -16,12 +16,12 @@ struct ExportSheet: View {
     @State private var working = false
     @State private var cancel = Locked(false)
 
-    static let presets: [(String, Int, Int)] = [
-        ("Current view", 0, 0), ("Full HD 1920×1080", 1920, 1080),
-        ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
-        ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
-        ("Custom…", 0, 0),
-    ]
+    static var presets: [(String, Int, Int)] {
+        [(L10n.tr("ex.current"), 0, 0), ("Full HD 1920×1080", 1920, 1080),
+         ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
+         ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
+         (L10n.tr("ex.custom"), 0, 0)]
+    }
 
     var size: (Int, Int)? {
         if preset == 0 {
@@ -42,7 +42,7 @@ struct ExportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Size:", selection: $preset) {
+            Picker(L10n.tr("ex.size"), selection: $preset) {
                 ForEach(0 ..< Self.presets.count, id: \.self) { i in
                     Text(Self.presets[i].0).tag(i)
                 }
@@ -54,20 +54,20 @@ struct ExportSheet: View {
                     TextField("H", text: $customH).frame(width: 80)
                 }
                 if size == nil {
-                    Text("Custom dimensions: integers 320…16384 px.")
+                    Text(L10n.tr("ex.custommsg"))
                         .foregroundStyle(.red).font(.caption)
                 }
             }
-            Picker("AA:", selection: $aaSel) {
-                Text("As view").tag(0); Text("1x").tag(1)
+            Picker(L10n.tr("ex.aa"), selection: $aaSel) {
+                Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
                 Text("2x").tag(2); Text("4x").tag(3); Text("8x").tag(4)
             }.pickerStyle(.segmented)
-            Picker("Precision:", selection: $useDouble) {
+            Picker(L10n.tr("ex.precision"), selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
             .disabled(model.engineSel == .gpu) // GPU backend is 32-bit only
             if let (w, h) = size {
-                Text(String(format: "%d×%d (%.1f MPixel), AA%dx — %.1f MPixel of samples.",
+                Text(String(format: L10n.tr("ex.samples"),
                             w, h, Double(w * h) / 1e6, aa,
                             Double(w * aa * h * aa) / 1e6))
                     .font(.caption).foregroundStyle(.secondary)
@@ -75,10 +75,10 @@ struct ExportSheet: View {
             if !progress.isEmpty { Text(progress).font(.caption) }
             HStack {
                 Spacer()
-                Button("Cancel") {
+                Button(L10n.tr("d.cancel")) {
                     if working { cancel.value = true } else { dismiss() }
                 }.keyboardShortcut(.cancelAction)
-                Button("Render") { start() }.disabled(size == nil || working)
+                Button(L10n.tr("d.render")) { start() }.disabled(size == nil || working)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -89,7 +89,7 @@ struct ExportSheet: View {
     private func start() {
         guard let (w, h) = size else { return }
         working = true
-        progress = "Rendering \(w)×\(h) AA\(aa)x…"
+        progress = String(format: L10n.tr("ex.rendering"), w, h, aa)
         let z = model.zone()
         let pal = model.palette, k = aa, it = model.effIter
         let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
@@ -123,11 +123,11 @@ struct ExportSheet: View {
                 }
             }
             let result = big
-            let note = fb.value ? "GPU failed, CPU fallback. " : ""
+            let note = fb.value ? L10n.tr("m.gpufallback") : ""
             await MainActor.run {
                 working = false
                 if flag.value {
-                    progress = "Cancelled."
+                    progress = L10n.tr("ex.cancelled")
                     return
                 }
                 let panel = NSSavePanel()
@@ -135,7 +135,8 @@ struct ExportSheet: View {
                 panel.nameFieldStringValue = Spec.shotName(w: w, h: h, aa: k)
                 if panel.runModal() == .OK, let url = panel.url {
                     progress = note + (Png.write(rgba: result, width: w, height: h, to: url)
-                        ? "Saved \(url.lastPathComponent)" : "Save failed.")
+                        ? String(format: L10n.tr("st.saved"), url.lastPathComponent)
+                        : L10n.tr("ex.savefail"))
                 } else {
                     progress = note
                 }
@@ -160,32 +161,32 @@ struct VideoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Frames:", selection: $frameIdx) {
+            Picker(L10n.tr("vi.frames"), selection: $frameIdx) {
                 ForEach(0 ..< Spec.videoFrames.count, id: \.self) { i in
                     Text("\(Spec.videoFrames[i])").tag(i)
                 }
             }.pickerStyle(.segmented)
-            Picker("FPS:", selection: $fpsIdx) {
+            Picker(L10n.tr("vi.fps"), selection: $fpsIdx) {
                 ForEach(0 ..< Spec.videoFps.count, id: \.self) { i in
                     Text("\(Spec.videoFps[i])").tag(i)
                 }
             }.pickerStyle(.segmented)
-            Picker("AA:", selection: $aaSel) {
-                Text("As view").tag(0); Text("1x").tag(1)
+            Picker(L10n.tr("ex.aa"), selection: $aaSel) {
+                Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
                 Text("2x").tag(2); Text("4x").tag(3); Text("8x").tag(4)
             }.pickerStyle(.segmented)
             if !progress.isEmpty { Text(progress).font(.caption) }
             if let keptDir {
-                Button("Reveal PNG sequence in Finder") {
+                Button(L10n.tr("vi.keep")) {
                     NSWorkspace.shared.activateFileViewerSelecting([keptDir])
                 }
             }
             HStack {
                 Spacer()
-                Button("Cancel") {
+                Button(L10n.tr("vi.cancel")) {
                     if working { cancel.value = true } else { dismiss() }
                 }.keyboardShortcut(.cancelAction)
-                Button("Start") { start() }.disabled(working)
+                Button(L10n.tr("vi.start")) { start() }.disabled(working)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -196,7 +197,7 @@ struct VideoSheet: View {
     private func start() {
         let n = Spec.videoFrames[frameIdx], fps = Spec.videoFps[fpsIdx]
         if Spec.fullScale / model.scale < 2.0 {
-            progress = "You are already at the full set: frame a region first..."
+            progress = L10n.tr("vi.alreadyfull")
             return
         }
         let w = max(Spec.exportMin, Int(model.viewW))
@@ -228,7 +229,7 @@ struct VideoSheet: View {
             for (i, f) in frames.enumerated() {
                 if flag.value { ok = false; break }
                 await MainActor.run {
-                    progress = "Frame \(i + 1)/\(n)…"
+                    progress = String(format: L10n.tr("vi.frame"), i + 1, n)
                 }
                 let p = RenderParams(width: w, height: h, centerX: f.centerX,
                                      centerY: f.centerY, scale: f.scale,
@@ -253,11 +254,14 @@ struct VideoSheet: View {
             await MainActor.run {
                 working = false
                 if let err {
-                    progress = hasFfmpeg ? "Video failed: \(err)" : "Cancelled."
+                    progress = hasFfmpeg
+                        ? String(format: L10n.tr("vi.failed"), err)
+                        : L10n.tr("ex.cancelled")
                 } else if hasFfmpeg {
-                    progress = "Saved \(outURL?.lastPathComponent ?? "")"
+                    progress = String(format: L10n.tr("st.saved"),
+                                       outURL?.lastPathComponent ?? "")
                 } else {
-                    progress = "ffmpeg not found — PNG sequence kept."
+                    progress = L10n.tr("vi.noffmpeg")
                     keptDir = dir
                 }
             }
@@ -271,7 +275,7 @@ struct BenchmarkSheet: View {
     @ObservedObject var model: ViewerModel
     @Environment(\.dismiss) private var dismiss
     @State private var preview: NSImage?
-    @State private var progress = "Starting…"
+    @State private var progress = L10n.tr("be.starting")
     @State private var result = ""
     @State private var detail = ""
     @State private var runs: [(frames: Int, seconds: Double)] = []
@@ -280,7 +284,9 @@ struct BenchmarkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("960x540 1x AA = 960x540 elementary samples without averaging, 10915 max iterations, scale 1.0453474311811176e-04, precision \(model.engineSel == .gpu ? "GPU 32-bit" : "CPU " + (model.useDouble ? "64-bit" : "32-bit")) — minimum duration 8 seconds.")
+            Text(String(format: L10n.tr("be.info"), model.engineSel == .gpu
+                ? L10n.tr("m.gpu") + " 32-bit"
+                : L10n.tr("m.cpu") + " " + (model.useDouble ? "64-bit" : "32-bit")))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
                 if let preview {
@@ -299,8 +305,8 @@ struct BenchmarkSheet: View {
             chart
             HStack {
                 Spacer()
-                Button("Export CSV") { exportCSV() }.disabled(runs.isEmpty)
-                Button(running ? "Cancel" : "Close") {
+                Button(L10n.tr("be.csv")) { exportCSV() }.disabled(runs.isEmpty)
+                Button(running ? L10n.tr("d.cancel") : L10n.tr("d.close")) {
                     if running { cancel.value = true } else { dismiss() }
                 }.keyboardShortcut(.cancelAction)
             }
@@ -319,7 +325,7 @@ struct BenchmarkSheet: View {
                 }
             if let last = runs.last {
                 let mpix = Double(last.frames * Benchmark.samples) / last.seconds / 1e6
-                entries.append(("Risultato", mpix, barColor(.current)))
+                entries.append((L10n.tr("be.result"), mpix, barColor(.current)))
             }
             entries.sort { $0.value > $1.value }
             guard !entries.isEmpty else { return }
@@ -327,7 +333,7 @@ struct BenchmarkSheet: View {
             let L: Double = 180, R: Double = 64, T: Double = 24
             let plotW = max(1, size.width - L - R)
             let rowH = 22.0
-            ctx.draw(Text("Confronto prestazioni (MPixel/s)").font(.headline),
+            ctx.draw(Text(L10n.tr("be.chart")).font(.headline),
                      at: CGPoint(x: L, y: 11), anchor: .leading)
             for (i, e) in entries.enumerated() {
                 let midY = T + Double(i) * rowH + rowH / 2
@@ -413,7 +419,8 @@ struct BenchmarkSheet: View {
             guard let r = out else {
                 await MainActor.run {
                     running = false
-                    progress = flag.value || eng == nil ? "Cancelled." : "GPU benchmark failed."
+                    progress = flag.value || eng == nil
+                        ? L10n.tr("be.cancelled") : L10n.tr("be.failed")
                     AppLog.shared.add("Benchmark \(eng != nil ? "GPU" : "CPU"): \(progress)")
                 }
                 return
@@ -423,10 +430,10 @@ struct BenchmarkSheet: View {
                 running = false
                 let mpix = Double(r.frames * Benchmark.samples) / r.seconds / 1e6
                 runs.append((r.frames, r.seconds))
-                result = String(format: "%.1f Mpixel/s", mpix)
-                detail = String(format: "%d frames (%.1f frame/s) 960x540 AA1x in %.2f s on %@",
+                result = String(format: L10n.tr("be.mpix"), mpix)
+                detail = String(format: L10n.tr("be.detail"),
                                 r.frames, Double(r.frames) / r.seconds, r.seconds, dev)
-                progress = "Done."
+                progress = L10n.tr("be.done")
             }
         }
     }
@@ -459,22 +466,24 @@ struct LogSheet: View {
         let m = model.metal
         var s = "Mandelbrot Set Viewer   v\(AppVersion.full)\n"
         s += "\(Diagnostics.osString())   Swift (no .NET runtime)\n\n"
-        s += "=== Engine ===\n\(model.engineSel == .gpu ? "GPU" : "CPU") (in use)\n\n"
-        s += "=== GPU engine ===\n"
+        s += L10n.tr("lg.engine", model.engineSel == .gpu
+            ? L10n.tr("m.gpu") : L10n.tr("m.cpu")) + "\n\n"
+        s += L10n.tr("lg.gpu") + "\n"
         if let m {
-            s += "Ready, device \(m.deviceName), \(m.details)\n"
+            s += String(format: L10n.tr("lg.ready"), m.deviceName, m.details) + "\n"
         } else {
-            s += "Not initialized (Metal float-only; select the GPU engine to init).\n"
+            s += L10n.tr("lg.notinit") + "\n"
         }
-        s += "\n=== GPU selection ===\ndevice=\(model.gpuChoice.isEmpty ? "Auto" : model.gpuChoice) " +
+        s += "\n" + L10n.tr("lg.gpusel") + "\ndevice=" +
+            (model.gpuChoice.isEmpty ? L10n.tr("tb.autochoice") : model.gpuChoice) + " " +
             "precision=\(model.engineSel == .gpu ? "32" : (model.useDouble ? "64" : "32"))\n\n"
         let cur = Store.load()
-        s += "=== Saved settings ===\nengine=\(cur.engine) palette=\(cur.palette) " +
-            "aa=\(cur.aaIndex) iter=\(cur.maxIter)\(cur.iterAuto ? " (auto)" : "") " +
+        s += L10n.tr("lg.saved") + "\nengine=\(cur.engine) palette=\(cur.palette) " +
+            "aa=\(cur.aaIndex) iter=\(cur.maxIter)\(cur.iterAuto ? " (\(L10n.tr("st.auto")))" : "") " +
             "precision=\(cur.single ? "32" : "64") julia=\(cur.julia)\n\n"
-        s += "=== Event log ===\n"
+        s += L10n.tr("lg.log") + "\n"
         let lines = AppLog.shared.all
-        s += lines.isEmpty ? "(empty)" : lines.joined(separator: "\n")
+        s += lines.isEmpty ? L10n.tr("lg.empty") : lines.joined(separator: "\n")
         return s
     }
 
@@ -487,11 +496,11 @@ struct LogSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Copy to clipboard") {
+                Button(L10n.tr("lg.copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                 }
-                Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(L10n.tr("lg.close")) { dismiss() }.keyboardShortcut(.defaultAction)
             }.padding()
         }
         .frame(width: 720, height: 480)
@@ -506,21 +515,13 @@ struct AboutSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Mandelbrot Set Viewer v\(AppVersion.display)").font(.title2)
-            Text("CPU multicore engine (SIMD lanes, 32/64-bit). GPU: Metal float engine + CPU fallback.")
+            Text(L10n.tr("ab.engine"))
                 .foregroundStyle(.secondary)
             Divider()
-            Text("""
-            Left click: zoom 2x in · Right click: zoom 2x out · Wheel: zoom 0.7/1.43
-            Drag (5px): pan · Arrows: pan 1/10 (Shift 1/100) · R: reset · S: save PNG
-            +/-: iterations · Cmd+Left/Right: history back/forward · Cmd+J: Julia mode
-            Cmd+D: save favorite · Cmd+O/S: load/save zone · Cmd+B: benchmark
-            Cmd+Shift+E: screenshot · Cmd+Shift+V: zoom video · Cmd+Shift+R: back to set
-            Palettes: Fire, Ice, Thermal, Ocean, Violet, Desert, Forest
-            Auto iterations grow with zoom · AA 1x/2x/4x/8x · Engine CPU · GPU Auto
-            """).font(.caption)
+            Text(L10n.tr("ab.body")).font(.caption)
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(L10n.tr("d.close")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding()

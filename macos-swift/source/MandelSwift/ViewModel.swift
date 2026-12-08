@@ -22,13 +22,14 @@ public enum EngineSel: Hashable {
     @Published var julia = false
     @Published var jcx = Spec.defaultJcx
     @Published var jcy = Spec.defaultJcy
+    @Published var language = "auto" // SPEC §5.13 (observed: submenu checkmark)
     // View (SPEC §2.2: scale = complex WIDTH)
     @Published var centerX = Spec.homeX
     @Published var centerY = Spec.homeY
     @Published var scale = Spec.fullScale
     // Output
     @Published var image: NSImage?
-    @Published var status = "Ready"
+    @Published var status = L10n.tr("st.ready")
     @Published var backToSetRunning = false
 
     var history = History()
@@ -49,6 +50,8 @@ public enum EngineSel: Hashable {
         aaIndex = s.aaIndex; useDouble = !s.single
         julia = s.julia; jcx = s.jcx; jcy = s.jcy
         gpuChoice = s.gpu
+        language = s.language
+        L10n.set(s.language) // SPEC §5.13: auto = system language when EFIGS
         AppLog.shared.add("settings loaded")
         if s.engine == "Gpu" {
             selectEngine(.gpu) // checked only if init succeeds (§5.10)
@@ -61,7 +64,15 @@ public enum EngineSel: Hashable {
         s.aaIndex = aaIndex; s.engine = engineSel == .gpu ? "Gpu" : "Cpu"
         s.gpu = gpuChoice; s.single = !useDouble
         s.julia = julia; s.jcx = jcx; s.jcy = jcy
+        s.language = language
         Store.save(s)
+    }
+
+    /// SPEC §5.13: language submenu; applied live (observing UI rebuilds).
+    func setLanguage(_ c: String) {
+        language = (c == "auto" || L10n.codes.contains(c)) ? c : "auto"
+        L10n.set(language)
+        saveSettings()
     }
 
     func zone() -> ViewZone {
@@ -101,12 +112,13 @@ public enum EngineSel: Hashable {
                 metal = eng
                 engineSel = .gpu
                 useDouble = false // float-only GPU (§2.6, §4)
-                status = "GPU on '\(eng.deviceShortName)' ready."
+                status = String(format: L10n.tr("st.gpuready"),
+                                          eng.deviceShortName)
             } else {
                 metal = nil
                 engineSel = .cpu
-                let want = gpuChoice.isEmpty ? "Auto" : gpuChoice
-                status = "GPU on '\(want)': \(eng.lastError) — switching to CPU"
+                let want = gpuChoice.isEmpty ? L10n.tr("tb.autochoice") : gpuChoice
+                status = String(format: L10n.tr("st.gpuno"), want, eng.lastError)
                 AppLog.shared.add("GPU init failed: \(eng.lastError)")
             }
         } else {
@@ -137,10 +149,10 @@ public enum EngineSel: Hashable {
 
     func engineLabel() -> String {
         if engineSel == .gpu, let m = metal {
-            return "GPU-float \(m.deviceShortName)"
-                + (MetalEngine.wantsDouble(scale: scale) ? " [beyond float!]" : "")
+            return L10n.tr("m.gpu") + "-float \(m.deviceShortName)"
+                + (MetalEngine.wantsDouble(scale: scale) ? " " + L10n.tr("st.beyond") : "")
         }
-        return "CPU-" + (useDouble ? "double" : "float")
+        return L10n.tr("m.cpu") + "-" + (useDouble ? "double" : "float")
     }
 
     func apply(_ z: ViewZone, push: Bool) {
@@ -172,13 +184,15 @@ public enum EngineSel: Hashable {
                                   julia: julia, jcx: jcx, jcy: jcy)
         let auto = iterAuto
         let eng = activeMetal()
-        status = "Computing \(preview ? "preview " : "")\(rw)x\(rh), iter=\(params.maxIter)..."
+        status = String(format: L10n.tr("st.computing"),
+                        preview ? L10n.tr("st.preview") + " " : "",
+                        rw, rh, params.maxIter)
         Task.detached(priority: .userInitiated) {
             let (px, fellBack) = Self.renderOn(eng, params)
             await MainActor.run {
                 guard t == self.token, let px, !px.isEmpty else { return }
                 if fellBack {
-                    self.status = "GPU render failed — falling back to CPU"
+                    self.status = L10n.tr("m.gpufallback")
                 }
                 if let cg = Png.cgImage(rgba: px, width: rw, height: rh) {
                     self.image = NSImage(cgImage: cg,
@@ -197,14 +211,15 @@ public enum EngineSel: Hashable {
     }
 
     func statusText(w: Int, h: Int, auto: Bool, preview: Bool) -> String {
-        var s = "Center \(Self.sign6(centerX)) \(Self.sign6(centerY))i"
-        s += String(format: " | width %.2E", scale)
-        s += " | iter \(effIter)" + (auto ? " (auto)" : "")
+        var s = "\(L10n.tr("st.center")) \(Self.sign6(centerX)) \(Self.sign6(centerY))i"
+        s += String(format: " | \(L10n.tr("st.width")) %.2E", scale)
+        s += " | \(L10n.tr("st.iter")) \(effIter)"
+            + (auto ? " (\(L10n.tr("st.auto")))" : "")
         s += " | \(Palette.names[palette])"
         if aa > 1 { s += " AA\(aa)x" }
-        s += " | engine " + engineLabel()
-        if julia { s += String(format: " | Julia c=%.4f %.4fi", jcx, jcy) }
-        if preview { s += " (preview)" }
+        s += " | \(L10n.tr("st.engine")) " + engineLabel()
+        if julia { s += " " + String(format: L10n.tr("st.julia"), jcx, jcy) }
+        if preview { s += " (\(L10n.tr("st.preview")))" }
         return s
     }
 
@@ -238,7 +253,7 @@ public enum EngineSel: Hashable {
 
     func backToSet() {
         if Spec.fullScale / scale < 2.0 {
-            status = "Already at the full set: frame a zone first."
+            status = L10n.tr("st.alreadyfull")
             return
         }
         backTask?.cancel()
@@ -250,13 +265,13 @@ public enum EngineSel: Hashable {
                                        count: Spec.backFrames).enumerated() {
                 if Task.isCancelled { break }
                 scale = f.scale; centerX = f.centerX; centerY = f.centerY
-                status = "Back to set \(i + 1)/\(Spec.backFrames)... (Esc to stop)"
+                status = String(format: L10n.tr("st.backprog"), i + 1, Spec.backFrames)
                 requestRenderNow()
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
             aaIndex = savedAA
             if Task.isCancelled {
-                status = "Back to set interrupted."
+                status = L10n.tr("st.backcancel")
             } else {
                 status = statusText(w: Int(viewW), h: Int(viewH),
                                     auto: iterAuto, preview: false)
@@ -293,7 +308,10 @@ public enum EngineSel: Hashable {
         panel.nameFieldStringValue = "zone.json"
         if panel.runModal() == .OK, let url = panel.url {
             do { try Store.writeZone(zone(), to: url) }
-            catch { status = "Save zone failed: \(error.localizedDescription)" }
+            catch {
+                status = String(format: L10n.tr("st.savezonefail"),
+                                 error.localizedDescription)
+            }
         }
     }
 
@@ -304,12 +322,13 @@ public enum EngineSel: Hashable {
             do {
                 let z = try Store.readZone(from: url)
                 if let reason = z.validated() {
-                    status = "Load zone failed: \(reason)"
+                    status = String(format: L10n.tr("st.loadzonefail"), reason)
                 } else {
                     apply(z, push: true)
                 }
             } catch {
-                status = "Load zone failed: \(error.localizedDescription)"
+                status = String(format: L10n.tr("st.loadzonefail"),
+                                 error.localizedDescription)
             }
         }
     }
@@ -319,7 +338,7 @@ public enum EngineSel: Hashable {
             try FileManager.default.createDirectory(at: Store.zoneDir,
                                                     withIntermediateDirectories: true)
         } catch {
-            status = "Favorite failed: \(error.localizedDescription)"
+            status = String(format: L10n.tr("st.favfail"), error.localizedDescription)
             return
         }
         let panel = NSSavePanel()
@@ -329,11 +348,13 @@ public enum EngineSel: Hashable {
         if panel.runModal() == .OK, let url = panel.url {
             // Must stay inside the zone folder (§5.9).
             guard url.path.hasPrefix(Store.zoneDir.path) else {
-                status = "Favorite must stay inside the zone folder."
+                status = L10n.tr("st.favinside")
                 return
             }
             do { try Store.writeZone(zone(), to: url) }
-            catch { status = "Favorite failed: \(error.localizedDescription)" }
+            catch {
+                status = String(format: L10n.tr("st.favfail"), error.localizedDescription)
+            }
         }
     }
 
@@ -353,8 +374,10 @@ public enum EngineSel: Hashable {
             guard let px = px else { return }
             let ok = Png.write(rgba: px, width: p.width, height: p.height, to: url)
             await MainActor.run {
-                self.status = ok ? "Saved \(url.lastPathComponent)"
-                    + (fellBack ? " (CPU fallback)" : "") : "Save PNG failed."
+                self.status = ok ? String(format: L10n.tr("st.saved"),
+                                           url.lastPathComponent)
+                    + (fellBack ? " (\(L10n.tr("m.cpu")) \(L10n.tr("st.fallback")))" : "")
+                    : L10n.tr("m.savepngfail")
             }
         }
     }
