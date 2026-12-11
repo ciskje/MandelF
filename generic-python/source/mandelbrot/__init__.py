@@ -2,9 +2,10 @@
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.9.1"
+VERSION = "7.9.2"
 
 HISTORY = (
+    ("7.9.2", "2026-12-11", "Fix zoom trackpad troppo veloce: su Darwin on_wheel accetta al massimo uno step ogni 90 ms (i trackpad floodano eventi MouseWheel continui in Tk/Aqua; passo discreto rotella invariato altrove)."),
     ("7.9.1", "2026-12-11", "Allineamento Mac a windows-c 7.9.1: instant drag feedback (a ogni move l'immagine canvas e' spostata del delta mouse, poi la preview raffina; intent 7.9.0, il fix TickCount 7.9.1 e' solo windows-c) + macOS menu a singola barra senza duplicati (via il secondo _build_menu all'avvio) e bind/label Cmd+ solo Darwin (codice condiviso, Windows invariato)."),
     ("7.8.2", "2026-12-08", "Audit minori: backend GPU logga invece di inghiottire (set_cuda_device false in errore); verify case-insensitive; self-test Numba + caso Julia; --shot invariato."),
     ("7.8.1", "2026-12-08", "Audit fixes: lock sul render CPU condiviso (niente bande miste), zone rifiuta NaN/Inf, favorite con realpath + O_NOFOLLOW, --shot con tetto 16Mpx + no-overwrite + jcx/jcy finiti, ffmpeg killato a timeout."),

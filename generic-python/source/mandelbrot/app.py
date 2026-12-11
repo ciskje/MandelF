@@ -1105,6 +1105,13 @@ class MandelbrotApp:
     def on_wheel(self, e):
         # SPEC §5.5: zoom at cursor, 0.7 (up) / 1.43 (down) on the complex
         # width; here f is the zoom-IN factor (half /= f), so mirrored.
+        # macOS trackpads flood MouseWheel events: on Darwin accept at most
+        # one step per 90 ms (discrete mouse wheel elsewhere unchanged).
+        if sys.platform == "darwin":
+            now = time.monotonic()
+            if now - getattr(self, "_wheel_last", 0.0) < 0.09:
+                return
+            self._wheel_last = now
         f = 1.43 if e.delta > 0 else 0.7
         self.zoom_at(*self.p2c(e.x, e.y), f)
 

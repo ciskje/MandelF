@@ -1,5 +1,13 @@
 # CHANGELOG — macos-swift
 
+## v7.9.2
+
+- Trackpad zoom fix: precise (continuous) scroll deltas scale the zoom
+  factor (`0.7^(delta/120)`, deltas in pixels) and pinch applies
+  incremental magnification instead of one full 0.7 step per event;
+  mouse-wheel notches unchanged.
+- Verified: build 0 warnings, SelfCheck 49/49, GUI scroll test.
+
 ## v7.9.1
 
 - Catch-up to windows-c 7.9.1 (supersedes the unreleased 7.8.6 WIP):

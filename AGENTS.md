@@ -113,8 +113,8 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.9.1` on windows-c, `7.9.1` on linux-c, `7.9.1` on
-  generic-python, `7.9.1` on macos-swift (a lagging env's release waits,
+- Current: mixed — `7.9.1` on windows-c, `7.9.1` on linux-c, `7.9.2` on
+  generic-python, `7.9.2` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
@@ -994,7 +994,10 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
   (`dragStartZone` goes to back-history, forward cleared) and render the
   final position.
 - **MouseWheel**: zoom at the cursor, factor **0.7** (wheel up) or **1.43**
-  (≈ 1/0.7, wheel down); pushed to history.
+  (≈ 1/0.7, wheel down); pushed to history. Continuous deltas (trackpads)
+  scale the factor instead of one full step per event: precise scroll uses
+  `0.7^(delta/120)` (deltas in pixels, ~120 px ≈ one notch), pinch applies
+  incremental magnification.
 - Zoom math (around a complex point `p`): `center = p + (center - p) * factor`,
   `scale *= factor`.
 

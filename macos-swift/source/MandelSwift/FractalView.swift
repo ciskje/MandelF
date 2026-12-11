@@ -25,6 +25,8 @@ final class FractalNSView: NSView {
     private var downButton = 0
     private var startZone: ViewZone?
     private var moved = false
+    private var lastMagnification = 0.0
+    private var lastMagnifyTime = 0.0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -113,10 +115,17 @@ final class FractalNSView: NSView {
     }
 
     override func scrollWheel(with e: NSEvent) {
-        guard let m = model, !e.isDirectionInvertedFromDevice else { return }
+        guard let m = model, !e.isDirectionInvertedFromDevice, e.deltaY != 0 else { return }
         let p = convert(e.locationInWindow, from: nil)
         let tp = topPoint(p)
-        let f = e.deltaY > 0 ? 0.7 : 1.43 // §5.5
+        let f: Double
+        if e.hasPreciseScrollingDeltas {
+            // Trackpad: deltaY is continuous, in pixels — scale by it instead
+            // of one full notch step per event (~120 px of travel ≈ 1 notch).
+            f = pow(0.7, e.deltaY / 120.0)
+        } else {
+            f = e.deltaY > 0 ? 0.7 : 1.43 // mouse wheel notch (§5.5)
+        }
         Task { @MainActor in
             let pt = m.complexAt(topPoint: tp, size: m.viewSize)
             m.zoom(at: pt, factor: f)
@@ -126,9 +135,18 @@ final class FractalNSView: NSView {
 
     override func magnify(with e: NSEvent) {
         guard let m = model else { return }
+        // e.magnification is cumulative since gesture start: apply only the
+        // incremental ratio (new pinch = no events for >0.3 s).
+        let mag = e.magnification
+        let now = Date().timeIntervalSinceReferenceDate
+        if now - lastMagnifyTime > 0.3 { lastMagnification = 0 }
+        lastMagnifyTime = now
+        let prev = lastMagnification
+        lastMagnification = mag
+        let f = (1 + prev) / (1 + mag)
+        guard f != 1 else { return }
         Task { @MainActor in
-            m.zoom(at: (m.centerX, m.centerY), factor: 1.0 / Double(1.0 + e.magnification),
-                   push: false)
+            m.zoom(at: (m.centerX, m.centerY), factor: f, push: false)
             m.requestRender(w: Int(m.viewW), h: Int(m.viewH), preview: true)
         }
     }

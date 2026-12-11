@@ -17,6 +17,8 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `generic`: trackpad zoom rate — continuous scroll/pinch deltas must scale the zoom factor (0.7^delta for precise scroll; incremental magnification for pinch) instead of a full 0.7 notch step per event (mouse wheel discrete steps unchanged, SPEC §5.5) — `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[x]` (7.9.2) / `mac-py:[x]` (7.9.2) / `linux-c:[ ]` — mac envs fixed and released 7.9.2 on this Mac (tags `macos-swift-v7.9.2` + `macos-python-v7.9.2`), others on their machines
+
 - [x] `linux-c`: catch up to 7.8.0 then 7.9.0 (lockstep join-the-leader): 7.8 = display4K preset, match aspect, tile progress, shot progress+cap+no-overwrite, export auto-close, ffmpeg timeout, render progress, EFIGS (all verified on Linux 2026-12-08) + 7.9 = instant drag feedback (shift_frame + 80 ms preview, user-tested daily; 7.9.1 TickCount wrap N/A — 64-bit clock) — released `linux-c-v7.8.0` + `linux-c-v7.9.0` (tag + `dist/` + GitHub releases; retention: last 2)
 
 - [ ] `macos-swift`/`macos-python`: macOS duplicate menus merged into the system menus — swift (single menu bar: File/View items in system File/View via `CommandGroup(after: .newItem/.toolbar)`, Generate stays `CommandMenu`; rides 7.9.1 catch-up) + python/Tk (already a single native menubar on macOS, verified source+bundled 7.8.2: remove double `_build_menu` at startup, Darwin-only Cmd bindings/labels in shared generic-python) — `win-c:[ ]` n/a / `win-py:[ ]` / `mac-swift:[x]` (7.9.1 source) / `mac-py:[x]` (7.9.1 source) / `linux-c:[ ]` n/a — mac verified 2026-12-11 (GUI screenshots both apps; swift build+SelfCheck, python source run + check-i18n OK); released as 7.9.1 (tags `macos-swift-v7.9.1` + `macos-python-v7.9.1`)
