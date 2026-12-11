@@ -16,7 +16,7 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 
 ## Versioning
 
-- `7.8.5` (lockstep, see root AGENTS.md). Single source:
+- `7.9.1` (lockstep, see root AGENTS.md). Single source:
   `source/MandelCore/AppVersion.swift`.
 - Tag `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg` (`.app` bundle +
   Applications symlink, ad-hoc signed; Apple Developer ID needed for
@@ -42,4 +42,7 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
   benchmark chart shows session runs only (SPEC examples are other
   machines' values); no busy cursor (status text shows progress instead);
   menu items carry no tooltips (SwiftUI `commands` has no tooltip API —
-  toolbar controls have the SPEC tooltips instead).
+  toolbar controls have the SPEC tooltips instead); File/View menu titles
+  are the standard system menus (items follow the app language, titles
+  the system localization) — our commands merge into them, so there is a
+  single File/View (Generate stays a custom menu).

@@ -1,5 +1,23 @@
 # CHANGELOG — macos-swift
 
+## v7.9.1
+
+- Catch-up to windows-c 7.9.1 (supersedes the unreleased 7.8.6 WIP):
+  instant drag feedback — during a drag the current full-size frame
+  shifts rigidly by the mouse delta (exposed strips black), then the
+  throttled preview refines it (windows-c 7.9.0 intent; its 7.9.1
+  TickCount fix is Windows-only, not present here).
+- Export preset 0 renamed to "Proporzioni schermo" (was "Schermo 4K"),
+  all 5 languages; pixel size still shown live.
+- macOS menus merged into the single system menu bar: File/View commands
+  now sit in the standard File/View menus (`CommandGroup(after: .newItem/
+  .toolbar)`) instead of duplicate `CommandMenu` File/View (Help pattern,
+  v7.7.1); Generate unchanged.
+- Verified: build 0 warnings, SelfCheck 49/49, GUI check 2026-12-11
+  (single File/View; File = New/zone/image/benchmark/Close, View =
+  tabs/back-forward/Julia/aspect/favorites/language/full screen;
+  drag pan+preview end-to-end in GUI).
+
 ## v7.8.5
 
 - View menu gains "Match Screen Aspect" (Cmd+T): one-shot window resize

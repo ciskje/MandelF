@@ -318,7 +318,7 @@ Sotto solo scarti + gotcha API.
    MP4 `mandelf-zoom.mp4` via ffmpeg H.264 o PNG mantenuti), separatore,
    `Back to set...` (120 frame @~30fps con ease-out, scala logaritmica
    + centro lineare, AA vista, `Esc` interrompe). Menu Help: aggiunge
-   `Log / diagnostics...` (v7.7.0: header ambiente + ring 200 righe, copia).
+   `Log / diagnostics...` (v7.7.0: header ambiente + ring 200 righe, copia). Su macOS (v7.9.1): menu costruito una sola volta all'avvio (Tk/Aqua ha gia' una sola menu bar nativa: niente duplicati); bind `<Command-*>` (= Ctrl di Windows, SPEC root §1.6) e label dei menu con `Cmd+` al posto di `Ctrl+`/`Strg+` (solo `sys.platform == "darwin"`). Drag istantaneo (v7.9.1, parita' windows-c 7.9.0): a ogni move di drag l'immagine sul canvas e' spostata del delta mouse (`canvas.move` sull'item corrente), poi preview/full sostituiscono il frame.
    Menu Help: `Istruzioni...` (guida rapida: navigazione, motore/precisione,
    iterazioni, palette, file, foto, benchmark), `Novità recenti...` (ultime 10
    modifiche da tupla embedded `HISTORY`, righe versione/data/descrizione),

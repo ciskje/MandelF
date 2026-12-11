@@ -204,8 +204,8 @@ public enum L10n {
         "st.fallback": e("fallback", "repli", "fallback", "Fallback", "respaldo"),
         // export sheet
         "ex.size": e("Size:", "Taille :", "Dimensione:", "Größe:", "Tamaño:"),
-        "ex.current": e("4K display (%dx%d)", "Écran 4K (%dx%d)", "Schermo 4K (%dx%d)",
-                        "4K-Bildschirm (%dx%d)", "Pantalla 4K (%dx%d)"),
+        "ex.current": e("Screen Proportions (%dx%d)", "Proportions écran (%dx%d)", "Proporzioni schermo (%dx%d)",
+                        "Bildschirmproportionen (%dx%d)", "Proporciones pantalla (%dx%d)"),
         "ex.custom": e("Custom…", "Perso…", "Personalizzate…", "Benutzer…", "Personalizado…"),
         "ex.custommsg": e("Custom dimensions: integers 320…16384 px.",
                           "Dimensions perso : entiers 320…16384 px.",

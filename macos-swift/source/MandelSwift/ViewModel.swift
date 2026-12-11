@@ -272,6 +272,24 @@ public enum EngineSel: Hashable {
         centerY -= topDelta.height * step
     }
 
+    /// Instant drag feedback (v7.9.0 parity with windows-c): shift the
+    /// current full-size frame by the mouse delta so the view follows the
+    /// cursor immediately; exposed strips stay black until the throttled
+    /// preview refines them. dx/dyTop are screen deltas (dyTop down-positive).
+    func shiftCurrentImage(dx: Double, dyTop: Double) {
+        guard let cur = image, Int(cur.size.width) == Int(viewW),
+              Int(cur.size.height) == Int(viewH),
+              dx != 0 || dyTop != 0 else { return }
+        let shifted = NSImage(size: cur.size)
+        shifted.lockFocus()
+        NSColor.black.setFill()
+        NSRect(origin: .zero, size: cur.size).fill()
+        cur.draw(at: NSPoint(x: dx, y: -dyTop), from: .zero,
+                 operation: .sourceOver, fraction: 1)
+        shifted.unlockFocus()
+        image = shifted
+    }
+
     func reset() {
         pushHistory(zone())
         centerX = Spec.homeX; centerY = Spec.homeY; scale = Spec.fullScale

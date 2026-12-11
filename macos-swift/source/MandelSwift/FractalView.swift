@@ -80,6 +80,7 @@ final class FractalNSView: NSView {
         moved = true
         Task { @MainActor in
             // top-based delta: AppKit y is up.
+            m.shiftCurrentImage(dx: dx, dyTop: -dy) // instant feedback (§7.9.0)
             m.panBy(topDelta: CGSize(width: dx, height: -dy))
             m.requestRender(w: Int(m.viewW), h: Int(m.viewH), preview: true)
         }

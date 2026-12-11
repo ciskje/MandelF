@@ -35,7 +35,10 @@ struct MandelApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button(L10n.tr("menu.about")) { sheet = .about }
             }
-            CommandMenu(L10n.tr("menu.file")) {
+            // Single system menus: File/View items merge into the standard
+            // File/View menus instead of duplicate CommandMenus (the Help
+            // pattern, v7.7.1). Generate is not a standard menu: unchanged.
+            CommandGroup(after: .newItem) {
                 Button(L10n.tr("menu.loadzone")) { model.loadZone() }
                     .keyboardShortcut("o", modifiers: .command)
                 Button(L10n.tr("menu.savezone")) { model.saveZone() }
@@ -47,7 +50,7 @@ struct MandelApp: App {
                 Button(L10n.tr("menu.benchmark")) { sheet = .benchmark }
                     .keyboardShortcut("b", modifiers: .command)
             }
-            CommandMenu(L10n.tr("menu.view")) {
+            CommandGroup(after: .toolbar) {
                 Button(L10n.tr("menu.back")) { goBack() }.keyboardShortcut("[", modifiers: .command)
                     .disabled(!model.canBack)
                 Button(L10n.tr("menu.forward")) { goForward() }.keyboardShortcut("]", modifiers: .command)

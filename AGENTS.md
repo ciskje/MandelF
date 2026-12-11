@@ -113,8 +113,8 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.9.1` on windows-c, `7.9.1` on linux-c, `7.8.2` on
-  generic-python, `7.8.5` on macos-swift (a lagging env's release waits,
+- Current: mixed — `7.9.1` on windows-c, `7.9.1` on linux-c, `7.9.1` on
+  generic-python, `7.9.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
@@ -983,6 +983,10 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
   and re-render as **preview** (bitmap: half size, AA off, bilinear upscale;
   GPU: full realtime frame) **throttled to 80 ms** via
   `Environment.TickCount`.
+- **Instant drag feedback (7.9.0+)**: on every move the current frame is also
+  shifted rigidly by the mouse delta (bitmap engines; exposed strips stay
+  black) so the view follows the cursor immediately, then the throttled
+  preview/full render replaces it.
 - **MouseUp**: if it was a click — Julia mode + Left click sets
   `c = pixel point` (push history); else Left = **zoom in 2x** at the point
   (factor 0.5), Right = **zoom out 2x** (factor 2.0), both centered on the

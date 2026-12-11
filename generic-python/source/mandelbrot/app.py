@@ -112,7 +112,6 @@ class MandelbrotApp:
         self._anim = None
         self._build_toolbar()
         self._build_canvas_status()
-        self._build_menu()
         self._bind_events()
         self._start_pipeline()
         self._refresh_title()
@@ -277,6 +276,12 @@ class MandelbrotApp:
                 foreground="#6e6e6e", font=("TkDefaultFont", 8)).pack(side="right")
 
     def _build_menu(self):
+        # macOS (SPEC §1.6): Cmd stands for Ctrl in shortcut labels.
+        def L(key):
+            txt = _(key)
+            if sys.platform == "darwin":
+                txt = txt.replace("Ctrl+", "Cmd+").replace("Strg+", "Cmd+")
+            return txt
         if getattr(self, "menu", None) is not None:
             try:
                 self.menu.destroy()
@@ -284,57 +289,57 @@ class MandelbrotApp:
                 pass
         self.menu = tk.Menu(self.root)
         self.mfile = tk.Menu(self.menu, tearoff=0)
-        self.mfile.add_command(label=_("m.loadzone"), command=self.load_zone_as)
-        self.mfile.add_command(label=_("m.savezone"), command=self.save_zone)
+        self.mfile.add_command(label=L("m.loadzone"), command=self.load_zone_as)
+        self.mfile.add_command(label=L("m.savezone"), command=self.save_zone)
         self.save_zone_entry = self.mfile.index(tk.END)
-        self.mfile.add_command(label=_("m.savezoneas"), command=self.save_zone_as)
+        self.mfile.add_command(label=L("m.savezoneas"), command=self.save_zone_as)
         self.mfile.add_separator()
-        self.mfile.add_command(label=_("m.saveimg"), command=self.save_png)
+        self.mfile.add_command(label=L("m.saveimg"), command=self.save_png)
         self.mfile.add_separator()
-        self.mfile.add_command(label=_("m.benchmark"), command=self.run_benchmark)
+        self.mfile.add_command(label=L("m.benchmark"), command=self.run_benchmark)
         self.mfile.add_separator()
-        self.mfile.add_command(label=_("m.exit"), command=self.on_exit)
-        self.menu.add_cascade(label=_("m.file"), menu=self.mfile)
+        self.mfile.add_command(label=L("m.exit"), command=self.on_exit)
+        self.menu.add_cascade(label=L("m.file"), menu=self.mfile)
         # v7.7.0 fase 2: View (history + Julia + favorites) e Generate
         # (screenshot + back-to-set). Ricostruite a ogni lingua in
         # _apply_static_texts via _build_menu.
         self.mview = tk.Menu(self.menu, tearoff=0)
-        self.mview.add_command(label=_("m.back"), command=self.go_back)
-        self.mview.add_command(label=_("m.forward"), command=self.go_forward)
+        self.mview.add_command(label=L("m.back"), command=self.go_back)
+        self.mview.add_command(label=L("m.forward"), command=self.go_forward)
         self.mview.add_separator()
         self.julia_var = tk.BooleanVar(value=S._JULIA)
-        self.mview.add_checkbutton(label=_("m.julia"), variable=self.julia_var,
+        self.mview.add_checkbutton(label=L("m.julia"), variable=self.julia_var,
                                    command=self.toggle_julia)
         self.mview.add_separator()
-        self.mview.add_command(label=_("m.savefav"), command=self.save_favorite)
+        self.mview.add_command(label=L("m.savefav"), command=self.save_favorite)
         self.mfav = tk.Menu(self.mview, tearoff=0)
-        self.mview.add_cascade(label=_("m.favzones"), menu=self.mfav)
+        self.mview.add_cascade(label=L("m.favzones"), menu=self.mfav)
         self.mdelfav = tk.Menu(self.mview, tearoff=0)
-        self.mview.add_cascade(label=_("m.delfav"), menu=self.mdelfav)
+        self.mview.add_cascade(label=L("m.delfav"), menu=self.mdelfav)
         self.mfav.configure(postcommand=self._rebuild_fav)
         self.mdelfav.configure(postcommand=self._rebuild_fav)
-        self.menu.add_cascade(label=_("m.view"), menu=self.mview)
+        self.menu.add_cascade(label=L("m.view"), menu=self.mview)
         self.mgen = tk.Menu(self.menu, tearoff=0)
-        self.mgen.add_command(label=_("m.shot"), command=self.save_png)
-        self.mgen.add_command(label=_("m.video"), command=self.zoom_video)
+        self.mgen.add_command(label=L("m.shot"), command=self.save_png)
+        self.mgen.add_command(label=L("m.video"), command=self.zoom_video)
         self.mgen.add_separator()
-        self.mgen.add_command(label=_("m.backset"), command=self.back_to_set)
-        self.menu.add_cascade(label=_("m.generate"), menu=self.mgen)
+        self.mgen.add_command(label=L("m.backset"), command=self.back_to_set)
+        self.menu.add_cascade(label=L("m.generate"), menu=self.mgen)
         self.mhelp = tk.Menu(self.menu, tearoff=0)
-        self.mhelp.add_command(label=_("m.instr"), command=self.show_help)
-        self.mhelp.add_command(label=_("m.recent"), command=self.show_recent)
-        self.mhelp.add_command(label=_("m.verify"), command=self.show_verify)
-        self.mhelp.add_command(label=_("m.log"), command=self.show_log)
+        self.mhelp.add_command(label=L("m.instr"), command=self.show_help)
+        self.mhelp.add_command(label=L("m.recent"), command=self.show_recent)
+        self.mhelp.add_command(label=L("m.verify"), command=self.show_verify)
+        self.mhelp.add_command(label=L("m.log"), command=self.show_log)
         self.mlang = tk.Menu(self.mhelp, tearoff=0)
         self.lang_var = tk.StringVar(value=get_code())
-        self.mlang.add_command(label=_("m.langsys"), command=lambda: self.apply_language("auto"))
+        self.mlang.add_command(label=L("m.langsys"), command=lambda: self.apply_language("auto"))
         for _code, _name in zip(CODES, NAMES):
             self.mlang.add_radiobutton(label=_name, variable=self.lang_var, value=_code,
                                        command=lambda c=_code: self.apply_language(c))
-        self.mhelp.add_cascade(label=_("m.lingua"), menu=self.mlang)
+        self.mhelp.add_cascade(label=L("m.lingua"), menu=self.mlang)
         self.mhelp.add_separator()
-        self.mhelp.add_command(label=_("m.about"), command=self.show_about)
-        self.menu.add_cascade(label=_("m.help"), menu=self.mhelp)
+        self.mhelp.add_command(label=L("m.about"), command=self.show_about)
+        self.menu.add_cascade(label=L("m.help"), menu=self.mhelp)
         self.root.config(menu=self.menu)
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
         self._update_save_zone_state()
@@ -890,6 +895,12 @@ class MandelbrotApp:
         self.root.bind("<Control-s>", lambda e: self.save_png())
         self.root.bind("<Control-b>", lambda e: self.run_benchmark())
         self.root.bind("<Control-o>", lambda e: self.load_zone_as())
+        if sys.platform == "darwin":
+            # macOS (SPEC §1.6): Cmd = Ctrl; Aqua ignores <Control-*>.
+            self.root.bind("<Command-s>", lambda e: self.save_png())
+            self.root.bind("<Command-b>", lambda e: self.run_benchmark())
+            self.root.bind("<Command-o>", lambda e: self.load_zone_as())
+            self.root.bind("<Command-j>", lambda e: self.toggle_julia())
         self.root.bind("<F1>", lambda e: self.show_about())
         self.root.bind("<Key-s>", lambda e: self._key_save())
         self.root.bind("<Left>", lambda e: self._key_pan(-1, 0, e))
@@ -1067,6 +1078,16 @@ class MandelbrotApp:
         self.cy -= (e.y - y0) / (h / 2) * self.half * (h / w)
         self.press_pos = (e.x, e.y)
         self.dragged = True
+        # Instant drag feedback (v7.9.0 parity with windows-c): shift the
+        # displayed frame by the mouse delta so it follows the cursor now;
+        # exposed strips show the black canvas until the render replaces
+        # the item (_show recreates it centered).
+        _item = getattr(self, "_img_item", None)
+        if _item is not None:
+            try:
+                self.canvas.move(_item, e.x - x0, e.y - y0)
+            except tk.TclError:
+                pass
         self.request_render(_("q.pan"))
 
     def on_release(self, e):
@@ -1532,7 +1553,7 @@ class MandelbrotApp:
         self.pil = img
         self.photo = ImageTk.PhotoImage(img)
         self.canvas.delete("all")
-        self.canvas.create_image(w // 2, h // 2, image=self.photo)
+        self._img_item = self.canvas.create_image(w // 2, h // 2, image=self.photo)
         # v5.9.5: se la CPU resta in single-core, avviso persistente (rosso)
         # col rimando al motivo (si auto-cancella al passaggio a multi-core).
         _single = (S._ACTIVE == "cpu" and not S._NUMBA_OK.get(S._PREC))
