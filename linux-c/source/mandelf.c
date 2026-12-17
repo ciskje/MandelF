@@ -795,6 +795,8 @@ static void show_frame(int fresh);
 static int SAVE_RUN;
 static Window SW;
 static int SAVE_W, SAVE_H, SAVE_AA;
+static int SAVE_CUSTOM_W, SAVE_CUSTOM_H; /* last custom export size (persisted; 0 = never used) */
+static int FRAME_W, FRAME_H; /* screenshot frame guide size (0 = off) */
 static char SAVE_MSG[256];
 static char SAVE_PATH[1024];
 static void open_save_dialog(void);
@@ -808,6 +810,10 @@ static const struct { const char *key; int w, h; } SAVE_SIZES[] = {
     {"d.pre2", 2560, 1440},
     {"d.pre3", 3840, 2160},
     {"d.pre4", 7680, 2160},
+    {"d.pre5", 1080, 2400},  /* Motorola Edge 50 Fusion (portrait) */
+    {"d.pre6", 1272, 2772},  /* Motorola Edge 70 Pro (portrait) */
+    {"d.pre7", 1440, 3168},  /* OnePlus 8 Pro (portrait) */
+    {"d.pre8", 1080, 1920},  /* OnePlus 5 (portrait) */
 };
 
 /* Preset label: translated prefix + resolution (e.g. "Laptop 1366x768"). */
@@ -866,6 +872,7 @@ static void save_custom_commit(void) {
         h >= 320 && h <= 16384) {
         if (w != SAVE_W || h != SAVE_H) {
             SAVE_W = (int)w; SAVE_H = (int)h;
+            SAVE_CUSTOM_W = (int)w; SAVE_CUSTOM_H = (int)h; /* persisted in settings on exit */
             if (!SAVE_NAME_EDITED) save_default_name();
         }
     } else {
@@ -874,7 +881,12 @@ static void save_custom_commit(void) {
 }
 
 static void save_open_opts(void) {
-    save_4k_display(&SAVE_W, &SAVE_H); /* dialog opens on the 4K display preset */
+    if (SAVE_CUSTOM_W >= 320 && SAVE_CUSTOM_W <= 16384 &&
+        SAVE_CUSTOM_H >= 320 && SAVE_CUSTOM_H <= 16384) {
+        SAVE_W = SAVE_CUSTOM_W; SAVE_H = SAVE_CUSTOM_H; /* remembered custom size */
+    } else {
+        save_4k_display(&SAVE_W, &SAVE_H); /* dialog opens on the 4K display preset */
+    }
     SAVE_AA = AA;
     save_custom_sync();
     SAVE_POP = 0; SAVE_FOCUS = 1; SAVE_MSG[0] = 0;
@@ -1132,6 +1144,8 @@ static const LEntry LTAB[] = {
     LE("m.on", "on", "oui", "sì", "an", "sí"),
     LE("m.off", "off", "non", "no", "aus", "no"),
     LE("m.match", "Match screen aspect  (t)", "Adapter à l'écran  (t)", "Adatta allo schermo  (t)", "An Bildschirm anpassen  (t)", "Ajustar a pantalla  (t)"),
+    LE("m.frame", "Screenshot frame...", "Cadre de capture...", "Frame screenshot...", "Screenshot-Rahmen...", "Marco de captura..."),
+    LE("m.frameoff", "Off", "Désactivé", "Disattivato", "Aus", "Desactivado"),
     LE("m.addfav", "Save favorite zone...  (Ctrl+D)", "Enregistrer zone favorite...  (Ctrl+D)", "Salva zona preferita...  (Ctrl+D)", "Favoritenzone speichern...  (Ctrl+D)", "Guardar zona favorita...  (Ctrl+D)"),
     LE("m.favs", "Favorite zones...", "Zones favorites...", "Zone preferite...", "Favoritenzonen...", "Zonas favoritas..."),
     LE("m.delfav", "Delete favorite...", "Supprimer favori...", "Elimina preferito...", "Favorit löschen...", "Eliminar favorita..."),
@@ -1248,6 +1262,10 @@ static const LEntry LTAB[] = {
     LE("d.pre2", "2K QHD", "2K QHD", "2K QHD", "2K QHD", "2K QHD"),
     LE("d.pre3", "4K UHD", "4K UHD", "4K UHD", "4K UHD", "4K UHD"),
     LE("d.pre4", "Double 4K", "Double 4K", "Doppio 4K", "Doppel-4K", "Doble 4K"),
+    LE("d.pre5", "Motorola Edge 50 Fusion", "Motorola Edge 50 Fusion", "Motorola Edge 50 Fusion", "Motorola Edge 50 Fusion", "Motorola Edge 50 Fusion"),
+    LE("d.pre6", "Motorola Edge 70 Pro", "Motorola Edge 70 Pro", "Motorola Edge 70 Pro", "Motorola Edge 70 Pro", "Motorola Edge 70 Pro"),
+    LE("d.pre7", "OnePlus 8 Pro", "OnePlus 8 Pro", "OnePlus 8 Pro", "OnePlus 8 Pro", "OnePlus 8 Pro"),
+    LE("d.pre8", "OnePlus 5", "OnePlus 5", "OnePlus 5", "OnePlus 5", "OnePlus 5"),
     /* about box */
     LE("a.l1", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s", "MandelF linux-c v%s"),
     LE("a.l2", "Native X11 viewer - same math as generic-python.", "Visionneuse X11 native - même calcul que generic-python.", "Visore X11 nativo - stessa matematica di generic-python.", "Nativer X11-Betrachter - gleiche Mathematik wie generic-python.", "Visor X11 nativo - misma matemática que generic-python."),
@@ -1264,6 +1282,7 @@ static const LEntry LTAB[] = {
     LE("z.saveImage", "Save image", "Enregistrer image", "Salva immagine", "Bild speichern", "Guardar imagen"),
     LE("z.log", "Log / diagnostics", "Journal / diagnostic", "Registro / diagnostica", "Protokoll / Diagnose", "Registro / diagnóstico"),
     LE("z.lang", "Language", "Langue", "Lingua", "Sprache", "Idioma"),
+    LE("z.frame", "Screenshot frame", "Cadre de capture", "Frame screenshot", "Screenshot-Rahmen", "Marco de captura"),
     LE("z.sys", "System default", "Système (défaut)", "Sistema (predefinito)", "System (Standard)", "Sistema (predeterminado)"),
 };
 
@@ -1313,6 +1332,10 @@ static void save_settings(int wx, int wy) {
         if (!f) { free(tm); return; }
     }
     aai = (AA == 1) ? 0 : (AA == 2) ? 1 : (AA == 4) ? 2 : 3;
+    if (SAVE_CUSTOM_W < 320 || SAVE_CUSTOM_W > 16384 ||
+        SAVE_CUSTOM_H < 320 || SAVE_CUSTOM_H > 16384) {
+        SAVE_CUSTOM_W = 0; SAVE_CUSTOM_H = 0;
+    }
     fprintf(f, "{\n  \"IterAuto\": %s,\n  \"MaxIter\": %d,\n"
                "  \"Palette\": %d,\n  \"AaIndex\": %d,\n"
                "  \"Engine\": \"Cpu\",\n  \"Gpu\": \"\",\n"
@@ -1320,11 +1343,13 @@ static void save_settings(int wx, int wy) {
                "  \"Jcx\": %.17g,\n  \"Jcy\": %.17g,\n"
                "  \"WinX\": %d,\n  \"WinY\": %d,\n"
                "  \"WinW\": %d,\n  \"WinH\": %d,\n"
+               "  \"CustomW\": %d,\n  \"CustomH\": %d,\n"
                "  \"Language\": \"%s\"\n}\n",
             MI_AUTO_ON ? "true" : "false", MI_MAN,
             PAL_I, aai,
             PREC_F32 ? "true" : "false",
             JULIA ? "true" : "false", JCX, JCY, wx, wy, VW, VH,
+            SAVE_CUSTOM_W, SAVE_CUSTOM_H,
             (lang_ix_for_code(LANG) >= 0 || !strcmp(LANG, "auto")) ? LANG : "auto");
     if (fflush(f) != 0 || ferror(f)) {
         fclose(f);
@@ -1371,6 +1396,14 @@ static void load_settings(int *wx, int *wy) {
     if (h < 130) h = 130;
     if (h > 4096) h = 4096;
     *wx = x; *wy = y; VW = w; VH = h;
+    {
+        int cw = jgeti(js, "CustomW", 0), ch = jgeti(js, "CustomH", 0);
+        if (cw >= 320 && cw <= 16384 && ch >= 320 && ch <= 16384) {
+            SAVE_CUSTOM_W = cw; SAVE_CUSTOM_H = ch;
+        } else {
+            SAVE_CUSTOM_W = 0; SAVE_CUSTOM_H = 0;
+        }
+    }
     jgets(js, "Language", LANG, sizeof LANG, "auto");
     lang_resolve();
     free(js);
@@ -1679,6 +1712,72 @@ static void do_language(void) {
     show_frame(1);
 }
 
+/* Screenshot-frame picker (View menu): native zenity radiolist with the
+ * same sizes/orientations as the save dialog (off, 4K display, the SAVE_SIZES
+ * presets incl. portrait phones, Custom). The choice draws a dashed guide
+ * over the fractal area (see draw_screenshot_frame). */
+static void do_frame_picker(void) {
+    char rows[12][64];
+    int fw[12], fh[12];
+    int n = 0;
+    snprintf(rows[n], sizeof rows[n], "%s", tr("m.frameoff"));
+    fw[n] = 0; fh[n] = 0; n++;
+    {
+        int dw, dh;
+        save_4k_display(&dw, &dh);
+        snprintf(rows[n], sizeof rows[n], tr("d.disp4k"), dw, dh);
+        fw[n] = dw; fh[n] = dh; n++;
+    }
+    for (size_t i = 0; i < sizeof SAVE_SIZES / sizeof SAVE_SIZES[0]; i++) {
+        save_preset_label(rows[n], sizeof rows[n], i);
+        fw[n] = SAVE_SIZES[i].w; fh[n] = SAVE_SIZES[i].h; n++;
+    }
+    {
+        int cw, ch;
+        if (SAVE_CUSTOM_W >= 320 && SAVE_CUSTOM_W <= 16384 &&
+            SAVE_CUSTOM_H >= 320 && SAVE_CUSTOM_H <= 16384) {
+            cw = SAVE_CUSTOM_W; ch = SAVE_CUSTOM_H;
+        } else {
+            int vw = VW, vh = VH - CHROME_TOP - STATUS_H;
+            cw = vw < 320 ? 320 : vw;
+            ch = vh < 240 ? 240 : vh;
+        }
+        snprintf(rows[n], sizeof rows[n], "%s", tr("d.customrow"));
+        fw[n] = cw; fh[n] = ch; n++;
+    }
+    char cmd[4096], line[256], esctitle[256];
+    char escrow[12][160];
+    shell_escape(esctitle, sizeof esctitle, tr("z.frame"));
+    int cur = 0;
+    for (int i = 0; i < n; i++)
+        if (fw[i] == FRAME_W && fh[i] == FRAME_H) cur = i;
+    size_t off = (size_t)snprintf(cmd, sizeof cmd,
+        "zenity --list --radiolist --title='%s' "
+        "--column='' --column='%s' ", esctitle, esctitle);
+    for (int i = 0; i < n; i++) {
+        shell_escape(escrow[i], sizeof escrow[i], rows[i]);
+        off += (size_t)snprintf(cmd + off, sizeof cmd - off,
+            "%s '%s' ", i == cur ? "TRUE" : "FALSE", escrow[i]);
+        if (off >= sizeof cmd - 64) break;
+    }
+    strncat(cmd, "2>/dev/null", sizeof cmd - strlen(cmd) - 1);
+    FILE *p = popen(cmd, "r");
+    if (!p) return;
+    if (!fgets(line, sizeof line, p)) { pclose(p); return; }
+    pclose(p);
+    char *sel = strrchr(line, '|');
+    sel = sel ? sel + 1 : line;
+    size_t L = strlen(sel);
+    while (L && (sel[L - 1] == '\n' || sel[L - 1] == '\r')) sel[--L] = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(sel, rows[i]) && (fw[i] != FRAME_W || fh[i] != FRAME_H)) {
+            FRAME_W = fw[i]; FRAME_H = fh[i];
+            show_frame(1);
+            break;
+        }
+    }
+}
+
 static int do_zone_load(void) {
     char path[1024];
     if (!zenity_file(path, sizeof path, 0, tr("z.loadZone"), NULL,
@@ -1744,14 +1843,14 @@ static void do_zone_save(void) {
 static const char *MKEY_FILE[] = {"m.load", "m.save",
     NULL, "m.bench", NULL, "m.quit"};
 static const char *MKEY_VIEW[] = {"m.back", "m.fwd",
-    NULL, "m.julia", "m.match", NULL, "m.addfav",
+    NULL, "m.julia", "m.match", "m.frame", NULL, "m.addfav",
     "m.favs", "m.delfav", "m.lang"};
 static const char *MKEY_GEN[] = {"m.shot", "m.video",
     "m.backset"};
 static const char *MKEY_HELP[] = {"m.about", NULL, "m.log",
     "m.printkeys"};
 static const char **MKEYS[4] = {MKEY_FILE, MKEY_VIEW, MKEY_GEN, MKEY_HELP};
-static const int MENU_N[4] = {6, 10, 3, 4};
+static const int MENU_N[4] = {6, 11, 3, 4};
 static const char *MKEY_TITLE[4] = {"m.file", "m.view", "m.gen", "m.help"};
 
 static const char *title_text(int top) { return tr(MKEY_TITLE[top]); }
@@ -2439,10 +2538,11 @@ static void menu_run(int top, int idx, int *need, int *done) {
         else if (idx == 1) { if (hist_go(1)) *need = 1; }
         else if (idx == 3) { JULIA = !JULIA; hist_push(); *need = 1; }
         else if (idx == 4) { do_match_aspect(); *need = 1; }
-        else if (idx == 6) do_fav_save();
-        else if (idx == 7) { if (do_fav_open()) *need = 1; }
-        else if (idx == 8) do_fav_delete();
-        else if (idx == 9) { do_language(); *need = 1; }
+        else if (idx == 5) { do_frame_picker(); *need = 1; }
+        else if (idx == 7) do_fav_save();
+        else if (idx == 8) { if (do_fav_open()) *need = 1; }
+        else if (idx == 9) do_fav_delete();
+        else if (idx == 10) { do_language(); *need = 1; }
     } else if (top == 2) {
         if (idx == 0) do_save_image();
         else if (idx == 1) do_save_video();
@@ -2671,6 +2771,26 @@ static void ensure_backing(void) {
     BXW = VW; BXH = VH;
 }
 
+/* Screenshot frame guide: largest centered rectangle with the chosen
+ * export aspect inside the fractal area (below MENU/toolbar, above status). */
+static void draw_screenshot_frame(void) {
+    if (FRAME_W <= 0 || FRAME_H <= 0 || !BACKING) return;
+    int vw = VW, vh = VH - CHROME_TOP - STATUS_H;
+    if (vw <= 0 || vh <= 0) return;
+    double aspect = (double)FRAME_H / (double)FRAME_W;
+    int rw = vw, rh = (int)(rw * aspect + 0.5);
+    if (rh > vh) { rh = vh; rw = (int)(rh / aspect + 0.5); }
+    if (rw < 2 || rh < 2) return;
+    int x = (vw - rw) / 2, y = CHROME_TOP + (vh - rh) / 2;
+    static const char dash[] = {6, 4};
+    XSetForeground(G_D, G_GC, 0xFFFFFF);
+    XSetLineAttributes(G_D, G_GC, 1, LineOnOffDash, CapButt, JoinMiter);
+    XSetDashes(G_D, G_GC, 0, (char *)dash, 2);
+    XDrawRectangle(G_D, BACKING, G_GC, x, y,
+                   (unsigned)(rw - 1), (unsigned)(rh - 1));
+    XSetLineAttributes(G_D, G_GC, 1, LineSolid, CapButt, JoinMiter);
+}
+
 static void show_frame(int fresh) {
     pthread_mutex_lock(&FMTX);
     ensure_backing();
@@ -2688,6 +2808,7 @@ static void show_frame(int fresh) {
     if (!BACKING) return;
     draw_menu(G_D, BACKING, G_GC, G_FS);
     draw_toolbar(G_D, BACKING, G_GC, G_FS);
+    draw_screenshot_frame();
     draw_menu_drop(G_D, BACKING, G_GC, G_FS);
     draw_pop(G_D, BACKING, G_GC, G_FS);
     draw_status(G_D, BACKING, G_GC, G_FS);
@@ -4065,7 +4186,7 @@ static void save_num_text(Display *d, GC gc, XFontStruct *fs, TRect *r,
 /* Open option dropdown under the size (which=1) or AA (which=2) button. */
 static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
     if (!SAVE_POP || !fs) return;
-    int n = (SAVE_POP == 1) ? 7 : 5;
+    int n = (SAVE_POP == 1) ? (2 + (int)(sizeof SAVE_SIZES / sizeof SAVE_SIZES[0])) : 5;
     int bx = (SAVE_POP == 1) ? SBR.x : ABR.x;
     int by = (SAVE_POP == 1) ? SBR.y + SBR.h : ABR.y + ABR.h;
     SPOP_X = bx; SPOP_Y = by; SPOP_W = SBR.w; SPOP_N = n;
@@ -4084,7 +4205,7 @@ static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
                 save_4k_display(&dw, &dh);
                 snprintf(lb, sizeof lb, tr("d.disp4k"), dw, dh);
             }
-            else if (i == 6) snprintf(lb, sizeof lb, "%s", tr("d.customrow"));
+            else if (i == n - 1) snprintf(lb, sizeof lb, "%s", tr("d.customrow"));
             else save_preset_label(lb, sizeof lb, (size_t)(i - 1));
         } else {
             if (i == 0) snprintf(lb, sizeof lb, tr("d.asview"), AA);
@@ -4104,7 +4225,8 @@ static int save_pop_pick(int px, int py) {
     int i = (py - SPOP_Y) / SPOP_ROWH;
     if (i < 0 || i >= SPOP_N) return 0;
     if (SAVE_POP == 1) {
-        if (i == 6) { /* Custom: focus the width box (values stay until edited) */
+        int nrows = 2 + (int)(sizeof SAVE_SIZES / sizeof SAVE_SIZES[0]);
+        if (i == nrows - 1) { /* Custom: focus the width box (values stay until edited) */
             save_custom_sync();
             SAVE_FOCUS = 2;
         } else {

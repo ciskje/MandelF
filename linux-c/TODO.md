@@ -1,6 +1,6 @@
 # TODO — linux-c
 
-- [ ] screenshot custom W×H (parity windows-c/generic 7.10.0, code from Windows, UNBUILT): save dialog gains always-editable W×H boxes (typing switches size to Custom; strict 320...16384 commit/revert) — on Linux: make + smoke the dialog, then bump 7.10.0 + CHANGELOG + release
+- [ ] screenshot custom W×H remembered + portrait phone presets + View screenshot frame (parity windows-c/generic 7.11.0, code from Windows, UNBUILT): save dialog opens on the remembered size; View → Screenshot frame… picker (zenity radiolist) draws the dashed guide — on Linux: make + smoke dialog and frame, then bump 7.11.0 + CHANGELOG + release
 - [x] match screen aspect (parity macos-swift 7.8.5 / windows-c 7.7.2, verified on Linux 2026-12-08): View menu "Match screen aspect  (t)" + `t` key + `do_match_aspect()` (content 1229x691 for screen 1366x768 in the log; maximized windows stay maximized — WM behavior, resize applies unmaximized) + save preset 0 = 4K display + `Ctrl+B` opens bench + menu `Generate` + SPEC hint + back-to-set 120f.
 - [x] audit fixes (shipped in 7.7.1, verified on Linux 2026-12-08): JPG `rc=0` on success; menu repaint before blocking dialogs; Makefile stdio probe; NULL-check headless mallocs; CSV quoting; AaIndex default 0 + finite cast — shell-escape variant instead of fork+exec kept (filters are multi-fragment shell strings).
 - [x] `linux-c`: menu closes (and repaints) BEFORE the action — no more stale dropdown behind blocking zenity dialogs, for both menu clicks and shortcut keys.
