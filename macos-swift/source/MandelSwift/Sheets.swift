@@ -48,16 +48,16 @@ struct ExportSheet: View {
                     Text(presets[i].0).tag(i)
                 }
             }
-            if preset == 6 {
-                HStack {
-                    TextField("W", text: $customW).frame(width: 80)
-                    Text("×")
-                    TextField("H", text: $customH).frame(width: 80)
-                }
-                if size == nil {
-                    Text(L10n.tr("ex.custommsg"))
-                        .foregroundStyle(.red).font(.caption)
-                }
+            HStack {
+                TextField("W", text: $customW).frame(width: 80)
+                Text("×")
+                TextField("H", text: $customH).frame(width: 80)
+            }
+            .onChange(of: customW) { _, _ in if preset != 6 { preset = 6 } }
+            .onChange(of: customH) { _, _ in if preset != 6 { preset = 6 } }
+            if size == nil {
+                Text(L10n.tr("ex.custommsg"))
+                    .foregroundStyle(.red).font(.caption)
             }
             Picker(L10n.tr("ex.aa"), selection: $aaSel) {
                 Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
