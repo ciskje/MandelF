@@ -3,6 +3,12 @@
 Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
+## v7.10.x — MandelF lockstep (windows-c takes the lead again: custom sizes front and center)
+- **v7.10.0** — Screenshot/export custom W×H always editable: the Width×height
+  boxes are enabled in every preset and typing in them switches the preset
+  to Custom (strict 320…16384 validation unchanged). No other change.
+  Files: `ExportForm.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`,
+  `CHANGELOG.md`, `SPECS.md`, `README.md`.
 ## v7.9.x — MandelF lockstep (windows-c takes the lead: instant drag shift)
 - **v7.9.1** — Fixed drag previews never starting on machines up more than
   ~24.9 days: the 80 ms pan throttle used 32-bit `Environment.TickCount`,

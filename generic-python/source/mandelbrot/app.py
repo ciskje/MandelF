@@ -40,6 +40,18 @@ class CancelledExport(Exception):
     partial result must be discarded, like a stale photo frame."""
 
 
+def parse_custom_size(wtxt, htxt):
+    """(W, H) for strict custom export sizes (SPEC §6.2: integers
+    320..16384 on both sides), or None when invalid."""
+    try:
+        w, h = int(str(wtxt).strip()), int(str(htxt).strip())
+    except (ValueError, TypeError):
+        return None
+    if 320 <= w <= 16384 and 320 <= h <= 16384:
+        return w, h
+    return None
+
+
 class Tooltip:
     """Minimal hover tooltip (Tk has no native tooltips; menu items cannot
     carry them — recorded SPEC deviation). The text is resolved live through
@@ -1650,7 +1662,9 @@ class MandelbrotApp:
 
     def _export_ask(self):
         """Modal export options: (W, H, k) with the size presets and the
-        AA choice (As view = the persistent recalc scale), or None."""
+        AA choice (As view = the persistent recalc scale), or None.
+        The custom W×H boxes are always editable: typing in them switches
+        the preset to Custom (parity with windows-c)."""
         dw, dh = self._display_4k()
         win, body = self._dialog(_("p.title"), _("p.title"))
         row1 = tk.Frame(body)
@@ -1658,18 +1672,46 @@ class MandelbrotApp:
         tk.Label(row1, text=_("p.size")).pack(side="left")
         labels = [_("p.current").format(dw, dh)]
         labels += [f"{w}x{h}" for w, h in self._EXPORT_PRESETS]
+        custom_label = _("p.custom")
+        labels.append(custom_label)
         size_var = tk.StringVar(value=labels[0])
         tk.OptionMenu(row1, size_var, *labels).pack(side="left", padx=(10, 0))
+        rowc = tk.Frame(body)
+        rowc.pack(fill="x", pady=(0, 8))
+        tk.Label(rowc, text=_("p.wxh")).pack(side="left")
+        w_entry = tk.Entry(rowc, width=7, justify="right")
+        w_entry.pack(side="left", padx=(10, 2))
+        w_entry.insert(0, str(dw))
+        tk.Label(rowc, text="×").pack(side="left")
+        h_entry = tk.Entry(rowc, width=7, justify="right")
+        h_entry.pack(side="left", padx=2)
+        h_entry.insert(0, str(dh))
+
+        def _to_custom(_e=None):
+            if size_var.get() != custom_label:
+                size_var.set(custom_label)
+
+        w_entry.bind("<KeyRelease>", _to_custom)
+        h_entry.bind("<KeyRelease>", _to_custom)
         row2 = tk.Frame(body)
-        row2.pack(fill="x", pady=(0, 12))
+        row2.pack(fill="x", pady=(0, 4))
         tk.Label(row2, text=_("p.aa")).pack(side="left")
         aa_var = tk.StringVar(value=_("p.asview"))
         tk.OptionMenu(row2, aa_var, _("p.asview"),
                       "1x", "2x", "4x", "8x").pack(side="left", padx=(10, 0))
+        hint = tk.Label(body, text="")
+        hint.pack(fill="x", pady=(0, 8))
         btns = tk.Frame(win)
         btns.pack(fill="x", padx=26, pady=(0, 18))
+        chosen = {}
 
         def go(_e=None):
+            if size_var.get() == custom_label:
+                parsed = parse_custom_size(w_entry.get(), h_entry.get())
+                if parsed is None:
+                    hint.config(text=_("p.custommsg"), foreground=ERR_FG)
+                    return
+                chosen["wh"] = parsed
             win._annullato = False
             win.destroy()
 
@@ -1684,13 +1726,16 @@ class MandelbrotApp:
         exp.focus_set()
         if not self._modal(win):
             return None
+        a = aa_var.get()
+        k = self._recalc_n() if a == _("p.asview") else int(a[0])
+        if size_var.get() == custom_label:
+            W, H = chosen.get("wh") or (dw, dh)
+            return W, H, max(1, min(8, k))
         try:
             i = labels.index(size_var.get())
         except ValueError:
             i = 0
         W, H = (dw, dh) if i == 0 else self._EXPORT_PRESETS[i - 1]
-        a = aa_var.get()
-        k = self._recalc_n() if a == _("p.asview") else int(a[0])
         # v7.8.0: preset 0 e' 4K schermo (sempre valido, niente clamp).
         return W, H, max(1, min(8, k))
 

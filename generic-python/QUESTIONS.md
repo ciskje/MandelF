@@ -18,7 +18,8 @@
   implemented (Generate menu: frames/fps/AA, ease-out + per-frame auto MI,
   PNG `f%04d.png` in `mandelf-video-*`, MP4 `mandelf-zoom.mp4` via ffmpeg
   H.264 or kept PNGs) — this entry's video half is closed; the §6.2 custom
-  dimensions half stays a recorded deviation.
+  dimensions half stayed a recorded deviation until v7.10.0 (custom W×H
+  boxes, always editable, strict 320...16384 validation) — closed.
 - Q (v7.6.0 parity): the 7.6.0 row asks for "antialiased UI text" and "dark
   readable text on light chrome" (linux-c had to dlopen Xft and fix
   border-gray custom-drawn text).

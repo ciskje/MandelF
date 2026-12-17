@@ -19,6 +19,7 @@ public partial class ExportForm : Form
     private readonly bool _julia;
     private readonly double _jcx, _jcy;
     private readonly int _viewW0, _viewH0;
+    private bool _settingCustom; // guards the ctor's initial W/H fill
     private CancellationTokenSource? _cts;
     private bool _rendering;
 
@@ -66,8 +67,10 @@ public partial class ExportForm : Form
         _jcy = juliaCy;
         _viewW0 = Math.Max(320, viewSize.Width);
         _viewH0 = Math.Max(240, viewSize.Height);
+        _settingCustom = true;
         txtW.Text = _viewW0.ToString();
         txtH.Text = _viewH0.ToString();
+        _settingCustom = false;
         ApplyLang();
         UpdateCustomEnabled();
         UpdateEngineLabel();
@@ -172,12 +175,22 @@ public partial class ExportForm : Form
 
     private void UpdateCustomEnabled()
     {
-        bool custom = cmbPreset.SelectedIndex == 6;
-        txtW.Enabled = custom;
-        txtH.Enabled = custom;
+        // W/H stay editable in every preset: typing switches to Custom
+        // (see CmbWidth_Changed). The boxes double as the Custom template.
+        txtW.Enabled = true;
+        txtH.Enabled = true;
     }
 
-    private void CmbWidth_Changed(object? sender, EventArgs e) => UpdateInfo();
+    private void CmbWidth_Changed(object? sender, EventArgs e)
+    {
+        // Custom sizes are always reachable: editing W/H while a fixed
+        // preset is selected switches to Custom instead of being ignored.
+        if (_settingCustom) { UpdateInfo(); return; }
+        if (cmbPreset.SelectedIndex != 6)
+            cmbPreset.SelectedIndex = 6; // fires CmbPreset_Changed -> UpdateInfo
+        else
+            UpdateInfo();
+    }
 
     private async void BtnStart_Click(object? sender, EventArgs e)
     {
