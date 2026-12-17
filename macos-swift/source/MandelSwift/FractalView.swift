@@ -15,13 +15,13 @@ struct FractalView: NSViewRepresentable {
     func updateNSView(_ v: FractalNSView, context: Context) {
         v.model = model
         v.show(model.image)
-        v.needsDisplay = true // screenshot frame guide may have changed
+        v.refreshFrame() // screenshot frame guide may have changed
     }
 }
 
 final class FractalNSView: NSView {
     var model: ViewerModel?
-    private let iv = NSImageView()
+    private let iv = FrameImageView()
     private var downPos: NSPoint?
     private var downButton = 0
     private var startZone: ViewZone?
@@ -31,6 +31,7 @@ final class FractalNSView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        iv.owner = self
         iv.imageScaling = .scaleAxesIndependently
         addSubview(iv)
         iv.frame = bounds
@@ -53,12 +54,15 @@ final class FractalNSView: NSView {
         iv.image = img
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+    func refreshFrame() { iv.needsDisplay = true }
+
+    /// Dashed screenshot-frame guide, drawn by the image view on top of
+    /// the fractal (drawing it here would hide it under the subview).
+    func drawFrameGuide(in view: NSView) {
         guard let model, let frame = model.frameSize,
-              bounds.width > 0, bounds.height > 0 else { return }
+              view.bounds.width > 0, view.bounds.height > 0 else { return }
         let aspect = CGFloat(frame.1) / CGFloat(frame.0)
-        var r = bounds
+        var r = view.bounds
         if r.height > r.width * aspect {
             let h = r.width * aspect
             r.origin.y += (r.height - h) / 2
@@ -219,5 +223,16 @@ private extension ViewerModel {
         pushHistory(zone())
         centerX += dx * scale
         centerY += dy * scale
+    }
+}
+
+/// Image view that draws the screenshot-frame guide on top of the fractal
+/// (the owner view's own draw would stay hidden under this subview).
+final class FrameImageView: NSImageView {
+    weak var owner: FractalNSView?
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        owner?.drawFrameGuide(in: self)
     }
 }
