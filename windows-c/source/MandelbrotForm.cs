@@ -61,7 +61,8 @@ public partial class MandelbrotForm : Form
         _dxTimer.Tick += DxTimer_Tick;
         _dxTimer.Start();
         pictureBox.Paint += Frame_Paint;
-        dxPanel.Paint += Frame_Paint;
+        // dxPanel has no Paint overlay: its content is the DXGI swapchain
+        // (flip model discards GDI); the guide is drawn in the pixel shader.
 
         LoadSettings();
         _suspendRender = false;
@@ -279,14 +280,7 @@ public partial class MandelbrotForm : Form
             DxMandelbrot.Resize(dxPanel.Width, dxPanel.Height);
             if (!_dxDirty) return;
             _dxDirty = false;
-            DxMandelbrot.Render(_centerX, _centerY, _scale, dxPanel.Width, dxPanel.Height, MaxIter, AaFactor, ActivePalette, _jcx, _jcy, _julia);
-            // The swapchain Present just overwrote the panel surface, erasing
-            // any GDI overlay: redraw the frame guide on top of the new frame.
-            if (_frameW > 0 && _frameH > 0)
-            {
-                using var g = dxPanel.CreateGraphics();
-                DrawFrameGuide(g, dxPanel.ClientRectangle);
-            }
+            DxMandelbrot.Render(_centerX, _centerY, _scale, dxPanel.Width, dxPanel.Height, MaxIter, AaFactor, ActivePalette, _jcx, _jcy, _julia, _frameW, _frameH);
             UpdateDxStatus();
         }
         catch (Exception ex)

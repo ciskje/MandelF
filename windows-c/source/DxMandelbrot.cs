@@ -41,6 +41,8 @@ cbuffer Params : register(b0)
     float invW; float invH; int maxIter; int aa;
     int fullW; int fullH; int offsetX; int offsetY;
     float jcx; float jcy; int julia; int jpad;
+    float frameX; float frameY; float frameW; float frameH;
+    int frameOn; int framePad0; int framePad1; int framePad2;
 };
 
 Texture1D<float4> Lut : register(t0);
@@ -117,7 +119,26 @@ float4 PS(float4 pos : SV_Position) : SV_Target
             acc += col;
         }
     }
-    return float4(acc / (float)(n * n), 1.0);
+    float3 col = acc / (float)(n * n);
+    // Screenshot-frame guide (live view only; frameOn=0 for export tiles and
+    // previews): dashed white border at the requested export rect, in pixels
+    // of the current target. Drawn here because the flip-model swapchain
+    // discards any GDI overlay painted after Present.
+    if (frameOn != 0)
+    {
+        float2 lo = float2(frameX, frameY);
+        float2 hi = lo + float2(frameW, frameH);
+        float dx = min(pos.x - lo.x, hi.x - pos.x);
+        float dy = min(pos.y - lo.y, hi.y - pos.y);
+        float edge = min(dx, dy);
+        if (edge > -1.5 && edge < 1.5)
+        {
+            float along = dy <= dx ? pos.x : pos.y;
+            if (fmod(along, 10.0) < 6.0)
+                col = float3(1.0, 1.0, 1.0);
+        }
+    }
+    return float4(col, 1.0);
 }";
 
     // Benchmark shader: only the iteration count of the fractal, no
@@ -170,6 +191,10 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
         public int FullW, FullH, OffsetX, OffsetY;
         public float JuliaCx, JuliaCy;
         public int JuliaOn, JuliaPad;
+        // Screenshot-frame guide rect in target pixels (appended at the end
+        // so the benchmark cbuffer prefix stays identical).
+        public float FrameX, FrameY, FrameW, FrameH;
+        public int FrameOn, FramePad0, FramePad1, FramePad2;
     }
 
     private static ID3D11Device? _device;
@@ -554,14 +579,27 @@ float4 BenchPS(float4 pos : SV_Position) : SV_Target
         _context.Draw(3, 0);
     }
 
-    public static void Render(double centerX, double centerY, double scale, int width, int height, int maxIter, int aa, Palette palette, double juliaCx = 0, double juliaCy = 0, bool julia = false)
+    public static void Render(double centerX, double centerY, double scale, int width, int height, int maxIter, int aa, Palette palette, double juliaCx = 0, double juliaCy = 0, bool julia = false, int frameW = 0, int frameH = 0)
     {
         lock (RenderGate)
         {
             if (!IsReady) return;
             EnsureLut(palette, maxIter);
-            DrawFrame(BuildParams(centerX, centerY, scale, width, height, maxIter, aa,
-                juliaCx: juliaCx, juliaCy: juliaCy, julia: julia), _rtv!, _ps!, width, height);
+            var pars = BuildParams(centerX, centerY, scale, width, height, maxIter, aa,
+                juliaCx: juliaCx, juliaCy: juliaCy, julia: julia);
+            if (frameW > 0 && frameH > 0)
+            {
+                // Largest centered rect with the requested aspect, in pixels.
+                double aspect = (double)frameH / frameW;
+                int rw = width, rh = (int)Math.Round(rw * aspect);
+                if (rh > height) { rh = height; rw = (int)Math.Round(rh / aspect); }
+                pars.FrameX = (width - rw) / 2f;
+                pars.FrameY = (height - rh) / 2f;
+                pars.FrameW = rw;
+                pars.FrameH = rh;
+                pars.FrameOn = 1;
+            }
+            DrawFrame(pars, _rtv!, _ps!, width, height);
             _swapChain!.Present(0, PresentFlags.None);
         }
     }

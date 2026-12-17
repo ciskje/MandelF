@@ -4,6 +4,13 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
+- **v7.11.2** — Screenshot frame in DirectX, done right: the flip-model
+  swapchain discards GDI overlays painted after `Present`, so the dashed
+  guide is now drawn by the pixel shader itself (cbuffer rect appended;
+  benchmark prefix layout unchanged). The 7.11.1 GDI-after-Present attempt
+  is removed. Verified by capturing the presented DX frame.
+  Files: `DxMandelbrot.cs`, `MandelbrotForm.cs`, `AppVersion.cs`, `.csproj`,
+  `TODO.md`, `CHANGELOG.md`, `README.md`.
 - **v7.11.1** — Fixed the screenshot frame disappearing with the DirectX
   engine: the swapchain `Present` overwrote the GDI overlay drawn in
   `Paint`. The guide is now redrawn right after every `Present`, and both
