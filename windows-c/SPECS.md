@@ -137,7 +137,7 @@ A zone stores center, scale, iterations, Julia mode, and Julia constant.
 
 ### Generate
 
-PNG export offers a 4K display preset (long side 3840 at the current screen aspect, wallpaper-ready), Full HD, 2K, 4K, 8K, Double 4K, or Custom presets. The W/H boxes stay editable in every preset: typing switches to Custom. Custom width and height must be integers from 320 through 16384. The dialog selects antialiasing and, when the compute engines are active, 32-bit or 64-bit precision. Rendering is cancellable and uses 512x512 working tiles.
+PNG export offers a 4K display preset (long side 3840 at the current screen aspect, wallpaper-ready), Full HD, 2K, 4K, 8K, Double 4K, portrait phone presets (Motorola Edge 50 Fusion 1080×2400, Edge 70 Pro 1272×2772, OnePlus 8 Pro 1440×3168, OnePlus 5 1080×1920), or Custom presets. The W/H boxes stay editable in every preset: typing switches to Custom; the last custom size is persisted (`CustomW`/`CustomH`) and prefills the boxes. Custom width and height must be integers from 320 through 16384. View → Screenshot frame draws a dashed guide at the selected size/orientation over the view. The dialog selects antialiasing and, when the compute engines are active, 32-bit or 64-bit precision. Rendering is cancellable and uses 512x512 working tiles.
 
 Zoom video export renders a transition from the current view to the full set and is unavailable when already at the full set. It keeps the starting point in frame, uses logarithmic scale interpolation with ease-out timing, and computes automatic iterations for every frame. The dialog supports 60...480 frames, 24/30/60 fps, selected antialiasing, and the compute-engine precision choice. Frames are rendered at the view resolution.
 

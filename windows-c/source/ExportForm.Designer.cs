@@ -93,6 +93,10 @@ partial class ExportForm
             "4K (3840×2160)",
             "8K (7680×4320)",
             "Double 4K (7680×2160)",
+            "Motorola Edge 50 Fusion (1080×2400)",
+            "Motorola Edge 70 Pro (1272×2772)",
+            "OnePlus 8 Pro (1440×3168)",
+            "OnePlus 5 (1080×1920)",
             "Custom…" });
         this.cmbPreset.SelectedIndex = 3;
         this.cmbPreset.SelectedIndexChanged += new EventHandler(this.CmbPreset_Changed);

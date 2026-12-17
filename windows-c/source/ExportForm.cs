@@ -9,6 +9,7 @@ namespace MandelbrotViewer;
 public partial class ExportForm : Form
 {
     private const int TileSize = 512;
+    private const int CustomPreset = 10; // index of "Custom…" (after the phone presets)
 
     private readonly double _cx, _cy, _scale;
     private readonly int _maxIter;
@@ -44,7 +45,8 @@ public partial class ExportForm : Form
 
     public ExportForm(double cx, double cy, double scale, int maxIter, Palette palette, int aa,
         RenderEngine engine, bool useCuda, bool useDouble, Size viewSize,
-        bool julia = false, double juliaCx = 0, double juliaCy = 0, int presetDefault = -1)
+        bool julia = false, double juliaCx = 0, double juliaCy = 0, int presetDefault = -1,
+        int customW = 0, int customH = 0)
     {
         InitializeComponent();
         if (presetDefault >= 0 && presetDefault < cmbPreset.Items.Count)
@@ -67,9 +69,12 @@ public partial class ExportForm : Form
         _jcy = juliaCy;
         _viewW0 = Math.Max(320, viewSize.Width);
         _viewH0 = Math.Max(240, viewSize.Height);
+        // Custom boxes start from the last used custom size (persisted),
+        // falling back to the view size when none was ever entered.
+        bool stored = customW is >= 320 and <= 16384 && customH is >= 320 and <= 16384;
         _settingCustom = true;
-        txtW.Text = _viewW0.ToString();
-        txtH.Text = _viewH0.ToString();
+        txtW.Text = (stored ? customW : _viewW0).ToString();
+        txtH.Text = (stored ? customH : _viewH0).ToString();
         _settingCustom = false;
         ApplyLang();
         UpdateCustomEnabled();
@@ -91,7 +96,7 @@ public partial class ExportForm : Form
         btnClose.Text = Lang.Get("b.close");
         int preset = cmbPreset.SelectedIndex;
         cmbPreset.Items.Clear();
-        for (int i = 0; i <= 6; i++) cmbPreset.Items.Add(Lang.Get("e.p" + i));
+        for (int i = 0; i <= CustomPreset; i++) cmbPreset.Items.Add(Lang.Get("e.p" + i));
         cmbPreset.SelectedIndex = preset;
         FillAaCombo(cmbAAExp);
     }
@@ -99,6 +104,11 @@ public partial class ExportForm : Form
     // Precision selected in this dialog (read on the UI thread; the render
     // worker receives a captured copy). Enabled with CUDA and CPU engines.
     private bool UseDouble => radPrec64.Checked;
+
+    // Last custom size actually rendered (0 until a Custom render starts);
+    // the main form persists it to settings after the dialog closes.
+    public int LastCustomW { get; private set; }
+    public int LastCustomH { get; private set; }
 
     // CPU engine is active when neither GPU engine is (no stored flag).
     private bool UseCpu => !_useCuda && !_useDirectX;
@@ -116,7 +126,7 @@ public partial class ExportForm : Form
 
     // 4K display preset (SPEC §6.2): long side 3840 at the current screen
     // aspect — wallpaper-ready. Replaces the old "Current view" preset.
-    private static void Display4K(out int w, out int h)
+    internal static void Display4K(out int w, out int h)
     {
         var scr = (ActiveForm is Control c ? Screen.FromControl(c) : null)?.Bounds
             ?? Screen.PrimaryScreen!.Bounds;
@@ -141,7 +151,11 @@ public partial class ExportForm : Form
             case 3: w = 3840; h = 2160; break; // 4K
             case 4: w = 7680; h = 4320; break; // 8K
             case 5: w = 7680; h = 2160; break; // double 4K 16:9+16:9
-            case 6: // custom: strict validation
+            case 6: w = 1080; h = 2400; break; // Motorola Edge 50 Fusion (portrait)
+            case 7: w = 1272; h = 2772; break; // Motorola Edge 70 Pro (portrait)
+            case 8: w = 1440; h = 3168; break; // OnePlus 8 Pro (portrait)
+            case 9: w = 1080; h = 1920; break; // OnePlus 5 (portrait)
+            case CustomPreset: // custom: strict validation
                 if (!int.TryParse(txtW.Text.Trim(), out w)
                     || !int.TryParse(txtH.Text.Trim(), out h)
                     || w < 320 || w > 16384 || h < 320 || h > 16384)
@@ -185,9 +199,16 @@ public partial class ExportForm : Form
     {
         // Custom sizes are always reachable: editing W/H while a fixed
         // preset is selected switches to Custom instead of being ignored.
+        // (The AA combo shares this handler for its info refresh; only
+        // edits from the W/H boxes may switch the preset.)
+        if (!ReferenceEquals(sender, txtW) && !ReferenceEquals(sender, txtH))
+        {
+            UpdateInfo();
+            return;
+        }
         if (_settingCustom) { UpdateInfo(); return; }
-        if (cmbPreset.SelectedIndex != 6)
-            cmbPreset.SelectedIndex = 6; // fires CmbPreset_Changed -> UpdateInfo
+        if (cmbPreset.SelectedIndex != CustomPreset)
+            cmbPreset.SelectedIndex = CustomPreset; // fires CmbPreset_Changed -> UpdateInfo
         else
             UpdateInfo();
     }
@@ -200,6 +221,7 @@ public partial class ExportForm : Form
             lblResult.Text = Lang.Get(_resolveError);
             return;
         }
+        if (cmbPreset.SelectedIndex == CustomPreset) { LastCustomW = w; LastCustomH = h; }
 
         _rendering = true;
         _cts = new CancellationTokenSource();

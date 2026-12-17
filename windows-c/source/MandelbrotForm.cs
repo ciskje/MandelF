@@ -39,8 +39,12 @@ public partial class MandelbrotForm : Form
     private ToolStripMenuItem _removeFavMenu = null!;
     private ToolStripMenuItem _juliaItem = null!;
     private ToolStripMenuItem _aspectItem = null!;
+    private ToolStripMenuItem _frameMenu = null!;
+    private readonly List<(ToolStripMenuItem Item, int W, int H)> _frameItems = new();
+    private int _frameW, _frameH; // screenshot frame guide size, 0 = off
     private bool _julia; // Julia mode: c fixed, z(0) = pixel point
     private double _jcx = DefaultJcx, _jcy = DefaultJcy;
+    private int _customW, _customH; // last custom export size, persisted (0 = unset)
     private const double DefaultJcx = -0.7;
     private const double DefaultJcy = 0.27015;
     private Point _lastPos;   // last position during drag
@@ -56,6 +60,8 @@ public partial class MandelbrotForm : Form
         _dxTimer = new System.Windows.Forms.Timer { Interval = 16 }; // loop realtime ~60fps
         _dxTimer.Tick += DxTimer_Tick;
         _dxTimer.Start();
+        pictureBox.Paint += Frame_Paint;
+        dxPanel.Paint += Frame_Paint;
 
         LoadSettings();
         _suspendRender = false;
@@ -559,6 +565,53 @@ public partial class MandelbrotForm : Form
         ClientSize = new Size(Math.Max(400, cw), Math.Max(200, ch));
     }
 
+    // Screenshot frame guide (View menu): same sizes/orientations as the
+    // export presets, drawn as a dashed rectangle over the view so the
+    // screenshot area can be framed precisely before exporting.
+    private void AddFrameItem(string text, int w, int h)
+    {
+        var item = new ToolStripMenuItem(text, null, (s, e) =>
+        {
+            if (w < 0) // Custom: last entered size, else the view size
+            {
+                int cw = _customW > 0 ? _customW : Math.Max(320, ActiveViewSize.Width);
+                int ch = _customH > 0 ? _customH : Math.Max(240, ActiveViewSize.Height);
+                int idx = _frameItems.FindIndex(t => ReferenceEquals(t.Item, s));
+                if (idx >= 0) _frameItems[idx] = (_frameItems[idx].Item, cw, ch);
+                SetFrame(cw, ch);
+            }
+            else SetFrame(w, h);
+        });
+        _frameItems.Add((item, w, h));
+        _frameMenu.DropDownItems.Add(item);
+    }
+
+    private void SetFrame(int w, int h)
+    {
+        _frameW = w;
+        _frameH = h;
+        foreach (var (item, fw, fh) in _frameItems)
+            item.Checked = fw == w && fh == h;
+        pictureBox.Invalidate();
+        dxPanel.Invalidate();
+    }
+
+    private void Frame_Paint(object? sender, PaintEventArgs e)
+    {
+        if (_frameW <= 0 || _frameH <= 0 || sender is not Control ctl) return;
+        var area = ctl.ClientRectangle;
+        if (area.Width <= 0 || area.Height <= 0) return;
+        double aspect = (double)_frameH / _frameW;
+        int rw = area.Width;
+        int rh = (int)Math.Round(rw * aspect);
+        if (rh > area.Height) { rh = area.Height; rw = (int)Math.Round(rh / aspect); }
+        int x = area.X + (area.Width - rw) / 2;
+        int y = area.Y + (area.Height - rh) / 2;
+        using var pen = new Pen(Color.White, 1.5f)
+        { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
+        e.Graphics.DrawRectangle(pen, x, y, Math.Max(0, rw - 1), Math.Max(0, rh - 1));
+    }
+
     private void UpdateHistoryMenu()
     {
         if (_backItem == null) return;
@@ -598,6 +651,20 @@ public partial class MandelbrotForm : Form
             ShortcutKeys = Keys.Control | Keys.T,
             ToolTipText = Lang.Get("tt.aspect"),
         };
+        _frameMenu = new ToolStripMenuItem(Lang.Get("m.frame"))
+        {
+            Name = "frameMenu",
+            ToolTipText = Lang.Get("tt.frame"),
+        };
+        ExportForm.Display4K(out int fw4k, out int fh4k);
+        AddFrameItem(Lang.Get("m.frameoff"), 0, 0);
+        AddFrameItem(Lang.Get("e.p0"), fw4k, fh4k);
+        var presetDims = new (int W, int H)[] {
+            (1920, 1080), (2560, 1440), (3840, 2160), (7680, 4320), (7680, 2160),
+            (1080, 2400), (1272, 2772), (1440, 3168), (1080, 1920) };
+        for (int i = 0; i < presetDims.Length; i++)
+            AddFrameItem(Lang.Get("e.p" + (i + 1)), presetDims[i].W, presetDims[i].H);
+        AddFrameItem(Lang.Get("e.p10"), -1, -1); // Custom: resolved at click time
         var addFav = new ToolStripMenuItem(Lang.Get("m.addfav"), null, (s, e) => SaveFavorite())
         {
             Name = "addFav",
@@ -619,12 +686,13 @@ public partial class MandelbrotForm : Form
         _langMenu = new ToolStripMenuItem(Lang.Get("m.lang")) { Name = "langMenu" };
         viewMenu.DropDownItems.AddRange(new ToolStripItem[] {
             _backItem, _forwardItem, new ToolStripSeparator(),
-            _juliaItem, _aspectItem, new ToolStripSeparator(),
+            _juliaItem, _aspectItem, _frameMenu, new ToolStripSeparator(),
             addFav, _favoritesMenu, _removeFavMenu,
             new ToolStripSeparator(), _langMenu });
         menuStrip.Items.Insert(1, viewMenu);
         RebuildLanguageMenu();
         UpdateHistoryMenu();
+        SetFrame(0, 0); // frame guide off by default (Off item checked)
     }
 
     private void RebuildLanguageMenu()
@@ -672,6 +740,9 @@ public partial class MandelbrotForm : Form
         _forwardItem.Text = Lang.Get("m.fwd"); _forwardItem.ToolTipText = Lang.Get("tt.vfwd");
         _juliaItem.Text = Lang.Get("m.julia"); _juliaItem.ToolTipText = Lang.Get("tt.julia");
         _aspectItem.Text = Lang.Get("m.aspect"); _aspectItem.ToolTipText = Lang.Get("tt.aspect");
+        _frameMenu.Text = Lang.Get("m.frame"); _frameMenu.ToolTipText = Lang.Get("tt.frame");
+        for (int i = 0; i < _frameItems.Count; i++)
+            _frameItems[i].Item.Text = i == 0 ? Lang.Get("m.frameoff") : Lang.Get("e.p" + (i - 1));
         if (viewMenu != null)
         {
             var addFav = viewMenu.DropDownItems.Find("addFav", false).FirstOrDefault();
@@ -847,6 +918,8 @@ public partial class MandelbrotForm : Form
         _julia = _settings.Julia;
         _jcx = double.IsFinite(_settings.Jcx) ? _settings.Jcx : DefaultJcx;
         _jcy = double.IsFinite(_settings.Jcy) ? _settings.Jcy : DefaultJcy;
+        _customW = _settings.CustomW is >= 320 and <= 16384 ? _settings.CustomW : 0;
+        _customH = _settings.CustomH is >= 320 and <= 16384 ? _settings.CustomH : 0;
         _gpuSelection = string.IsNullOrEmpty(_settings.Gpu) ? null : _settings.Gpu;
 
         var r = new Rectangle(_settings.WinX, _settings.WinY, _settings.WinW, _settings.WinH);
@@ -868,6 +941,8 @@ public partial class MandelbrotForm : Form
             _settings.Palette = cmbPalette.SelectedIndex;
             _settings.AaIndex = cmbAA.SelectedIndex;
             _settings.Single = radPrec32.Checked; // true = 32-bit (float)
+            _settings.CustomW = _customW;
+            _settings.CustomH = _customH;
             _settings.Julia = _julia;
             _settings.Jcx = _jcx;
             _settings.Jcy = _jcy;
@@ -897,8 +972,14 @@ public partial class MandelbrotForm : Form
         bool useCuda = _engine == RenderEngine.Cuda && GpuMandelbrot.IsReady;
         using var dlg = new ExportForm(_centerX, _centerY, _scale, MaxIter, ActivePalette,
             AaFactor, _engine, useCuda, UseDoublePrecision, ActiveViewSize, _julia, _jcx, _jcy,
-            presetDefault: 0); // screenshot: starts from current view, free preset and AA
+            presetDefault: 0, customW: _customW, customH: _customH); // screenshot: starts from 4K display, free preset and AA
         dlg.ShowDialog(this);
+        if (dlg.LastCustomW > 0)
+        {
+            _customW = dlg.LastCustomW;
+            _customH = dlg.LastCustomH;
+            SaveSettings(); // persist the custom size right away
+        }
     }
 
     private void VideoItem_Click(object? sender, EventArgs e)

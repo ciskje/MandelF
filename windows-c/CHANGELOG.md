@@ -3,6 +3,16 @@
 Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
+## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
+- **v7.11.0** — Screenshot sizes remembered and framed: the last custom
+  W×H is persisted in settings and prefills the export boxes; portrait
+  phone presets (Motorola Edge 50 Fusion 1080×2400, Edge 70 Pro
+  1272×2772, OnePlus 8 Pro 1440×3168, OnePlus 5 1080×1920); View →
+  Screenshot frame draws a dashed guide over the view at the selected
+  export size/orientation for precise framing. New minor per the X.Y rule.
+  Files: `Settings.cs`, `MandelbrotForm.cs`, `ExportForm.cs`,
+  `ExportForm.Designer.cs`, `Lang.cs`, `AppVersion.cs`, `.csproj`,
+  `TODO.md`, `CHANGELOG.md`, `SPECS.md`, `README.md`.
 ## v7.10.x — MandelF lockstep (windows-c takes the lead again: custom sizes front and center)
 - **v7.10.0** — Screenshot/export custom W×H always editable: the Width×height
   boxes are enabled in every preset and typing in them switches the preset

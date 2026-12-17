@@ -116,6 +116,10 @@ class MandelbrotApp:
         self.mi = MI0
         self.mi_auto = True
         self.view_file = None
+        self._exp_custom_w = self._exp_custom_h = 0  # last custom export size (persisted)
+        self._frame_w = self._frame_h = 0  # screenshot frame guide size, 0 = off
+        self._frame_rect = None
+        self._frame_var = tk.StringVar(value="")
         self.bench = dict(BENCH)
         # v7.7.0 fase 2: history viste (Back/Forward, max 200,
         # push azzera forward) + animazione back-to-set in corso.
@@ -322,6 +326,16 @@ class MandelbrotApp:
         self.julia_var = tk.BooleanVar(value=S._JULIA)
         self.mview.add_checkbutton(label=L("m.julia"), variable=self.julia_var,
                                    command=self.toggle_julia)
+        self.mview.add_separator()
+        self.mframe = tk.Menu(self.mview, tearoff=0)
+        self.mframe.add_radiobutton(label=L("m.frameoff"), variable=self._frame_var,
+                                    value="",
+                                    command=lambda: self._set_frame_choice(""))
+        for _lab, _fw, _fh in self._size_choices():
+            self.mframe.add_radiobutton(label=_lab, variable=self._frame_var,
+                                        value=_lab,
+                                        command=lambda l=_lab: self._set_frame_choice(l))
+        self.mview.add_cascade(label=L("m.frame"), menu=self.mframe)
         self.mview.add_separator()
         self.mview.add_command(label=L("m.savefav"), command=self.save_favorite)
         self.mfav = tk.Menu(self.mview, tearoff=0)
@@ -1134,6 +1148,7 @@ class MandelbrotApp:
         if e.width < MIN_DIM or e.height < MIN_DIM:
             return
         self.request_render(_("q.resize"))
+        self._draw_frame()  # keep the screenshot frame aligned while resizing
 
     # ---------------- Controlli (MI, motore, palette, precisione, reset) ----------------
     def eff_mi(self):
@@ -1573,6 +1588,8 @@ class MandelbrotApp:
         self.photo = ImageTk.PhotoImage(img)
         self.canvas.delete("all")
         self._img_item = self.canvas.create_image(w // 2, h // 2, image=self.photo)
+        self._frame_rect = None  # deleted with "all": redrawn below if a frame is on
+        self._draw_frame()
         # v5.9.5: se la CPU resta in single-core, avviso persistente (rosso)
         # col rimando al motivo (si auto-cancella al passaggio a multi-core).
         _single = (S._ACTIVE == "cpu" and not S._NUMBA_OK.get(S._PREC))
@@ -1586,10 +1603,16 @@ class MandelbrotApp:
 
     # ---------------- File: PNG, zona (JSON), config ----------------
     # Wallpaper-size presets for the export dialog (v7.6.0 parity with
-    # linux-c save dialog / windows-c ExportForm; no custom entry: the
-    # SPEC custom range 320...16384 is a recorded deviation, see QUESTIONS.md).
-    _EXPORT_PRESETS = ((1366, 768), (1920, 1080), (2560, 1440),
-                       (3840, 2160), (7680, 2160))
+    # linux-c save dialog / windows-c ExportForm; phone presets portrait,
+    # v7.10.0; custom W×H boxes always editable, see _export_ask).
+    # (name-or-None, W, H); None labels render as plain "WxH".
+    _EXPORT_PRESETS = (
+        (None, 1366, 768), (None, 1920, 1080), (None, 2560, 1440),
+        (None, 3840, 2160), (None, 7680, 2160),
+        ("Motorola Edge 50 Fusion", 1080, 2400),
+        ("Motorola Edge 70 Pro", 1272, 2772),
+        ("OnePlus 8 Pro", 1440, 3168),
+        ("OnePlus 5", 1080, 1920))
 
     def save_png(self):
         """Save image (File menu / Ctrl+S): wallpaper-size export dialog
@@ -1660,6 +1683,52 @@ class MandelbrotApp:
             return 3840, max(1, round(3840 * sh / sw))
         return max(1, round(3840 * sw / sh)), 3840
 
+    def _size_choices(self):
+        """Export size choices as (label, W, H); the Custom row is (label, 0, 0).
+        Shared by the export dialog and the View screenshot-frame menu."""
+        dw, dh = self._display_4k()
+        out = [(_("p.current").format(dw, dh), dw, dh)]
+        out += [(f"{n} ({w}x{h})" if n else f"{w}x{h}", w, h)
+                for n, w, h in self._EXPORT_PRESETS]
+        out.append((_("p.custom"), 0, 0))
+        return out
+
+    def _set_frame_choice(self, label):
+        """Screenshot frame guide (View menu): same sizes/orientations as
+        the export presets, drawn over the view for precise framing."""
+        if not label:
+            self._frame_w = self._frame_h = 0
+        elif label == _("p.custom"):
+            cw, ch = self.canvas_size()
+            self._frame_w = self._exp_custom_w or max(320, cw)
+            self._frame_h = self._exp_custom_h or max(240, ch)
+        else:
+            for lab, w, h in self._size_choices():
+                if lab == label:
+                    self._frame_w, self._frame_h = w, h
+                    break
+        self._draw_frame()
+
+    def _draw_frame(self):
+        if self._frame_rect is not None:
+            try:
+                self.canvas.delete(self._frame_rect)
+            except Exception:
+                pass
+            self._frame_rect = None
+        if not self._frame_w or not self._frame_h:
+            return
+        w, h = self.canvas_size()
+        aspect = self._frame_h / self._frame_w
+        rw, rh = float(w), w * aspect
+        if rh > h:
+            rh, rw = float(h), h / aspect
+        x = (w - rw) / 2
+        y = (h - rh) / 2
+        self._frame_rect = self.canvas.create_rectangle(
+            x, y, x + rw, y + rh, outline="#ffffff", dash=(6, 4),
+            width=2, fill="")
+
     def _export_ask(self):
         """Modal export options: (W, H, k) with the size presets and the
         AA choice (As view = the persistent recalc scale), or None.
@@ -1670,10 +1739,9 @@ class MandelbrotApp:
         row1 = tk.Frame(body)
         row1.pack(fill="x", pady=(2, 8))
         tk.Label(row1, text=_("p.size")).pack(side="left")
-        labels = [_("p.current").format(dw, dh)]
-        labels += [f"{w}x{h}" for w, h in self._EXPORT_PRESETS]
-        custom_label = _("p.custom")
-        labels.append(custom_label)
+        choices = self._size_choices()
+        labels = [c[0] for c in choices]
+        custom_label = labels[-1]
         size_var = tk.StringVar(value=labels[0])
         tk.OptionMenu(row1, size_var, *labels).pack(side="left", padx=(10, 0))
         rowc = tk.Frame(body)
@@ -1681,11 +1749,11 @@ class MandelbrotApp:
         tk.Label(rowc, text=_("p.wxh")).pack(side="left")
         w_entry = tk.Entry(rowc, width=7, justify="right")
         w_entry.pack(side="left", padx=(10, 2))
-        w_entry.insert(0, str(dw))
+        w_entry.insert(0, str(self._exp_custom_w or dw))
         tk.Label(rowc, text="×").pack(side="left")
         h_entry = tk.Entry(rowc, width=7, justify="right")
         h_entry.pack(side="left", padx=2)
-        h_entry.insert(0, str(dh))
+        h_entry.insert(0, str(self._exp_custom_h or dh))
 
         def _to_custom(_e=None):
             if size_var.get() != custom_label:
@@ -1712,6 +1780,8 @@ class MandelbrotApp:
                     hint.config(text=_("p.custommsg"), foreground=ERR_FG)
                     return
                 chosen["wh"] = parsed
+                self._exp_custom_w, self._exp_custom_h = parsed
+                self._cfg_dirty = True
             win._annullato = False
             win.destroy()
 
@@ -1735,7 +1805,7 @@ class MandelbrotApp:
             i = labels.index(size_var.get())
         except ValueError:
             i = 0
-        W, H = (dw, dh) if i == 0 else self._EXPORT_PRESETS[i - 1]
+        W, H = choices[i][1], choices[i][2]
         # v7.8.0: preset 0 e' 4K schermo (sempre valido, niente clamp).
         return W, H, max(1, min(8, k))
 
@@ -1932,6 +2002,8 @@ class MandelbrotApp:
                  cuda_split_ratio=S._CUDA_SPLIT_RATIO,
                  vulkan_adapter=S._VULKAN_DEV,
                  bench_mode=getattr(self, "_bench_mode", "standard"),
+                 exp_custom_w=getattr(self, "_exp_custom_w", 0),
+                 exp_custom_h=getattr(self, "_exp_custom_h", 0),
                  bench=dict(self.bench))
         try:
             d = os.path.dirname(CONFIG_PATH)
@@ -1980,6 +2052,11 @@ class MandelbrotApp:
         # v7.2.0: modalita' benchmark memorizzata (solo standard/esperto).
         bm = c.get("bench_mode", "standard")
         self._bench_mode = bm if bm in ("standard", "esperto") else "standard"
+        # v7.10.1: ultima dimensione custom dello screenshot (320...16384).
+        _cw, _ch = c.get("exp_custom_w", 0), c.get("exp_custom_h", 0)
+        if isinstance(_cw, int) and isinstance(_ch, int) \
+                and 320 <= _cw <= 16384 and 320 <= _ch <= 16384:
+            self._exp_custom_w, self._exp_custom_h = _cw, _ch
         self._select_palette(c.get("palette", "fuoco"))
         # v5.6.0: il backend e' per nome (cpu/cuda/metal/vulkan); i vecchi
         # valori "gpu" (v5.4.x/5.5.0) migrano al default GPU. _select_backend

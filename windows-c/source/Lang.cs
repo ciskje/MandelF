@@ -62,6 +62,8 @@ internal static class Lang
         Add(t, "m.fwd", "Forward", "Suivant", "Avanti", "Weiter", "Adelante");
         Add(t, "m.julia", "&Julia mode", "Mode &Julia", "Modalità &Julia", "&Julia-Modus", "Modo &Julia");
         Add(t, "m.aspect", "Match Screen &Aspect", "Ajuster au format de l'écran", "Adatta alle &proporzioni dello schermo", "An Bildschirmformat an&passen", "Ajustar a la &pantalla");
+        Add(t, "m.frame", "&Screenshot frame", "Cadre de capture", "&Frame screenshot", "Screenshot-Rahmen", "Marco de captura");
+        Add(t, "m.frameoff", "Off", "Désactivé", "Disattivato", "Aus", "Desactivado");
         Add(t, "m.addfav", "Save favorite zone…", "Enregistrer zone favorite…", "Salva zona preferita…", "Favoritenzone speichern…", "Guardar zona favorita…");
         Add(t, "m.favs", "Favorite zones", "Zones favorites", "Zone preferite", "Favoritenzonen", "Zonas favoritas");
         Add(t, "m.delfav", "Delete favorite", "Supprimer favori", "Elimina preferito", "Favorit löschen", "Eliminar favorita");
@@ -165,6 +167,7 @@ internal static class Lang
         Add(t, "tt.vfwd", "Go to next view", "Vue suivante", "Vai alla vista successiva", "Zur nächsten Ansicht", "Ir a la vista siguiente");
         Add(t, "tt.julia", "Julia set with fixed c (click = sets c, rest unchanged)", "Ensemble Julia à c fixe (clic = définit c)", "Insieme Julia con c fissa (click = imposta c)", "Julia-Menge mit festem c (Klick = setzt c)", "Conjunto Julia con c fija (clic = fija c)");
         Add(t, "tt.aspect", "Resize the window to the screen aspect (WYSIWYG framing for 4K export, Ctrl+T)", "Redimensionner au format de l'écran (cadrage WYSIWYG pour l'export 4K, Ctrl+T)", "Ridimensiona al formato dello schermo (inquadratura WYSIWYG per l'export 4K, Ctrl+T)", "Fenster an Bildschirmformat anpassen (WYSIWYG für 4K-Export, Strg+T)", "Redimensionar al formato de pantalla (encuadre WYSIWYG para exportar en 4K, Ctrl+T)");
+        Add(t, "tt.frame", "Show the export frame for a size/orientation in the view (framing guide)", "Afficher le cadre d'export dans la vue (guide de cadrage)", "Mostra il frame di export nella vista (guida di inquadratura)", "Exportrahmen in der Ansicht anzeigen (Ausrichtungsführung)", "Mostrar el marco de exportación en la vista (guía de encuadre)");
         Add(t, "tt.addfav", "Save current view to favorites (JSON file)", "Enregistrer la vue dans les favoris (JSON)", "Salva la vista nei preferiti (JSON)", "Ansicht in Favoriten speichern (JSON)", "Guardar la vista en favoritas (JSON)");
         Add(t, "tt.favs", "Go to a saved favorite zone", "Aller à une zone favorite", "Vai a una zona preferita", "Zu gespeicherter Favoritenzone", "Ir a una zona favorita");
         Add(t, "tt.delfav", "Delete a favorite zone file", "Supprimer un fichier favori", "Elimina un file preferito", "Favoritenzonendatei löschen", "Eliminar un archivo de favorita");
@@ -196,7 +199,11 @@ internal static class Lang
         Add(t, "e.p3", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)", "4K (3840×2160)");
         Add(t, "e.p4", "8K (7680×4320)", "8K (7680×4320)", "8K (7680×4320)", "8K (7680×4320)", "8K (7680×4320)");
         Add(t, "e.p5", "Double 4K (7680×2160)", "Double 4K (7680×2160)", "Doppio 4K (7680×2160)", "Doppel-4K (7680×2160)", "Doble 4K (7680×2160)");
-        Add(t, "e.p6", "Custom…", "Personnalisé…", "Personalizzato…", "Benutzerdefiniert…", "Personalizado…");
+        Add(t, "e.p6", "Motorola Edge 50 Fusion (1080×2400)", "Motorola Edge 50 Fusion (1080×2400)", "Motorola Edge 50 Fusion (1080×2400)", "Motorola Edge 50 Fusion (1080×2400)", "Motorola Edge 50 Fusion (1080×2400)");
+        Add(t, "e.p7", "Motorola Edge 70 Pro (1272×2772)", "Motorola Edge 70 Pro (1272×2772)", "Motorola Edge 70 Pro (1272×2772)", "Motorola Edge 70 Pro (1272×2772)", "Motorola Edge 70 Pro (1272×2772)");
+        Add(t, "e.p8", "OnePlus 8 Pro (1440×3168)", "OnePlus 8 Pro (1440×3168)", "OnePlus 8 Pro (1440×3168)", "OnePlus 8 Pro (1440×3168)", "OnePlus 8 Pro (1440×3168)");
+        Add(t, "e.p9", "OnePlus 5 (1080×1920)", "OnePlus 5 (1080×1920)", "OnePlus 5 (1080×1920)", "OnePlus 5 (1080×1920)", "OnePlus 5 (1080×1920)");
+        Add(t, "e.p10", "Custom…", "Personnalisé…", "Personalizzato…", "Benutzerdefiniert…", "Personalizado…");
         Add(t, "e.size", "Width × height:", "Largeur × hauteur :", "Larghezza × altezza:", "Breite × Höhe:", "Ancho × alto:");
         Add(t, "e.by", "×", "×", "×", "×", "×");
         Add(t, "e.aa", "Antialiasing:", "Anticrénelage :", "Antialiasing:", "Antialiasing:", "Antialiasing:");

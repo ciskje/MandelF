@@ -29,6 +29,9 @@ public sealed class AppSettings
     // UI language: "auto" = system UI language when EFIGS, else English;
     // or an explicit "en|fr|it|de|es" code (SPEC §5.13).
     public string Language { get; set; } = "auto";
+    // Last custom export size (0 = never used; valid range 320...16384).
+    public int CustomW { get; set; }
+    public int CustomH { get; set; }
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -53,6 +56,11 @@ public sealed class AppSettings
     {
         // Minimal validation: never persist absurd values.
         MaxIter = Math.Clamp(MaxIter, 50, 50000);
+        if (CustomW < 320 || CustomW > 16384 || CustomH < 320 || CustomH > 16384)
+        {
+            CustomW = 0;
+            CustomH = 0;
+        }
 
         string path = FilePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
