@@ -4,6 +4,12 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
+- **v7.11.3** — Export dialog boxes now mirror the selected preset: picking
+  a fixed preset copies its dimensions into Width×height (previously the
+  boxes kept showing the last custom/view size while the preset rendered —
+  confusing). Typing still switches to Custom.
+  Files: `ExportForm.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`,
+  `CHANGELOG.md`, `README.md`.
 - **v7.11.2** — Screenshot frame in DirectX, done right: the flip-model
   swapchain discards GDI overlays painted after `Present`, so the dashed
   guide is now drawn by the pixel shader itself (cbuffer rect appended;

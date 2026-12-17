@@ -1,10 +1,11 @@
-"""Mandelbrot v7.11.0 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.11.1 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.11.0"
+VERSION = "7.11.1"
 
 HISTORY = (
+    ("7.11.1", "2026-12-17", "Dialog export: le caselle WxH riflettono sempre la dimensione risolta del preset selezionato (prima mostravano l'ultimo custom mentre il preset veniva renderizzato); digitando si passa a Custom come prima."),
     ("7.11.0", "2026-12-17", "Screenshot: dimensioni custom ricordate (ultimo WxH tra le sessioni) + preset telefoni in verticale (Edge 50 Fusion 1080x2400, Edge 70 Pro 1272x2772, OnePlus 8 Pro 1440x3168, OnePlus 5 1080x1920) + frame di inquadratura nel menu View (stesse dimensioni/orientamenti del dialog di export, rettangolo tratteggiato sulla vista)."),
     ("7.10.0", "2026-12-10", "Screenshot custom W×H sempre editabile nel dialog di export (campi larghezza×altezza attivi in ogni preset: digitando si passa a Custom; validazione rigorosa 320...16384 con messaggio in dialog; parita' windows-c)."),
     ("7.9.2", "2026-12-11", "Fix zoom trackpad troppo veloce: su Darwin on_wheel accetta al massimo uno step ogni 90 ms (i trackpad floodano eventi MouseWheel continui in Tk/Aqua; passo discreto rotella invariato altrove)."),
@@ -18,7 +19,6 @@ HISTORY = (
     ("7.4.0", "2026-12-06", "EFIGS: interfaccia in 5 lingue (menu, toolbar, status, dialoghi, benchmark, verifica, help) con tabelle l10n.py, selettore Lingua nel menu Help, rilevamento lingua di sistema, chiave config language (default auto)."),
     ("7.3.2", "2026-10-17", "Palette allineate a SPEC §2.4 normativa (stessi 7x5 stop degli altri env + ocean/violet/desert/forest nuove) e smooth 1-based come SPEC §2.1 (it conta gli update); mapping t=(smooth/mi)^0.35 e LUT 256 invariati. Python-vs-Swift: 0.3 LSB medi."),
     ("7.3.1", "2026-10-17", "Refactor ponytail-audit: rimossi ~1266 righe/-1 dipendenza senza cambio comportamento (dead code, wrapper, duplicati, scalar tail condivise, dialog chrome condiviso, short-name/latch unificati)."),
-    ("7.3.0", "2026-09-04", "Config in cartella nascosta ~/.mandelbrot/ (prima ~/mandelbrot/), con migrazione automatica one-shot della vecchia config.json (vecchia cartella non toccata)."),
 )
 
 # Compat: make_icon.py e vecchi `import mandel` usano questi nomi.

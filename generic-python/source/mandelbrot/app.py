@@ -1743,7 +1743,26 @@ class MandelbrotApp:
         labels = [c[0] for c in choices]
         custom_label = labels[-1]
         size_var = tk.StringVar(value=labels[0])
-        tk.OptionMenu(row1, size_var, *labels).pack(side="left", padx=(10, 0))
+
+        def _sync_entries(_choice=None):
+            # The boxes always show the currently resolved size: picking a
+            # fixed preset copies its dimensions; picking Custom restores
+            # the remembered custom size (or preset 0 when none was used).
+            # w_entry/h_entry are bound by the time this runs (menu pick).
+            if size_var.get() == custom_label:
+                sw = self._exp_custom_w or dw
+                sh = self._exp_custom_h or dh
+            else:
+                try:
+                    sw, sh = choices[labels.index(size_var.get())][1:]
+                except ValueError:
+                    sw, sh = dw, dh
+            for _e, _v in ((w_entry, sw), (h_entry, sh)):
+                _e.delete(0, "end")
+                _e.insert(0, str(_v))
+
+        preset_menu = tk.OptionMenu(row1, size_var, *labels, command=_sync_entries)
+        preset_menu.pack(side="left", padx=(10, 0))
         rowc = tk.Frame(body)
         rowc.pack(fill="x", pady=(0, 8))
         tk.Label(rowc, text=_("p.wxh")).pack(side="left")
@@ -1761,6 +1780,7 @@ class MandelbrotApp:
 
         w_entry.bind("<KeyRelease>", _to_custom)
         h_entry.bind("<KeyRelease>", _to_custom)
+        _sync_entries()
         row2 = tk.Frame(body)
         row2.pack(fill="x", pady=(0, 4))
         tk.Label(row2, text=_("p.aa")).pack(side="left")

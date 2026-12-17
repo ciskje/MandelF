@@ -78,6 +78,7 @@ public partial class ExportForm : Form
         _settingCustom = false;
         ApplyLang();
         UpdateCustomEnabled();
+        SyncBoxesToPreset();
         UpdateEngineLabel();
         UpdateInfo();
     }
@@ -183,8 +184,22 @@ public partial class ExportForm : Form
 
     private void CmbPreset_Changed(object? sender, EventArgs e)
     {
+        SyncBoxesToPreset();
         UpdateCustomEnabled();
         UpdateInfo();
+    }
+
+    // The W/H boxes always show the currently resolved size: picking a
+    // fixed preset copies its dimensions into the boxes (typing in them
+    // switches back to Custom, see CmbWidth_Changed).
+    private void SyncBoxesToPreset()
+    {
+        if (cmbPreset.SelectedIndex == CustomPreset) return;
+        if (!ResolveSettings(out int w, out int h, out _, out _)) return;
+        _settingCustom = true;
+        txtW.Text = w.ToString();
+        txtH.Text = h.ToString();
+        _settingCustom = false;
     }
 
     private void UpdateCustomEnabled()

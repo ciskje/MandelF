@@ -7,7 +7,7 @@ public static class AppVersion
 {
     public const int Major = 7;
     public const int Minor = 11;
-    public const int Patch = 2;
+    public const int Patch = 3;
     public const int Build = 0;
 
     public static string Full => $"{Major}.{Minor}.{Patch}.{Build}";

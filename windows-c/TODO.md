@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] v7.11.3: export W/H boxes mirror the selected preset (no stale custom dims under a fixed preset) — completed (build 0 warnings, harness-verified sync, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.2: screenshot frame in DirectX via pixel shader (flip-model swapchain discards GDI overlays; cbuffer rect appended, bench layout unchanged) — completed (build 0 warnings, DX presented-frame capture verified, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.1: screenshot frame survives engine switch (redraw guide after every DirectX Present; repaint on ApplyEngineVisibility) — completed (build 0 warnings, harness-verified, installer verified clean, bump + CHANGELOG + release) — superseded by 7.11.2 (GDI overlay still discarded by flip-model Present)
 - [x] v7.11.0: remembered custom screenshot size (CustomW/CustomH) + portrait phone presets + View screenshot-frame guide — completed (build 0 warnings, harness-verified persist/frame, installer verified clean, bump + CHANGELOG + release)
