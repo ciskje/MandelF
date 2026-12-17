@@ -90,10 +90,13 @@ intents the code does not have).
   labels, shortcuts, file schemas). Z differs only for behavior-preserving
   changes: fixes, wording, refactors, internal optimizations with identical
   output, docs-only and build-only changes.
-- B (build) counts artifact rebuilds of the same `X.Y.Z` source (repackaged
-  installer, toolchain change, rebuilt bundle). Same `X.Y.Z` + higher B is
-  the same program, built again; it never adds, removes or changes behavior.
-  First release of an `X.Y.Z` line starts at build 0.
+- B (build) counts compilations of the same `X.Y.Z` source: it is
+  auto-incremented at every compilation by a local gitignored counter
+  (MSBuild target on windows-c, `build_app.py` on generic-python, Makefile
+  recipe on linux-c, `make-app-dmg.sh` on macos-swift) and stamped into the
+  artifact. Same `X.Y.Z` + higher B is the same program, built again; it
+  never adds, removes or changes behavior. A fresh clone starts at build 1
+  on its first compilation (dev runs before any packaging build report 0).
 - Z = bugfix/tweak, Y = new feature/behavior, X = upheaval.
 - Docs/refactor/build never change the version.
 - Display rule: window titles and short labels show `X.Y` (when Z is 0) or

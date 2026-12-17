@@ -6,6 +6,15 @@ set -e
 cd "$(dirname "$0")/.."
 VER="${1:?usage: make-app-dmg.sh <version>}"
 SCRATCH="${TMPDIR}mandel-swift-build"
+# Auto-incremented build number (X.Y.Z.B scheme): bump the local counter
+# and stamp it into AppVersion.build for this packaging run.
+COUNTER="packaging/.build-counter"
+N=0
+[ -f "$COUNTER" ] && N=$(cat "$COUNTER")
+N=$((N + 1))
+printf '%s\n' "$N" > "$COUNTER"
+echo "build number: $N"
+sed -i '' -E "s/public static let build = [0-9]+/public static let build = $N/" source/MandelCore/AppVersion.swift
 swift build -c release --scratch-path "$SCRATCH"
 # Binary location varies with the toolchain's build-dir layout — resolve it
 # instead of hardcoding (Xcode 27 puts it under out/Products/Release/).

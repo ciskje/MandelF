@@ -16,6 +16,10 @@ import numpy as np
 from PIL import Image, ImageTk
 from . import state as S
 from . import VERSION, HISTORY
+try:
+    from ._buildnum import BUILD
+except Exception:
+    BUILD = 0
 from .l10n import _, set_lang, get_code, CODES, NAMES
 from .config import (INIT_W, INIT_H, CX0, CY0, HALF0, MI0,
     MIN_HALF, MIN_DIM, CONFIG_PATH, BENCH, BENCH_REF,
@@ -843,7 +847,7 @@ class MandelbrotApp:
 
     def show_about(self):
         win, body = self._dialog(_("a.title"), _("a.head"), fg=_backend_fg())
-        tk.Label(body, text=_("a.version").format(VERSION)).pack(anchor="w", pady=(6, 0))
+        tk.Label(body, text=_("a.version").format("%s.%d" % (VERSION, BUILD))).pack(anchor="w", pady=(6, 0))
         tk.Label(body, text=f"{backend()} ({hw_name()})").pack(anchor="w")
         import platform
         tk.Label(body, text="OS: %s" % platform.platform()).pack(anchor="w")

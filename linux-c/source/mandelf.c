@@ -48,7 +48,9 @@
 #include <fcntl.h>
 
 #define VERSION "7.9.1"
+#ifndef BUILD
 #define BUILD 0
+#endif
 /* Full lineage X.Y.Z.B (SPEC versioning): Display shows X.Y[.Z] (title),
  * About/log/diagnostics show the full number. First release of an X.Y.Z
  * line starts at build 0. */

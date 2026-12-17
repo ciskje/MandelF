@@ -17,6 +17,9 @@ MandelF-Setup-*.exe
 .idea/
 *.user
 *.suo
+# Auto-incremented build counters (one per env; local compilation counts)
+.build-counter
+_buildnum.py
 # OS / junk (all platforms)
 .DS_Store
 ._*

@@ -7,9 +7,13 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>7.11.3.0</Version>
-    <AssemblyVersion>7.11.3.0</AssemblyVersion>
-    <FileVersion>7.11.3.0</FileVersion>
+    <Major>7</Major>
+    <Minor>11</Minor>
+    <Patch>3</Patch>
+    <BuildNumber>0</BuildNumber>
+    <Version>$(Major).$(Minor).$(Patch).0</Version>
+    <AssemblyVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</AssemblyVersion>
+    <FileVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
@@ -35,6 +39,32 @@
     <Exec Command='nvcc --ptx "$(MSBuildProjectDirectory)\Cuda\mandelbrot.cu" -o "$(MSBuildProjectDirectory)\Cuda\mandelbrot.ptx" -arch=compute_75'
           ContinueOnError="WarnAndContinue"
           StandardOutputImportance="low" />
+  </Target>
+
+  <!-- Auto-incremented build number (X.Y.Z.B scheme): every build bumps
+       the local .build-counter (gitignored) and stamps it into the assembly
+       versions (read back by AppVersion.Build); the generated AssemblyInfo
+       is deleted so the new version recompiles instead of being skipped. -->
+  <Target Name="IncrementBuildCounter" BeforeTargets="BeforeBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_CounterFile>$(MSBuildProjectDirectory)\.build-counter</_CounterFile>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_CounterFile)" Condition="Exists('$(_CounterFile)')">
+      <Output TaskParameter="Lines" PropertyName="_CounterLines" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_PrevBuild Condition="'$(_CounterLines)' == ''">0</_PrevBuild>
+      <_PrevBuild Condition="'$(_CounterLines)' != ''">$([System.Convert]::ToInt32($(_CounterLines)))</_PrevBuild>
+      <BuildNumber>$([MSBuild]::Add($(_PrevBuild), 1))</BuildNumber>
+      <AssemblyVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</AssemblyVersion>
+      <FileVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</FileVersion>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_CounterFile)" Lines="$(BuildNumber)" Overwrite="true" />
+    <!-- Force GenerateAssemblyInfo to re-run with the new version even when
+         its incremental check would otherwise skip it. -->
+    <Delete Files="$(IntermediateOutputPath)$(MSBuildProjectName).AssemblyInfo.cs" />
+    <Delete Files="$(IntermediateOutputPath)$(MSBuildProjectName).AssemblyInfoInputs.cache" />
   </Target>
 
 </Project>

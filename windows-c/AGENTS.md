@@ -121,3 +121,8 @@ dotnet publish "source\MandelbrotViewer.csproj" -c Release -r win-x64 --self-con
 - `Stack<T>` enumerates top-first: to drop the oldest entries, materialize
   `Take(n).Reverse().ToList()` first (lazy enumeration + `Clear()`), then
   push oldest-first so the newest stays on top.
+- Build numbers auto-increment: the `IncrementBuildCounter` MSBuild target
+  bumps the gitignored `source/.build-counter` at every compilation and
+  stamps it into the assembly versions (read back by `AppVersion.Build`).
+  Every `dotnet build`/`publish` therefore dirties nothing tracked but
+  produces a new `X.Y.Z.B`; don't hand-edit the counter back.

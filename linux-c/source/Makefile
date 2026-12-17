@@ -14,8 +14,14 @@ endif
 
 all: mandelf
 
-mandelf: mandelf.c
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+# Auto-incremented build number (X.Y.Z.B scheme): every compilation bumps
+# the local .build-counter (gitignored) and stamps -DBUILD=n; the phony
+# prerequisite forces a real compile so each `make` counts exactly once.
+.PHONY: force-buildnum
+force-buildnum:
+
+mandelf: mandelf.c force-buildnum
+	@n=`cat .build-counter 2>/dev/null || echo 0`; n=$$((n+1)); echo $$n > .build-counter; echo "build $$n"; $(CC) $(CFLAGS) -DBUILD=$$n -o $@ $< $(LDLIBS)
 
 diag: mandelf
 	./mandelf --diag
@@ -42,4 +48,4 @@ pgo:
 clean:
 	rm -f mandelf shot.ppm mandelf-*.ppm *.gcda *.gcno
 
-.PHONY: all diag bench shot pgo clean
+.PHONY: all diag bench shot pgo clean force-buildnum
