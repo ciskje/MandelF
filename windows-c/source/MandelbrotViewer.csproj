@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Major>7</Major>
     <Minor>11</Minor>
-    <Patch>3</Patch>
+    <Patch>4</Patch>
     <BuildNumber>0</BuildNumber>
     <Version>$(Major).$(Minor).$(Patch).0</Version>
     <AssemblyVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</AssemblyVersion>

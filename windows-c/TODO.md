@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] v7.11.4: frame guide appears immediately in DirectX when enabled (SetFrame marks _dxDirty) — completed (build 0 warnings, harness-verified SETFRAME-DIRTY, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.3: export W/H boxes mirror the selected preset (no stale custom dims under a fixed preset) — completed (build 0 warnings, harness-verified sync, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.2: screenshot frame in DirectX via pixel shader (flip-model swapchain discards GDI overlays; cbuffer rect appended, bench layout unchanged) — completed (build 0 warnings, DX presented-frame capture verified, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.1: screenshot frame survives engine switch (redraw guide after every DirectX Present; repaint on ApplyEngineVisibility) — completed (build 0 warnings, harness-verified, installer verified clean, bump + CHANGELOG + release) — superseded by 7.11.2 (GDI overlay still discarded by flip-model Present)

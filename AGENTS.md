@@ -116,7 +116,7 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.3` on windows-c, `7.9.1` on linux-c, `7.11.1` on
+- Current: mixed — `7.11.4` on windows-c, `7.9.1` on linux-c, `7.11.1` on
   generic-python, `7.9.2` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
 - Single source per environment: `<Version>` in its `.csproj`

@@ -596,6 +596,9 @@ public partial class MandelbrotForm : Form
         _frameH = h;
         foreach (var (item, fw, fh) in _frameItems)
             item.Checked = fw == w && fh == h;
+        // DirectX presents only on _dxDirty ticks: without this the shader
+        // guide appears only after an engine switch or another redraw.
+        _dxDirty = true;
         pictureBox.Invalidate();
         dxPanel.Invalidate();
     }

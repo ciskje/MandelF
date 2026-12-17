@@ -12,7 +12,7 @@ public static class AppVersion
 {
     public const int Major = 7;
     public const int Minor = 11;
-    public const int Patch = 3;
+    public const int Patch = 4;
     // Build component: stamped into the assembly version by the
     // IncrementBuildCounter MSBuild target (one increment per compilation).
     public static readonly int Build = Assembly.GetExecutingAssembly().GetName().Version!.Revision;

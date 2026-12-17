@@ -4,6 +4,11 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
+- **v7.11.4** — Enabling the screenshot frame while already in DirectX now
+  shows it immediately: `SetFrame` marks `_dxDirty` so the next timer tick
+  renders one shader-guided frame (before, only an engine switch forced it).
+  Files: `MandelbrotForm.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`,
+  `CHANGELOG.md`, `README.md`.
 - **v7.11.3** — Export dialog boxes now mirror the selected preset: picking
   a fixed preset copies its dimensions into Width×height (previously the
   boxes kept showing the last custom/view size while the preset rendered —
