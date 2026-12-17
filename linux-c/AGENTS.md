@@ -50,8 +50,7 @@ the tables headlessly (key count × 5 langs, fallback, locale mapping).
   (`fit_half()`, ~1.7+) instead of the fixed SPEC scale 9.36; AA resets to
   1x, Julia `c` resets too. Rationale: fills any window without chrome
   strips or letterboxing.
-- Back-to-set runs 60 frames (not SPEC 120) on the worker: same ease-out
-  path, half the CPU-only render time.
+- Back-to-set runs SPEC 120 frames (7.9.0 lockstep join; was 60 pre-7.9.0).
 - Single-key shortcuts `s/b/v/a/p/1-4` (+ `r`, arrows, `q`, `F1`,
   `Ctrl+O/S/J/D/B`, `Alt+Left/Right`) instead of SPEC `Ctrl+Shift+*`
   combos; `Ctrl+B` also opens the benchmark. Rationale: raw X11, no

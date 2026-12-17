@@ -839,8 +839,9 @@ static void save_hash(char *out, size_t n) {
 
 /* Save-file options state (single native dialog: size + AA + file name). */
 static char SAVE_NAME[1024] = "";
+static char SAVE_W_TXT[16] = "", SAVE_H_TXT[16] = ""; /* custom W/H boxes */
 static int SAVE_NAME_EDITED = 0; /* user typed in the name box */
-static int SAVE_FOCUS = 0; /* name box has keyboard focus */
+static int SAVE_FOCUS = 0; /* 0 none, 1 name box, 2 custom W, 3 custom H */
 static int SAVE_POP = 0; /* open dropdown: 0 none, 1 size, 2 AA */
 
 static void save_default_name(void) {
@@ -851,9 +852,31 @@ static void save_default_name(void) {
     SAVE_NAME_EDITED = 0;
 }
 
+static void save_custom_sync(void) {
+    snprintf(SAVE_W_TXT, sizeof SAVE_W_TXT, "%d", SAVE_W);
+    snprintf(SAVE_H_TXT, sizeof SAVE_H_TXT, "%d", SAVE_H);
+}
+
+/* Commit the W×H boxes: strict 320..16384 (SPEC §6.2); invalid input
+ * reverts the boxes to the last valid size. */
+static void save_custom_commit(void) {
+    char *e1 = NULL, *e2 = NULL;
+    long w = strtol(SAVE_W_TXT, &e1, 10), h = strtol(SAVE_H_TXT, &e2, 10);
+    if (e1 && *e1 == 0 && e2 && *e2 == 0 && w >= 320 && w <= 16384 &&
+        h >= 320 && h <= 16384) {
+        if (w != SAVE_W || h != SAVE_H) {
+            SAVE_W = (int)w; SAVE_H = (int)h;
+            if (!SAVE_NAME_EDITED) save_default_name();
+        }
+    } else {
+        save_custom_sync();
+    }
+}
+
 static void save_open_opts(void) {
     save_4k_display(&SAVE_W, &SAVE_H); /* dialog opens on the 4K display preset */
     SAVE_AA = AA;
+    save_custom_sync();
     SAVE_POP = 0; SAVE_FOCUS = 1; SAVE_MSG[0] = 0;
     save_default_name();
 }
@@ -874,6 +897,7 @@ static int save_fmt_of(const char *path) {
 /* Go: validate the name box, append .png when extensionless, start the
  * async worker render (the dialog turns into the progress window). */
 static void do_save_go(void) {
+    save_custom_commit(); /* typed-but-unconfirmed W×H wins */
     if (!SAVE_NAME[0]) {
         snprintf(STATUS_MSG, sizeof STATUS_MSG, "%s", tr("s.saveEmpty"));
         return;
@@ -1217,6 +1241,8 @@ static const LEntry LTAB[] = {
     LE("d.curview", "Current view %dx%d", "Vue actuelle %dx%d", "Vista corrente %dx%d", "Aktuelle Ansicht %dx%d", "Vista actual %dx%d"),
     LE("d.disp4k", "4K display %dx%d", "Écran 4K %dx%d", "Schermo 4K %dx%d", "4K-Anzeige %dx%d", "Pantalla 4K %dx%d"),
     LE("d.custom", "Custom %dx%d", "Personnalisé %dx%d", "Personalizzato %dx%d", "Eigene %dx%d", "Personalizado %dx%d"),
+    LE("d.customrow", "Custom…", "Personnalisé…", "Personalizzato…", "Benutzerdefiniert…", "Personalizado…"),
+    LE("d.wxh", "Width × height:", "Largeur × hauteur :", "Larghezza × altezza:", "Breite × Höhe:", "Ancho × alto:"),
     LE("d.pre0", "Laptop", "Portable", "Portatile", "Laptop", "Portátil"),
     LE("d.pre1", "Full HD", "Full HD", "Full HD", "Full HD", "Full HD"),
     LE("d.pre2", "2K QHD", "2K QHD", "2K QHD", "2K QHD", "2K QHD"),
@@ -3947,14 +3973,16 @@ static void bench_event(XEvent *e) {
  * same window turns into the progress window during the worker render
  * (W_KIND=4). ASCII-only text (core X11 fonts). Esc cancels. --- */
 #define SD_W 460
-#define SD_H 272
+#define SD_H 304
 static Pixmap SPIX = None;
 enum { SS_GO = 201, SS_BROWSE, SS_CLOSE };
 static TRect SB[3];
 /* option rows (set by paint, used for hit-testing) */
 static TRect SBR = {90, 50, 250, 24, 0}; /* size button */
-static TRect ABR = {90, 82, 250, 24, 0}; /* AA button */
-static TRect ENR = {90, 114, 270, 24, 0}; /* name entry */
+static TRect WXR = {90, 82, 70, 24, 0};  /* custom width box */
+static TRect HXR = {172, 82, 70, 24, 0}; /* custom height box */
+static TRect ABR = {90, 114, 250, 24, 0}; /* AA button */
+static TRect ENR = {90, 146, 270, 24, 0}; /* name entry */
 static int SPOP_X = 0, SPOP_Y = 0, SPOP_W = 0, SPOP_ROWH = 20, SPOP_N = 0;
 
 /* 4K display preset body (prototype near SAVE_SIZES: used earlier by
@@ -4014,17 +4042,30 @@ static void save_entry_text(Display *d, GC gc, XFontStruct *fs) {
            ui_text_width(s + start, len - start, 0) > ENR.w - 10) start++;
     ui_draw_text(d, SPIX, gc, ENR.x + 5, ENR.y + 17,
                s + start, len - start, COL_TXT, 0);
-    if (SAVE_FOCUS) {
+    if (SAVE_FOCUS == 1) {
         int tw = ui_text_width(s + start, len - start, 0);
         XDrawLine(d, SPIX, gc, ENR.x + 5 + tw + 1, ENR.y + 5,
                   ENR.x + 5 + tw + 1, ENR.y + 19);
     }
 }
 
+/* Draw a small numeric box (custom W/H) with caret when focused. */
+static void save_num_text(Display *d, GC gc, XFontStruct *fs, TRect *r,
+                          const char *s, int focused) {
+    if (!fs) return;
+    ui_draw_text(d, SPIX, gc, r->x + 5, r->y + 17,
+                 s, (int)strlen(s), COL_TXT, 0);
+    if (focused) {
+        int tw = ui_text_width(s, (int)strlen(s), 0);
+        XDrawLine(d, SPIX, gc, r->x + 5 + tw + 1, r->y + 5,
+                  r->x + 5 + tw + 1, r->y + 19);
+    }
+}
+
 /* Open option dropdown under the size (which=1) or AA (which=2) button. */
 static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
     if (!SAVE_POP || !fs) return;
-    int n = (SAVE_POP == 1) ? 6 : 5;
+    int n = (SAVE_POP == 1) ? 7 : 5;
     int bx = (SAVE_POP == 1) ? SBR.x : ABR.x;
     int by = (SAVE_POP == 1) ? SBR.y + SBR.h : ABR.y + ABR.h;
     SPOP_X = bx; SPOP_Y = by; SPOP_W = SBR.w; SPOP_N = n;
@@ -4043,6 +4084,7 @@ static void save_pop_paint(Display *d, GC gc, XFontStruct *fs) {
                 save_4k_display(&dw, &dh);
                 snprintf(lb, sizeof lb, tr("d.disp4k"), dw, dh);
             }
+            else if (i == 6) snprintf(lb, sizeof lb, "%s", tr("d.customrow"));
             else save_preset_label(lb, sizeof lb, (size_t)(i - 1));
         } else {
             if (i == 0) snprintf(lb, sizeof lb, tr("d.asview"), AA);
@@ -4062,8 +4104,14 @@ static int save_pop_pick(int px, int py) {
     int i = (py - SPOP_Y) / SPOP_ROWH;
     if (i < 0 || i >= SPOP_N) return 0;
     if (SAVE_POP == 1) {
-        if (i == 0) { int dw, dh; save_4k_display(&dw, &dh); SAVE_W = dw; SAVE_H = dh; }
-        else { SAVE_W = SAVE_SIZES[i - 1].w; SAVE_H = SAVE_SIZES[i - 1].h; }
+        if (i == 6) { /* Custom: focus the width box (values stay until edited) */
+            save_custom_sync();
+            SAVE_FOCUS = 2;
+        } else {
+            save_custom_commit();
+            if (i == 0) { int dw, dh; save_4k_display(&dw, &dh); SAVE_W = dw; SAVE_H = dh; }
+            else { SAVE_W = SAVE_SIZES[i - 1].w; SAVE_H = SAVE_SIZES[i - 1].h; }
+        }
     } else {
         SAVE_AA = (i == 0) ? AA : (i == 1) ? 1 : 1 << i;
     }
@@ -4127,7 +4175,7 @@ static void paint_save_dialog(void) {
             snprintf(l2, sizeof l2, tr("d.pct"), pct);
             ui_draw_text(d, SPIX, gc, 12, 114, l2, (int)strlen(l2), 0x000000, 0);
         }
-        SB[0].x = SD_W / 2 - 30; SB[0].y = 216;
+        SB[0].x = SD_W / 2 - 30; SB[0].y = 248;
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
         SB[1].w = 0;
         SB[2].w = 0;
@@ -4140,7 +4188,7 @@ static void paint_save_dialog(void) {
             snprintf(l2, sizeof l2, "%.110s", SAVE_MSG);
             ui_draw_text(d, SPIX, gc, 12, 84, l2, (int)strlen(l2), 0x000000, 0);
         }
-        SB[0].x = SD_W / 2 - 30; SB[0].y = 216;
+        SB[0].x = SD_W / 2 - 30; SB[0].y = 248;
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_CLOSE;
         SB[1].w = 0;
         SB[2].w = 0;
@@ -4160,35 +4208,45 @@ static void paint_save_dialog(void) {
             save_size_label(lb, sizeof lb);
             save_button(d, gc, fs, &SBR, lb);
             {
+                char twxh[40];
+                snprintf(twxh, sizeof twxh, "%s", tr("d.wxh"));
+                ui_draw_text(d, SPIX, gc, 12, 99, twxh, (int)strlen(twxh), 0x000000, 0);
+            }
+            save_button(d, gc, fs, &WXR, NULL);
+            save_num_text(d, gc, fs, &WXR, SAVE_W_TXT, SAVE_FOCUS == 2);
+            ui_draw_text(d, SPIX, gc, 164, 99, "x", 1, 0x000000, 0);
+            save_button(d, gc, fs, &HXR, NULL);
+            save_num_text(d, gc, fs, &HXR, SAVE_H_TXT, SAVE_FOCUS == 3);
+            {
                 char taa[32];
                 snprintf(taa, sizeof taa, "%s", tr("d.aa"));
-                ui_draw_text(d, SPIX, gc, 12, 99, taa, (int)strlen(taa), 0x000000, 0);
+                ui_draw_text(d, SPIX, gc, 12, 131, taa, (int)strlen(taa), 0x000000, 0);
             }
             save_aa_label(lb, sizeof lb);
             save_button(d, gc, fs, &ABR, lb);
             {
                 char tfile[32];
                 snprintf(tfile, sizeof tfile, "%s", tr("d.file"));
-                ui_draw_text(d, SPIX, gc, 12, 131, tfile, (int)strlen(tfile), 0x000000, 0);
+                ui_draw_text(d, SPIX, gc, 12, 163, tfile, (int)strlen(tfile), 0x000000, 0);
             }
             save_button(d, gc, fs, &ENR, NULL);
             save_entry_text(d, gc, fs);
-            SB[2].x = 368; SB[2].y = 114;
+            SB[2].x = 368; SB[2].y = 146;
             SB[2].w = 80; SB[2].h = 24; SB[2].id = SS_BROWSE;
             save_dlg_button(d, gc, fs, &SB[2], tr("d.browse"), 0);
             snprintf(info, sizeof info, tr("d.info"),
                      SAVE_W, SAVE_H, SAVE_AA, mp);
-            ui_draw_text(d, SPIX, gc, 12, 168, info, (int)strlen(info), 0x000000, 0);
+            ui_draw_text(d, SPIX, gc, 12, 200, info, (int)strlen(info), 0x000000, 0);
             {
                 char dh[64];
                 snprintf(dh, sizeof dh, "%s", tr("d.hint"));
-                ui_draw_text(d, SPIX, gc, 12, 188, dh, (int)strlen(dh), 0x000000, 0);
+                ui_draw_text(d, SPIX, gc, 12, 220, dh, (int)strlen(dh), 0x000000, 0);
             }
         }
         save_pop_paint(d, gc, fs); /* dropdown on top */
-        SB[0].x = 90; SB[0].y = 220;
+        SB[0].x = 90; SB[0].y = 252;
         SB[0].w = 60; SB[0].h = 26; SB[0].id = SS_GO;
-        SB[1].x = 370; SB[1].y = 220;
+        SB[1].x = 370; SB[1].y = 252;
         SB[1].w = 66; SB[1].h = 26; SB[1].id = SS_CLOSE;
         save_dlg_button(d, gc, fs, &SB[0], tr("d.save"), 1);
         save_dlg_button(d, gc, fs, &SB[1], tr("b.cancel"), 0);
@@ -4313,7 +4371,10 @@ static void save_event(XEvent *e) {
         /* options phase */
         if (SAVE_POP && save_pop_pick(px, py)) { paint_save_dialog(); return; }
         SAVE_POP = 0;
+        if (SAVE_FOCUS >= 2) save_custom_commit();
         if (save_btn_hit(&SBR, px, py)) { SAVE_POP = 1; SAVE_FOCUS = 0; }
+        else if (save_btn_hit(&WXR, px, py)) { SAVE_FOCUS = 2; }
+        else if (save_btn_hit(&HXR, px, py)) { SAVE_FOCUS = 3; }
         else if (save_btn_hit(&ABR, px, py)) { SAVE_POP = 2; SAVE_FOCUS = 0; }
         else if (save_btn_hit(&ENR, px, py)) { SAVE_FOCUS = 1; }
         else if (save_btn_hit(&SB[0], px, py)) { do_save_go(); return; }
@@ -4337,7 +4398,20 @@ static void save_event(XEvent *e) {
             } else {
                 close_save_dialog();
             }
-        } else if (!SAVE_RUN && !SAVE_MSG[0] && SAVE_FOCUS) {
+        } else if (!SAVE_RUN && !SAVE_MSG[0] && (SAVE_FOCUS == 2 || SAVE_FOCUS == 3)) {
+            char *buf = (SAVE_FOCUS == 2) ? SAVE_W_TXT : SAVE_H_TXT;
+            if (k == XK_Return || k == XK_KP_Enter || k == XK_Tab) {
+                save_custom_commit();
+                SAVE_FOCUS = (SAVE_FOCUS == 2) ? 3 : 1;
+            } else if (k == XK_BackSpace) {
+                size_t L = strlen(buf);
+                if (L) buf[L - 1] = 0;
+            } else if (n == 1 && buf[0] >= '0' && buf[0] <= '9') {
+                size_t L = strlen(buf);
+                if (L + 1 < sizeof SAVE_W_TXT) { buf[L] = buf[0]; buf[L + 1] = 0; }
+            }
+            paint_save_dialog();
+        } else if (!SAVE_RUN && !SAVE_MSG[0] && SAVE_FOCUS == 1) {
             if (k == XK_Return || k == XK_KP_Enter) {
                 do_save_go();
             } else if (k == XK_BackSpace) {
