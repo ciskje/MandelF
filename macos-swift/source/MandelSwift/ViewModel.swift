@@ -23,6 +23,9 @@ public enum EngineSel: Hashable {
     @Published var jcx = Spec.defaultJcx
     @Published var jcy = Spec.defaultJcy
     @Published var language = "auto" // SPEC §5.13 (observed: submenu checkmark)
+    @Published var customW = 0 // last custom export width (persisted; 0 = never used)
+    @Published var customH = 0 // last custom export height
+    @Published private(set) var frameIndex = -1 // screenshot frame guide selection (-1 = off)
     // View (SPEC §2.2: scale = complex WIDTH)
     @Published var centerX = Spec.homeX
     @Published var centerY = Spec.homeY
@@ -55,6 +58,7 @@ public enum EngineSel: Hashable {
         julia = s.julia; jcx = s.jcx; jcy = s.jcy
         gpuChoice = s.gpu
         language = s.language
+        customW = s.customW; customH = s.customH
         L10n.set(s.language) // SPEC §5.13: auto = system language when EFIGS
         AppLog.shared.add("settings loaded")
         if s.engine == "Gpu" {
@@ -69,6 +73,7 @@ public enum EngineSel: Hashable {
         s.gpu = gpuChoice; s.single = !useDouble
         s.julia = julia; s.jcx = jcx; s.jcy = jcy
         s.language = language
+        s.customW = customW; s.customH = customH
         Store.save(s)
     }
 
@@ -76,6 +81,50 @@ public enum EngineSel: Hashable {
     func setLanguage(_ c: String) {
         language = (c == "auto" || L10n.codes.contains(c)) ? c : "auto"
         L10n.set(language)
+        saveSettings()
+    }
+
+    /// Export size choices shared by the export sheet and the View
+    /// screenshot-frame guide. The last entry is the Custom sentinel
+    /// (0x0): `frameSize` resolves it to the remembered custom size.
+    var exportSizes: [(String, Int, Int)] {
+        let screen = NSScreen.main?.frame.size ?? NSSize(width: 16, height: 9)
+        let (dw, dh) = Spec.display4K(screenW: screen.width, screenH: screen.height)
+        return [(String(format: L10n.tr("ex.current"), dw, dh), dw, dh),
+                ("Full HD 1920×1080", 1920, 1080),
+                ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
+                ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
+                ("Motorola Edge 50 Fusion 1080×2400", 1080, 2400),
+                ("Motorola Edge 70 Pro 1272×2772", 1272, 2772),
+                ("OnePlus 8 Pro 1440×3168", 1440, 3168),
+                ("OnePlus 5 1080×1920", 1080, 1920),
+                (L10n.tr("ex.custom"), 0, 0)]
+    }
+
+    /// Current screenshot-frame size, or nil when off. The Custom entry
+    /// resolves to the remembered custom size, else the current view size.
+    var frameSize: (Int, Int)? {
+        let sizes = exportSizes
+        guard sizes.indices.contains(frameIndex) else { return nil }
+        let s = sizes[frameIndex]
+        if s.1 == 0, s.2 == 0 {
+            if Spec.validExportSize(customW), Spec.validExportSize(customH) {
+                return (customW, customH)
+            }
+            return (max(Spec.exportMin, Int(viewW)), max(240, Int(viewH)))
+        }
+        return (s.1, s.2)
+    }
+
+    func setFrame(index: Int) {
+        frameIndex = exportSizes.indices.contains(index) ? index : -1
+    }
+
+    /// Persist the last custom export size (written immediately so it
+    /// survives even if the app is quit during the render).
+    func rememberCustomSize(w: Int, h: Int) {
+        guard Spec.validExportSize(w), Spec.validExportSize(h) else { return }
+        customW = w; customH = h
         saveSettings()
     }
 

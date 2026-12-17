@@ -15,6 +15,8 @@ public struct AppSettings: Codable {
     public var winX = 0, winY = 0, winW = 0, winH = 0
     public var maximized = false
     public var language = "auto" // SPEC §5.13: auto = system UI language when EFIGS, else en
+    public var customW = 0 // last custom export width (0 = never used)
+    public var customH = 0 // last custom export height
 
     enum CodingKeys: String, CodingKey {
         case iterAuto = "IterAuto", maxIter = "MaxIter", palette = "Palette"
@@ -22,6 +24,7 @@ public struct AppSettings: Codable {
         case single = "Single", julia = "Julia", jcx = "Jcx", jcy = "Jcy"
         case winX = "WinX", winY = "WinY", winW = "WinW", winH = "WinH"
         case maximized = "Maximized", language = "Language"
+        case customW = "CustomW", customH = "CustomH"
     }
 
     public init() {}
@@ -53,6 +56,9 @@ public enum Store {
         if !L10n.codes.contains(s.language) && s.language != "auto" {
             s.language = "auto"
         }
+        if !Spec.validExportSize(s.customW) || !Spec.validExportSize(s.customH) {
+            s.customW = 0; s.customH = 0
+        }
         return s
     }
 
@@ -60,6 +66,9 @@ public enum Store {
     public static func save(_ s: AppSettings) {
         var s = s
         s.maxIter = Spec.clampIter(s.maxIter)
+        if !Spec.validExportSize(s.customW) || !Spec.validExportSize(s.customH) {
+            s.customW = 0; s.customH = 0
+        }
         do {
             try FileManager.default.createDirectory(at: dir,
                                                     withIntermediateDirectories: true)

@@ -15,6 +15,7 @@ struct FractalView: NSViewRepresentable {
     func updateNSView(_ v: FractalNSView, context: Context) {
         v.model = model
         v.show(model.image)
+        v.needsDisplay = true // screenshot frame guide may have changed
     }
 }
 
@@ -50,6 +51,28 @@ final class FractalNSView: NSView {
     func show(_ img: NSImage?) {
         guard iv.image !== img else { return }
         iv.image = img
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let model, let frame = model.frameSize,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let aspect = CGFloat(frame.1) / CGFloat(frame.0)
+        var r = bounds
+        if r.height > r.width * aspect {
+            let h = r.width * aspect
+            r.origin.y += (r.height - h) / 2
+            r.size.height = h
+        } else {
+            let w = r.height / aspect
+            r.origin.x += (r.width - w) / 2
+            r.size.width = w
+        }
+        let path = NSBezierPath(rect: r.insetBy(dx: 0.75, dy: 0.75))
+        path.setLineDash([6, 4], count: 2)
+        NSColor.white.setStroke()
+        path.lineWidth = 1.5
+        path.stroke()
     }
 
     private func topPoint(_ p: NSPoint) -> CGPoint {

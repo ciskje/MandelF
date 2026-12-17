@@ -60,6 +60,17 @@ struct MandelApp: App {
                     .keyboardShortcut("j", modifiers: .command)
                 Button(L10n.tr("menu.aspect")) { model.matchScreenAspect() }
                     .keyboardShortcut("t", modifiers: .command)
+                Menu(L10n.tr("menu.frame")) {
+                    Button((model.frameIndex < 0 ? "✓ " : "") + L10n.tr("menu.frameoff")) {
+                        model.setFrame(index: -1)
+                    }
+                    Divider()
+                    ForEach(Array(zip(model.exportSizes.indices, model.exportSizes)), id: \.0) { idx, size in
+                        Button((model.frameIndex == idx ? "✓ " : "") + size.0) {
+                            model.setFrame(index: idx)
+                        }
+                    }
+                }
                 Divider()
                 Button(L10n.tr("menu.savefav")) { model.saveFavorite() }
                     .keyboardShortcut("d", modifiers: .command)

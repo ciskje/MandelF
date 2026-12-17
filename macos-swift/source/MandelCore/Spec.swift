@@ -33,6 +33,12 @@ public enum Spec {
         }
         return (max(1, Int((long * screenW / max(screenH, 1)).rounded())), display4KLong)
     }
+
+    /// Strict custom export bounds (320...16384 px per side, SPEC §6.2).
+    public static func validExportSize(_ v: Int) -> Bool {
+        (exportMin ... exportMax).contains(v)
+    }
+
     public static let videoFrames = [60, 120, 240, 480]
     public static let videoFps = [24, 30, 60]
     public static let backFrames = 120

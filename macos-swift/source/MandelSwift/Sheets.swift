@@ -10,26 +10,22 @@ struct ExportSheet: View {
     @State private var preset = 3
     @State private var customW = "3840"
     @State private var customH = "2160"
+    @State private var seedingCustom = false
+    @State private var seededCustom = false
     @State private var aaSel = 0 // 0 = As view, 1..4 = 1x..8x
     @State private var useDouble = true
     @State private var progress = ""
     @State private var working = false
     @State private var cancel = Locked(false)
 
-    /// Preset 0 is 4K at the live screen aspect (wallpaper-ready),
-    /// e.g. "Schermo 4K (3840×2400)" on a 16:10 Mac.
-    var presets: [(String, Int, Int)] {
-        let screen = NSScreen.main?.frame.size ?? NSSize(width: 16, height: 9)
-        let (dw, dh) = Spec.display4K(screenW: screen.width, screenH: screen.height)
-        return [(String(format: L10n.tr("ex.current"), dw, dh), dw, dh),
-                ("Full HD 1920×1080", 1920, 1080),
-                ("2K 2560×1440", 2560, 1440), ("4K 3840×2160", 3840, 2160),
-                ("8K 7680×4320", 7680, 4320), ("Double 4K 7680×2160", 7680, 2160),
-                (L10n.tr("ex.custom"), 0, 0)]
-    }
+    /// Shared with the View screenshot-frame guide (`model.exportSizes`):
+    /// preset 0 is 4K at the live screen aspect, the last entry is Custom.
+    var presets: [(String, Int, Int)] { model.exportSizes }
+
+    var customPreset: Int { presets.count - 1 }
 
     var size: (Int, Int)? {
-        if preset == 6 {
+        if preset == customPreset {
             guard let w = Int(customW), let h = Int(customH),
                   (Spec.exportMin ... Spec.exportMax).contains(w),
                   (Spec.exportMin ... Spec.exportMax).contains(h)
@@ -53,8 +49,8 @@ struct ExportSheet: View {
                 Text("×")
                 TextField("H", text: $customH).frame(width: 80)
             }
-            .onChange(of: customW) { _, _ in if preset != 6 { preset = 6 } }
-            .onChange(of: customH) { _, _ in if preset != 6 { preset = 6 } }
+            .onChange(of: customW) { _, _ in if !seedingCustom, preset != customPreset { preset = customPreset } }
+            .onChange(of: customH) { _, _ in if !seedingCustom, preset != customPreset { preset = customPreset } }
             if size == nil {
                 Text(L10n.tr("ex.custommsg"))
                     .foregroundStyle(.red).font(.caption)
@@ -85,10 +81,24 @@ struct ExportSheet: View {
         }
         .padding()
         .frame(width: 420)
+        .onAppear { seedCustomFields() }
+    }
+
+    /// Prefill the custom boxes from the remembered size (settings),
+    /// without the seeding assignments counting as user typing.
+    private func seedCustomFields() {
+        guard !seededCustom else { return }
+        seededCustom = true
+        guard Spec.validExportSize(model.customW), Spec.validExportSize(model.customH) else { return }
+        seedingCustom = true
+        customW = String(model.customW)
+        customH = String(model.customH)
+        seedingCustom = false
     }
 
     private func start() {
         guard let (w, h) = size else { return }
+        if preset == customPreset { model.rememberCustomSize(w: w, h: h) }
         working = true
         let base = String(format: L10n.tr("ex.rendering"), w, h, aa)
         progress = base
