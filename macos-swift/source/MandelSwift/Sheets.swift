@@ -24,6 +24,19 @@ struct ExportSheet: View {
 
     var customPreset: Int { presets.count - 1 }
 
+    // The W/H fields always show the resolved size: with a fixed preset
+    // they display (and are overridden by) that preset's dimensions;
+    // typing switches to Custom and edits the underlying custom values.
+    private var customWBinding: Binding<String> {
+        Binding(get: { preset == customPreset ? customW : String(presets[preset].1) },
+                set: { customW = $0 })
+    }
+
+    private var customHBinding: Binding<String> {
+        Binding(get: { preset == customPreset ? customH : String(presets[preset].2) },
+                set: { customH = $0 })
+    }
+
     var size: (Int, Int)? {
         if preset == customPreset {
             guard let w = Int(customW), let h = Int(customH),
@@ -45,9 +58,9 @@ struct ExportSheet: View {
                 }
             }
             HStack {
-                TextField("W", text: $customW).frame(width: 80)
+                TextField("W", text: customWBinding).frame(width: 80)
                 Text("×")
-                TextField("H", text: $customH).frame(width: 80)
+                TextField("H", text: customHBinding).frame(width: 80)
             }
             .onChange(of: customW) { _, _ in if !seedingCustom, preset != customPreset { preset = customPreset } }
             .onChange(of: customH) { _, _ in if !seedingCustom, preset != customPreset { preset = customPreset } }
