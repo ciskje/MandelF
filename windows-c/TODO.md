@@ -1,4 +1,5 @@
 ﻿# TODO — MandelC
+- [x] v7.11.1: screenshot frame survives engine switch (redraw guide after every DirectX Present; repaint on ApplyEngineVisibility) — completed (build 0 warnings, harness-verified, installer verified clean, bump + CHANGELOG + release)
 - [x] v7.11.0: remembered custom screenshot size (CustomW/CustomH) + portrait phone presets + View screenshot-frame guide — completed (build 0 warnings, harness-verified persist/frame, installer verified clean, bump + CHANGELOG + release)
 - [x] screenshot custom W×H always editable (ExportForm: fields enabled in every preset, typing switches to Custom) — completed (build 0 warnings; GUI smoke: typed 1234×777 in the Screenshot dialog, preset switched to Custom, generated real PNG 1234×777; bumped to v7.10.0)
 - [x] v7.9.1: fix drag previews never starting after ~24.9 days uptime (32-bit TickCount wrap) + verify with scripted drags — completed (build 0 warnings, smoke GUI v7.9.1, installer verified clean, bump + CHANGELOG + release)

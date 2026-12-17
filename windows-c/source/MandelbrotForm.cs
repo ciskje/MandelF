@@ -264,6 +264,9 @@ public partial class MandelbrotForm : Form
             _dxDirty = true;
         else
             RenderAsync();
+        // Repaint the frame guide over whichever surface just became visible.
+        pictureBox.Invalidate();
+        dxPanel.Invalidate();
     }
 
     private void DxTimer_Tick(object? sender, EventArgs e)
@@ -277,6 +280,13 @@ public partial class MandelbrotForm : Form
             if (!_dxDirty) return;
             _dxDirty = false;
             DxMandelbrot.Render(_centerX, _centerY, _scale, dxPanel.Width, dxPanel.Height, MaxIter, AaFactor, ActivePalette, _jcx, _jcy, _julia);
+            // The swapchain Present just overwrote the panel surface, erasing
+            // any GDI overlay: redraw the frame guide on top of the new frame.
+            if (_frameW > 0 && _frameH > 0)
+            {
+                using var g = dxPanel.CreateGraphics();
+                DrawFrameGuide(g, dxPanel.ClientRectangle);
+            }
             UpdateDxStatus();
         }
         catch (Exception ex)
@@ -598,8 +608,13 @@ public partial class MandelbrotForm : Form
 
     private void Frame_Paint(object? sender, PaintEventArgs e)
     {
-        if (_frameW <= 0 || _frameH <= 0 || sender is not Control ctl) return;
-        var area = ctl.ClientRectangle;
+        if (sender is Control ctl)
+            DrawFrameGuide(e.Graphics, ctl.ClientRectangle);
+    }
+
+    private void DrawFrameGuide(Graphics g, Rectangle area)
+    {
+        if (_frameW <= 0 || _frameH <= 0) return;
         if (area.Width <= 0 || area.Height <= 0) return;
         double aspect = (double)_frameH / _frameW;
         int rw = area.Width;
@@ -609,7 +624,7 @@ public partial class MandelbrotForm : Form
         int y = area.Y + (area.Height - rh) / 2;
         using var pen = new Pen(Color.White, 1.5f)
         { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
-        e.Graphics.DrawRectangle(pen, x, y, Math.Max(0, rw - 1), Math.Max(0, rh - 1));
+        g.DrawRectangle(pen, x, y, Math.Max(0, rw - 1), Math.Max(0, rh - 1));
     }
 
     private void UpdateHistoryMenu()

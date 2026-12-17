@@ -4,6 +4,12 @@ Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
 `AGENTS.md`. The version is shown in the window title. Entries are grouped
 by minor series below, newest first.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
+- **v7.11.1** — Fixed the screenshot frame disappearing with the DirectX
+  engine: the swapchain `Present` overwrote the GDI overlay drawn in
+  `Paint`. The guide is now redrawn right after every `Present`, and both
+  panels are invalidated on engine switch. Same `X.Y.Z` behavior otherwise.
+  Files: `MandelbrotForm.cs`, `AppVersion.cs`, `.csproj`, `TODO.md`,
+  `CHANGELOG.md`, `README.md`.
 - **v7.11.0** — Screenshot sizes remembered and framed: the last custom
   W×H is persisted in settings and prefills the export boxes; portrait
   phone presets (Motorola Edge 50 Fusion 1080×2400, Edge 70 Pro

@@ -45,9 +45,9 @@ Interactive Mandelbrot set viewer built with C# / WinForms (.NET 8, Windows only
 
 ## Download
 
-Download the Windows installer (v7.11.0:
-`MandelF-Setup-7.11.0-win-x64.exe`, ~50 MB, no .NET installation required) from the
-[v7.11.0 release](https://github.com/ciskje/MandelF/releases/tag/windows-c-v7.11.0):
+Download the Windows installer (v7.11.1:
+`MandelF-Setup-7.11.1-win-x64.exe`, ~50 MB, no .NET installation required) from the
+[v7.11.1 release](https://github.com/ciskje/MandelF/releases/tag/windows-c-v7.11.1):
 it installs to Program Files with Start-menu shortcuts and an uninstaller.
 
 ## Build & Run
