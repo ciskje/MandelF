@@ -4233,6 +4233,7 @@ static int save_pop_pick(int px, int py) {
             save_custom_commit();
             if (i == 0) { int dw, dh; save_4k_display(&dw, &dh); SAVE_W = dw; SAVE_H = dh; }
             else { SAVE_W = SAVE_SIZES[i - 1].w; SAVE_H = SAVE_SIZES[i - 1].h; }
+            save_custom_sync(); /* boxes mirror the picked preset */
         }
     } else {
         SAVE_AA = (i == 0) ? AA : (i == 1) ? 1 : 1 << i;
