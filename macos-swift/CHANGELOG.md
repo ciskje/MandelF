@@ -1,5 +1,23 @@
 # CHANGELOG — macos-swift
 
+## v7.11.0
+
+- Catch-up to windows-c 7.11.0: export sheet always shows editable W×H
+  fields in every preset (typing switches to Custom, strict 320...16384
+  validation), remembers the last custom size (`CustomW`/`CustomH` in
+  settings, seeded into the fields), adds portrait phone presets (Motorola
+  Edge 50 Fusion 1080×2400, Motorola Edge 70 Pro 1272×2772, OnePlus 8 Pro
+  1440×3168, OnePlus 5 1080×1920), and W/H fields mirror the resolved
+  preset size (7.11.1 parity).
+- View menu gains the Screenshot frame submenu (Off + export presets,
+  dashed guide drawn inside the image view; Custom uses the remembered
+  size).
+- Export preset 0 label aligned across environments: "Screen Proportions"
+  (already renamed in 7.9.1).
+- Build number auto-increments at each packaging run (X.Y.Z.B scheme);
+  About/log show the full version with build.
+- Verified: pending Mac build.
+
 ## v7.9.2
 
 - Trackpad zoom fix: precise (continuous) scroll deltas scale the zoom

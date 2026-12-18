@@ -24,6 +24,6 @@ fallback CPU. See `..\generic-python\source\mandelbrot\engine.py`.
 ## Publish
 
 Via `..\generic-python\packaging\build_app.py` (PyInstaller one-dir,
-win64 zip). Copy the deliverable to `dist\` as
-`MandelF-python-X.Y.Z-win64.zip`; keep the last 2. Tag
-`windows-python-vX.Y.Z` (this env) on release.
+win64 zip, auto-stamped build number `X.Y.Z.B` inside the app). Copy the
+deliverable to `dist\` as `MandelF-python-X.Y.Z-win64.zip`; keep the last
+2. Tag `windows-python-vX.Y.Z.B` (this env) on release.

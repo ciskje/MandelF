@@ -45,7 +45,8 @@ packaging/make-app-dmg.sh <version>   # .app bundle + ad-hoc sign + DMG in dist/
 - `source/SelfCheck/` — runnable SPEC assertions.
 - `packaging/` — `Info.plist` + `make-app-dmg.sh`.
 - `screenshots/` — README images (regenerable via `--shot`).
-- `dist/` — `MandelF-swift-X.Y.Z-arm64.dmg` (drag into Applications).
+- `dist/` — `MandelF-swift-X.Y.Z-arm64.dmg` (drag into Applications; build
+  number stamped inside the app).
   Ad-hoc signed; Apple Developer ID needed for notarized distribution.
 - Settings/zones: `~/Library/Application Support/source/`
   (`zone/` subfolder for favorites).

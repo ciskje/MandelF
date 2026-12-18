@@ -42,7 +42,7 @@ full set, H.264 via ffmpeg or kept PNG sequence).
 
 Headless render at 1280×720 for comparison (no window chrome in file
 output): ![initial view](screenshots/main-window.png)
-In the app, `s` opens a single Save image dialog: size dropdown (4K display,
+In the app, `s` opens a single Save image dialog: size dropdown (Screen Proportions,
 Laptop 1366×768, Full HD, 2K QHD, 4K UHD, Double 4K 7680×2160),
 AA dropdown (Come vista, 1x/2x/4x/8x) and an editable file name box
 (prefilled `mandelf-{w}x{h}-aa{k}x-{hash}.png`, format from the extension,

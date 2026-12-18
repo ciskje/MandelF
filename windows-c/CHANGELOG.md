@@ -1,8 +1,8 @@
 ﻿# CHANGELOG — MandelC
 
-Versioning `X.Y.Z` (if `Z` is 0, short notation `X.Y`). Bump rules in
-`AGENTS.md`. The version is shown in the window title. Entries are grouped
-by minor series below, newest first.
+Versioning `X.Y.Z.B` (if `Z` is 0, short notation `X.Y`; `B` counts
+compilations, see root `AGENTS.md`). The window title shows `X.Y[.Z]`.
+Entries are grouped by minor series below, newest first.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
 - **v7.11.4** — Enabling the screenshot frame while already in DirectX now
   shows it immediately: `SetFrame` marks `_dxDirty` so the next timer tick

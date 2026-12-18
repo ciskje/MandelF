@@ -16,13 +16,15 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 
 ## Versioning
 
-- `7.9.2` (lockstep, see root AGENTS.md). Single source:
+- `7.11.0` (lockstep, see root AGENTS.md). Single source:
   `source/MandelCore/AppVersion.swift`.
-- Tag `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg` (`.app` bundle +
-  Applications symlink, ad-hoc signed; Apple Developer ID needed for
-  notarized distribution).
+- Tag `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg` (build
+  stamped inside the app; `.app` bundle + Applications symlink, ad-hoc
+  signed; Apple Developer ID needed for notarized distribution). Pre-scheme
+  3-part tags read as build 0.
 - Publish: `packaging/make-app-dmg.sh <version>` (release build on SSD
-  scratch, bundle, sign, DMG).
+  scratch, bundle, sign, DMG; auto-increments the build number and stamps
+  `AppVersion.build`).
 
 ## Scope notes (v0.3.0)
 

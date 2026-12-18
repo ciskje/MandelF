@@ -100,7 +100,7 @@ dotnet publish "source\MandelbrotViewer.csproj" -c Release -r win-x64 --self-con
   (version, asset name, size) plus the SPECS.md release line.
 - Release order that works: bump (`AppVersion.cs` + `.csproj` + `CHANGELOG.md`)
   → `dotnet build` 0/0 → smoke checklist → `setup.bat` → silent test-install
-  content check → commit + push → tag `windows-c-vX.Y.Z` → push tag →
+  content check → commit + push → tag `windows-c-vX.Y.Z.B` → push tag →
   GitHub Release with the `dist\` asset. The tag must point at the pushed
   commit; the binary is built from the same tree (docs-only diffs after the
   build do not change it).

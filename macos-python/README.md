@@ -18,4 +18,5 @@ See `../generic-python/AGENTS.md` and `macos-python/AGENTS.md`.
 
 Built with `../generic-python/packaging/build_app.py`
 (PyInstaller one-dir, `.app` + DMG with /Applications symlink).
-Deliverable: `dist/MandelF-python-X.Y.Z-arm64.dmg` (keep the last 2).
+Deliverable: `dist/MandelF-python-X.Y.Z-arm64.dmg` (keep the last 2;
+`build_app.py` auto-stamps the build number `B` inside the app).

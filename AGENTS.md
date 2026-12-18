@@ -116,9 +116,12 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.1` on
+- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.2` on
   generic-python, `7.9.2` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
+  macos-swift source is 7.11.0 and macos-python shares the generic-python
+  source (7.11.2); both are built locally on this Mac with release pending
+  (latest tags/DMGs are still 7.9.2).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
@@ -127,19 +130,24 @@ intents the code does not have).
 
 One channel per environment, tags always carry the environment prefix:
 
-- `windows-c`: tag `windows-c-vX.Y.Z` + `MandelF-Setup-X.Y.Z-win-x64.exe`
-  (Inno Setup, per-machine install). Command in `windows-c/AGENTS.md`.
-- `macos-swift`: tag `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg`
-  (`.app` bundle + Applications symlink, ad-hoc signed). Command in `macos-swift/AGENTS.md`.
-- `windows-python`: tag `windows-python-vX.Y.Z` + `MandelF-python-X.Y.Z-win64.zip`.
-  Command in `windows-python/AGENTS.md`.
-- `macos-python`: tag `macos-python-vX.Y.Z` + `MandelF-python-X.Y.Z-arm64.dmg`.
-  Command in `macos-python/AGENTS.md`.
-- `linux-c`: tag `linux-c-vX.Y.Z` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`.
-  Command in `linux-c/AGENTS.md`.
+- `windows-c`: tag `windows-c-vX.Y.Z.B` + `MandelF-Setup-X.Y.Z.B-win-x64.exe`
+  when B > 0 (build 0 strips `.B`, so `MandelF-Setup-X.Y.Z-win-x64.exe`);
+  Inno Setup, per-machine install. Command in `windows-c/AGENTS.md`.
+- `macos-swift`: tag `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg`
+  (build stamped inside the app; `.app` bundle + Applications symlink,
+  ad-hoc signed). Command in `macos-swift/AGENTS.md`.
+- `windows-python`: tag `windows-python-vX.Y.Z.B` + `MandelF-python-X.Y.Z-win64.zip`
+  (build stamped inside the app). Command in `windows-python/AGENTS.md`.
+- `macos-python`: tag `macos-python-vX.Y.Z.B` + `MandelF-python-X.Y.Z-arm64.dmg`
+  (build stamped inside the app). Command in `macos-python/AGENTS.md`.
+- `linux-c`: tag `linux-c-vX.Y.Z.B` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`
+  (build stamped inside `mandelf`). Command in `linux-c/AGENTS.md`
+  (pre-scheme 3-part tags/artifacts are read as build 0, see the
+  grandfather clause above).
 - Every version bump is published (tag + release with artifact), otherwise
   Latest lags behind the code. Keep the **last 2 releases per environment**.
-  Release title is `{env} vX.Y.Z` (the tag with a space instead of the dash).
+  Release title is `{env} vX.Y.Z.B` (the tag with a space instead of the
+  dash; pre-scheme 3-part tags keep `X.Y.Z`).
 - Release notes **always in English**.
 
 ## "Generate the application" (build for the current environment)
@@ -226,8 +234,8 @@ window, and command-line diagnostics/benchmarks.
 
 Project-level settings: `OutputType=WinExe`, `Nullable=enable`,
 `ImplicitUsings=enable`, `InvariantGlobalization=true`, version `X.Y.Z`
-(lockstep, one number for all environments; UI displays `X.Y` when `Patch==0`,
-else `X.Y.Z`).
+(lockstep, one number for all environments; artifact build `X.Y.Z.B` per
+Versioning below; UI displays `X.Y` when `Patch==0`, else `X.Y.Z`).
 
 ### 1.3 Source file map
 
@@ -242,7 +250,7 @@ MandelbrotViewer/
 │                         accept an optional device/card positional and
 │                         "--csv file"). Applies the embedded app icon to any
 │                         form.
-├── AppVersion.cs         Version constants (Major/Minor/Patch), Full and Display strings.
+├── AppVersion.cs         Version constants (Major/Minor/Patch/Build), Full and Display strings.
 ├── RenderEngine.cs       enum RenderEngine {Cpu, Gpu} +
 │                         RenderEngineInfo.IsAvailable / DisplayName.
 ├── AppLog.cs             In-memory ring of the last 200 timestamped log lines
@@ -938,6 +946,9 @@ as tooltip):
   zone "Save the current view (center, scale, iterations) to a JSON file (Ctrl+S)";
   save image "Save the current image as PNG (Ctrl+Shift+S)"; benchmark
   "Standard benchmark: 8s at high iterations (Ctrl+B)"
+- View items: match aspect "Resize the window to the screen aspect (WYSIWYG
+  framing for 4K export, Ctrl+T)"; screenshot frame "Show the export frame
+  for a size/orientation in the view (framing guide)"
 - Generate: "Generate output from the view: PNG screenshot or MP4 zoom video";
   screenshot "Screenshot at view resolution with optional AA (Ctrl+Shift+E)";
   video "MP4 zoom video with optional AA (Ctrl+Shift+V, requires ffmpeg)";
@@ -951,7 +962,10 @@ as... (Ctrl+Shift+S) | — | Bench&mark... (Ctrl+B) | — | E&xit (platform clos
 
 **View** (inserted at position 1, built in code — dynamic favorites):
 Back (Alt+Left) | Forward (Alt+Right) | — | &Julia mode (Ctrl+J, checkable item,
-checked state persisted) | — | Save favorite zone… (Ctrl+D) | Favorite zones
+checked state persisted) | Match screen aspect (Ctrl+T) | Screenshot frame
+(submenu: Off + the export presets, checkable; draws the dashed framing guide
+over the view at that size/orientation) | — | Save favorite zone… (Ctrl+D) |
+Favorite zones
 (submenu, rebuilt on open: `*.json` files in the zones dir, ordered
 insensitively, `(none)` disabled placeholder) | Delete favorite (submenu,
 same list) | — | &Language (submenu: System default + English, Français,
@@ -1173,13 +1187,20 @@ workload with its own history, like GPU 32-bit vs 64-bit.
 
 ### 6.2 PNG export (`ExportForm`)
 
-- Presets (dropdown, default index 3 = 4K): **4K display** (long side 3840 px
-  at the current screen aspect — wallpaper-ready; replaces the old Current
-  view preset), Full HD 1920×1080, 2K 2560×1440, 4K 3840×2160,
-  8K 7680×4320, Double 4K 7680×2160, **Custom…** (both sides integers
+- Presets (dropdown, default index 3 = 4K): **Screen Proportions** (long side
+  3840 px at the current screen aspect — wallpaper-ready; replaces the old
+  Current view preset), Full HD 1920×1080, 2K 2560×1440, 4K 3840×2160,
+  8K 7680×4320, Double 4K 7680×2160, portrait phone presets (Motorola Edge
+  50 Fusion 1080×2400, Motorola Edge 70 Pro 1272×2772, OnePlus 8 Pro
+  1440×3168, OnePlus 5 1080×1920), **Custom…** (index 10; both sides integers
   **320 ... 16384**, strict validation with the message "Custom dimensions:
-  integers 320…16384 px."). The screenshot entry (Generate menu) opens with
-  preset = 4K display.
+  integers 320…16384 px."). The width/height boxes stay editable in every
+  preset: typing switches the preset to Custom; the last custom size is
+  persisted (`CustomW`/`CustomH`, §7.1; other environments use their own
+  settings keys for the same values) and prefills the boxes. The screenshot
+  entry (Generate menu) opens with preset = Screen Proportions. View →
+  Screenshot frame draws a dashed guide over the view at the selected export
+  size/orientation (Off by default; Custom uses the remembered custom size).
 - AA dropdown: `As view, 1x, 2x, 4x, 8x` (As view = the active view AA);
   **no automatic AA reduction** at high resolutions (on-chip SSAA).
 - Precision radios (32/64) enabled for the GPU engine and CPU only (a GPU
@@ -1280,14 +1301,17 @@ Jcy        double(0.27015)        // Julia constant imaginary
 WinX/WinY/WinW/WinH int (0)       // window bounds
 Maximized  bool  (false)
 Language   string("auto")        // auto = system UI language when EFIGS, else English; en|fr|it|de|es
+CustomW/CustomH int (0)          // last custom export size (0 = never used; valid 320..16384)
 ```
 
 - **Load tolerance**: missing or corrupt file → defaults, no error. Loaded
   `MaxIter` is clamped 50..50000; palette/AA indexes clamped to the dropdown
-  ranges; Julia constants must be finite (else defaults). Saved engine is
+  ranges; Julia constants must be finite (else defaults); `CustomW`/`CustomH`
+  outside 320..16384 are treated as unset (0). Saved engine is
   applied only if the engine is actually available (else CPU).
 - **Save**: on window close, best-effort (exceptions swallowed — never block
-  closing); `MaxIter` clamped 50..50000 before writing.
+  closing); `MaxIter` clamped 50..50000 before writing; `CustomW`/`CustomH`
+  outside 320..16384 are reset to 0 before writing.
 - The current view is never persisted (each launch starts at the full set).
 
 ### 7.2 Zones and favorites

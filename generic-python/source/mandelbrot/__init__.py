@@ -1,10 +1,11 @@
-"""Mandelbrot v7.11.1 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.11.2 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.11.1"
+VERSION = "7.11.2"
 
 HISTORY = (
+    ("7.11.2", "2026-12-18", "Allineamento etichette in tutti gli env: preset export 0 'Screen Proportions' / 'Proporzioni schermo' (era '4K display' / 'Schermo 4K'), parita' macos-swift."),
     ("7.11.1", "2026-12-17", "Dialog export: le caselle WxH riflettono sempre la dimensione risolta del preset selezionato (prima mostravano l'ultimo custom mentre il preset veniva renderizzato); digitando si passa a Custom come prima."),
     ("7.11.0", "2026-12-17", "Screenshot: dimensioni custom ricordate (ultimo WxH tra le sessioni) + preset telefoni in verticale (Edge 50 Fusion 1080x2400, Edge 70 Pro 1272x2772, OnePlus 8 Pro 1440x3168, OnePlus 5 1080x1920) + frame di inquadratura nel menu View (stesse dimensioni/orientamenti del dialog di export, rettangolo tratteggiato sulla vista)."),
     ("7.10.0", "2026-12-10", "Screenshot custom W×H sempre editabile nel dialog di export (campi larghezza×altezza attivi in ogni preset: digitando si passa a Custom; validazione rigorosa 320...16384 con messaggio in dialog; parita' windows-c)."),

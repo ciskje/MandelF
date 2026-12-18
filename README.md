@@ -17,7 +17,8 @@ What is shared: the math, the behavior and the constants — the full
 normative contract lives in `AGENTS.md` §1–§8 (rendering model, CPU/GPU
 engines, main window, benchmark, export, video, settings). UI toolkit, GPU
 API and packaging are per-environment choices; what binds them is the
-intent set, the lockstep version (`X.Y.Z`) and the release process.
+intent set, the lockstep version (`X.Y.Z`, artifact build `X.Y.Z.B`) and
+the release process.
 
 ## Repo scheme
 
@@ -34,10 +35,11 @@ Every environment folder follows the same layout:
 
 Rules: build only for the local platform (`windows-c` builds on Windows,
 `macos-*` on Mac); build outputs (`bin/`, `obj/`, `.build/`, `published/`,
-`dist/`) are gitignored and regenerated; tags carry the env prefix
-(`windows-c-vX.Y.Z`, `macos-swift-vX.Y.Z`,
-`windows-python-vX.Y.Z`, `macos-python-vX.Y.Z`, `linux-c-vX.Y.Z`);
-release notes in English. Details in `AGENTS.md`.
+`dist/`) are gitignored and regenerated; tags carry the env prefix and full
+build number (`windows-c-vX.Y.Z.B`, `macos-swift-vX.Y.Z.B`,
+`windows-python-vX.Y.Z.B`, `macos-python-vX.Y.Z.B`, `linux-c-vX.Y.Z.B`;
+pre-scheme 3-part tags read as build 0); release notes in English. Details
+in `AGENTS.md`.
 
 ## Build
 
@@ -69,11 +71,11 @@ sudo apt install gcc libx11-dev libjpeg-dev
 One channel per environment (see `AGENTS.md` Tags & releases); keep the
 last 2 per environment:
 
-- `windows-c-vX.Y.Z` + `MandelF-Setup-X.Y.Z-win-x64.exe`
-- `macos-swift-vX.Y.Z` + `MandelF-swift-X.Y.Z-arm64.dmg`
-- `windows-python-vX.Y.Z` + `MandelF-python-X.Y.Z-win64.zip`
-- `macos-python-vX.Y.Z` + `MandelF-python-X.Y.Z-arm64.dmg`
-- `linux-c-vX.Y.Z` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`
+- `windows-c-vX.Y.Z.B` + `MandelF-Setup-X.Y.Z.B-win-x64.exe` (or `.X.Y.Z.` when B is 0)
+- `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg`
+- `windows-python-vX.Y.Z.B` + `MandelF-python-X.Y.Z-win64.zip`
+- `macos-python-vX.Y.Z.B` + `MandelF-python-X.Y.Z-arm64.dmg`
+- `linux-c-vX.Y.Z.B` + `MandelF-c-X.Y.Z-linux-x64.tar.gz`
 
 ## License
 

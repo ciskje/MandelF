@@ -1255,7 +1255,7 @@ static const LEntry LTAB[] = {
     LE("d.asview", "As view (AA%dx)", "Comme la vue (AA%dx)", "Come vista (AA%dx)", "Wie Ansicht (AA%dx)", "Como la vista (AA%dx)"),
     LE("d.off", "AA 1x (off)", "AA 1x (inactif)", "AA 1x (off)", "AA 1x (aus)", "AA 1x (off)"),
     LE("d.curview", "Current view %dx%d", "Vue actuelle %dx%d", "Vista corrente %dx%d", "Aktuelle Ansicht %dx%d", "Vista actual %dx%d"),
-    LE("d.disp4k", "4K display %dx%d", "Écran 4K %dx%d", "Schermo 4K %dx%d", "4K-Anzeige %dx%d", "Pantalla 4K %dx%d"),
+    LE("d.disp4k", "Screen Proportions %dx%d", "Proportions écran %dx%d", "Proporzioni schermo %dx%d", "Bildschirmproportionen %dx%d", "Proporciones pantalla %dx%d"),
     LE("d.custom", "Custom %dx%d", "Personnalisé %dx%d", "Personalizzato %dx%d", "Eigene %dx%d", "Personalizado %dx%d"),
     LE("d.customrow", "Custom…", "Personnalisé…", "Personalizzato…", "Benutzerdefiniert…", "Personalizado…"),
     LE("d.wxh", "Width × height:", "Largeur × hauteur :", "Larghezza × altezza:", "Breite × Höhe:", "Ancho × alto:"),

@@ -15,13 +15,14 @@ optional CUDA (NVIDIA + CuPy) / Vulkan (wgpu) when present, else CPU.
 
 ## Versioning
 
-`7.11.1` (lockstep, see root AGENTS.md). Single source:
+`7.11.2` (lockstep, see root AGENTS.md). Single source:
 `../generic-python/source/mandelbrot/__init__.py` (`VERSION`) +
 `../generic-python/source/mandel.py` header (must match).
 
 ## Publish
 
 Via `../generic-python/packaging/build_app.py` (PyInstaller one-dir,
-macOS .dmg with /Applications symlink). Copy the deliverable to `dist/`
-as `MandelF-python-X.Y.Z-arm64.dmg`; keep the last 2. Tag
-`macos-python-vX.Y.Z` (this env) on release.
+macOS .dmg with /Applications symlink, auto-stamped build number
+`X.Y.Z.B`; file name `MandelF-python-X.Y.Z-arm64.dmg`). Copy the
+deliverable to `dist/` as `MandelF-python-X.Y.Z-arm64.dmg`; keep the last
+2. Tag `macos-python-vX.Y.Z.B` (this env) on release.

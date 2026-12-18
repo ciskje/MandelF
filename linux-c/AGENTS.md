@@ -70,6 +70,8 @@ reader); zones are plain JSON files anywhere (native picker via zenity).
 
 ## Publish
 
-Via `packaging/build.sh` (tarball `MandelF-c-X.Y.Z-linux-x64.tar.gz`).
-Copy stays in `dist/` (gitignored, keep last 2). Tag `linux-c-vX.Y.Z`.
+Via `packaging/build.sh` (tarball `MandelF-c-X.Y.Z-linux-x64.tar.gz`;
+`make` auto-increments the local build counter and stamps `-DBUILD=n`
+inside `mandelf`). Copy stays in `dist/` (gitignored, keep last 2). Tag
+`linux-c-vX.Y.Z.B`.
 Release notes in English.
