@@ -718,10 +718,12 @@ public partial class MandelbrotForm : Form, IMessageFilter
     {
         var item = new ToolStripMenuItem(text, null, (s, e) =>
         {
-            if (w < 0) // Custom: last entered size, else the view size
+            if (w < 0) // Custom: ask the size directly (the frame is for measuring BEFORE the shot)
             {
-                int cw = _customW > 0 ? _customW : Math.Max(320, ActiveViewSize.Width);
-                int ch = _customH > 0 ? _customH : Math.Max(240, ActiveViewSize.Height);
+                if (!TryAskCustomFrameSize(out int cw, out int ch)) return; // cancelled: keep previous frame
+                _customW = cw;
+                _customH = ch;
+                SaveSettings(); // remembered like an export custom size (persisted)
                 int idx = _frameItems.FindIndex(t => ReferenceEquals(t.Item, s));
                 if (idx >= 0) _frameItems[idx] = (_frameItems[idx].Item, cw, ch);
                 SetFrame(cw, ch);
@@ -731,6 +733,57 @@ public partial class MandelbrotForm : Form, IMessageFilter
         { ToolTipText = Lang.Get("tt.frameitem") };
         _frameItems.Add((item, w, h));
         _frameMenu.DropDownItems.Add(item);
+    }
+
+    // Modal W x H prompt for the Custom screenshot frame (integers
+    // 320..16384, SPEC §6.2 export range): prefilled with the remembered
+    // custom size, else the view size. Invalid input shows the SPEC
+    // validation message in place; Cancel keeps the previous frame.
+    private bool TryAskCustomFrameSize(out int w, out int h)
+    {
+        w = h = 0;
+        int dw = Math.Clamp(_customW > 0 ? _customW : ActiveViewSize.Width, 320, 16384);
+        int dh = Math.Clamp(_customH > 0 ? _customH : ActiveViewSize.Height, 320, 16384);
+        using var dlg = new Form
+        {
+            // Menu strings carry an & mnemonic; a window title would show it literally.
+            Text = Lang.Get("m.frame").Replace("&", ""),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ClientSize = new Size(284, 150),
+        };
+        Program.ApplyIcon(dlg);
+        var lbl = new Label { Text = Lang.Get("e.size"), Location = new Point(12, 14), AutoSize = true };
+        var txtW = new TextBox { Location = new Point(12, 38), Width = 70, Text = dw.ToString() };
+        var lblX = new Label { Text = "×", Location = new Point(88, 41), AutoSize = true };
+        var txtH = new TextBox { Location = new Point(108, 38), Width = 70, Text = dh.ToString() };
+        var hint = new Label { Location = new Point(12, 68), AutoSize = true, ForeColor = Color.Firebrick, Text = "" };
+        var ok = new Button { Text = Lang.Get("b.apply"), Location = new Point(112, 108), Size = new Size(80, 23) };
+        var cancel = new Button { Text = Lang.Get("b.cancel"), DialogResult = DialogResult.Cancel, Location = new Point(198, 108), Size = new Size(80, 23) };
+        int resultW = 0, resultH = 0; // out params cannot be set inside the lambda
+        ok.Click += (s, e) =>
+        {
+            if (!int.TryParse(txtW.Text.Trim(), out int pw) || !int.TryParse(txtH.Text.Trim(), out int ph)
+                || pw is < 320 or > 16384 || ph is < 320 or > 16384)
+            {
+                hint.Text = Lang.Get("e.invalid");
+                return;
+            }
+            resultW = pw;
+            resultH = ph;
+            dlg.DialogResult = DialogResult.OK;
+            dlg.Close();
+        };
+        dlg.Controls.AddRange(new Control[] { lbl, txtW, lblX, txtH, hint, ok, cancel });
+        dlg.AcceptButton = ok; // Enter = Apply (validation runs in the handler)
+        dlg.CancelButton = cancel;
+        dlg.Shown += (s, e) => { txtW.SelectAll(); txtW.Focus(); };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return false;
+        w = resultW;
+        h = resultH;
+        return true;
     }
 
     private void SetFrame(int w, int h)

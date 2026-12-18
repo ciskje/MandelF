@@ -223,7 +223,10 @@ The optional device argument selects one target; without it, available targets a
   (Versioning rule wins over the §6.5 "Display" wording); the export
   dialog no longer refuses >128 Mpx output nor auto-closes after save
   (SPEC §6.2 specifies neither), and Zoom's Open button enables only for
-  the kept PNG sequence. Verified on this machine: `dotnet build` 0/0,
+  the kept PNG sequence. v7.12.1: the Custom screenshot-frame entry asks
+  for W×H directly (320…16384 prompt, remembered/persisted like an export
+  custom size) — the frame is for measuring before the shot, so it must
+  not require a prior export to set its size. Verified on this machine: `dotnet build` 0/0,
   `--diag-dx` Ready + render OK (`--diag-gpu` truthfully reports no CUDA
   device: this machine has AMD graphics only), `--shot` OK, GUI title
   `v7.12` + responsive, release `--bench-cpu` 13.7 MPixel/s (historical

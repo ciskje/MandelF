@@ -4,6 +4,14 @@ Versioning `X.Y.Z.B` (if `Z` is 0, short notation `X.Y`; `B` counts
 compilations, see root `AGENTS.md`). The window title shows `X.Y[.Z]`.
 Entries are grouped by minor series below, newest first.
 ## v7.12.x — MandelF lockstep (catch-up to macos-swift/generic-python 7.12.0)
+- **v7.12.1** — Screenshot frame Custom asks for W×H directly: View →
+  Screenshot frame → Custom… opens a small prompt (integers 320…16384,
+  prefilled with the remembered custom size or the view size) instead of
+  only reusing the last exported size — the frame is for taking measures
+  before the shot. An accepted size is remembered/persisted like an
+  export custom size; Cancel keeps the previous frame.
+  Files: `MandelbrotForm.cs`, `Lang.cs`, `AppVersion.cs`, `.csproj`,
+  `CHANGELOG.md`, `SPECS.md`.
 - **v7.12.0** — Undo/Redo with image snapshots (generic 7.12.0 intent): new
   Edit menu between File and View (Undo Ctrl+Z / Redo Ctrl+Shift+Z aliasing
   Back/Forward; Cut/Copy/Paste/Select All act on the focused text field);

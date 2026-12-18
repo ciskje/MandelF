@@ -116,14 +116,14 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.12.0.13` on windows-c, `7.9.1` on linux-c, `7.12.1` on
-  generic-python, `7.12.1.10` on windows-python, `7.12.0.10` on macos-swift
+- Current: mixed — `7.12.1.17` on windows-c, `7.9.1` on linux-c, `7.12.2` on
+  generic-python, `7.12.2.11` on windows-python, `7.12.0.10` on macos-swift
   (a lagging env's release waits, per the rule above; see each env's
   CHANGELOG for its intent set). windows-python shares the generic-python
-  source (7.12.1), released as `7.12.1.10` (tag `windows-python-v7.12.1.10`,
-  build 10). macos-python still runs the 7.12.0 generic source, released as
+  source (7.12.2), released as `7.12.2.11` (tag `windows-python-v7.12.2.11`,
+  build 11). macos-python still runs the 7.12.0 generic source, released as
   `7.12.0.9` on macos-python (tag `macos-python-v7.12.0.9`, build 9);
-  catch-up to 7.12.1 on the Mac.
+  catch-up to 7.12.2 on the Mac.
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
@@ -1249,7 +1249,9 @@ workload with its own history, like GPU 32-bit vs 64-bit.
   settings keys for the same values) and prefills the boxes. The screenshot
   entry (Generate menu) opens with preset = Screen Proportions. View →
   Screenshot frame draws a dashed guide over the view at the selected export
-  size/orientation (Off by default; Custom uses the remembered custom size).
+  size/orientation (Off by default; Custom prompts for W×H 320…16384 —
+  prefilled with the remembered custom size — and remembers the accepted
+  size, since the frame is for measuring before the shot).
 - AA dropdown: `As view, 1x, 2x, 4x, 8x` (As view = the active view AA);
   **no automatic AA reduction** at high resolutions (on-chip SSAA).
 - Precision radios (32/64) enabled for the GPU engine and CPU only (a GPU

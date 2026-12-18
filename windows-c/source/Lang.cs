@@ -205,6 +205,7 @@ internal static class Lang
         // Benchmark dialog
         Add(t, "b.title", "Benchmark", "Benchmark", "Benchmark", "Benchmark", "Prueba");
         Add(t, "b.start", "Start", "Démarrer", "Avvia", "Start", "Iniciar");
+        Add(t, "b.apply", "Apply", "Appliquer", "Applica", "Übernehmen", "Aplicar");
         Add(t, "b.cancel", "Cancel", "Annuler", "Annulla", "Abbrechen", "Cancelar");
         Add(t, "b.close", "Close", "Fermer", "Chiudi", "Schließen", "Cerrar");
         Add(t, "b.csv", "Export CSV", "Exporter CSV", "Esporta CSV", "CSV exportieren", "Exportar CSV");

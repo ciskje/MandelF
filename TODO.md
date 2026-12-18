@@ -17,6 +17,8 @@ Legend per row: `win-c:[ ]` / `win-py:[ ]` / `mac-swift:[ ]` / `mac-py:[ ]` /
 
 ## Pending
 
+- [ ] `generic`: screenshot-frame Custom prompts W×H directly (320…16384, prefilled with the remembered custom size or the view; accepted size remembered/persisted like an export custom size; Cancel keeps the previous frame) — the frame is for measuring BEFORE the shot, so it must not require a prior export (user correction 2026-12-18) — `win-c:[x]` (7.12.1.17) / `win-py:[x]` (generic 7.12.2.11 via `_ask_frame_custom`) / `mac-swift:[ ]` / `mac-py:[ ]` (rides the 7.12.2 catch-up on the Mac) / `linux-c:[ ]`
+
 - [ ] `generic`: trackpad zoom rate — continuous scroll/pinch deltas must scale the zoom factor (0.7^delta for precise scroll; incremental magnification for pinch) instead of a full 0.7 notch step per event (mouse wheel discrete steps unchanged, SPEC §5.5) — `win-c:[x]` (7.12.0.13: continuous `0.7^(delta/120)` + WM_GESTURE pinch) / `win-py:[x]` (generic 7.12.1.10: continuous scaling; Tk has no pinch binding, documented) / `mac-swift:[x]` (7.9.2) / `mac-py:[x]` (7.9.2) / `linux-c:[ ]` — Windows done 2026-12-18 (this machine: win-c continuous wheel capped at 400 ms history coalescing, pinch one history entry per gesture; win-py `wheel_zoom_in_factor`, unit-checked); linux-c on its machine
 
 - [x] `linux-c`: catch up to 7.8.0 then 7.9.0 (lockstep join-the-leader): 7.8 = display4K preset, match aspect, tile progress, shot progress+cap+no-overwrite, export auto-close, ffmpeg timeout, render progress, EFIGS (all verified on Linux 2026-12-08) + 7.9 = instant drag feedback (shift_frame + 80 ms preview, user-tested daily; 7.9.1 TickCount wrap N/A — 64-bit clock) — released `linux-c-v7.8.0` + `linux-c-v7.9.0` (tag + `dist/` + GitHub releases; retention: last 2)
