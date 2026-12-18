@@ -41,11 +41,6 @@ public enum EngineSel: Hashable {
     @Published var backToSetRunning = false
 
     var history = History()
-    // Undo/redo image snapshots: compressed PNG + engine label per zone,
-    // capped (oldest evicted), in-memory only (§5.8).
-    private var snapStore: [String: (Data, String)] = [:]
-    private var snapOrder: [String] = []
-    private let snapCap = 32
     @Published private(set) var canBack = false
     @Published private(set) var canForward = false
     private var token = 0
@@ -151,53 +146,45 @@ public enum EngineSel: Hashable {
     }
 
     func pushHistory(_ z: ViewZone) {
-        captureSnapshot(for: z)
-        history.push(z)
+        history.push(entry(for: z))
         syncNav()
     }
 
-    func doBack() -> ViewZone? {
-        captureSnapshot(for: zone())
-        let r = history.goBack(from: zone())
+    func doBack() -> History.Entry? {
+        let r = history.goBack(from: entry(for: zone()))
         syncNav()
         return r
     }
 
-    func doForward() -> ViewZone? {
-        captureSnapshot(for: zone())
-        let r = history.goForward(from: zone())
+    func doForward() -> History.Entry? {
+        let r = history.goForward(from: entry(for: zone()))
         syncNav()
         return r
     }
 
-    private func zoneKey(_ z: ViewZone) -> String {
-        "\(z.centerX)|\(z.centerY)|\(z.scale)|\(z.maxIter)|\(z.julia)|\(z.jcx)|\(z.jcy)"
-    }
-
-    private func captureSnapshot(for z: ViewZone) {
-        guard let img = image, let tiff = img.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let png = rep.representation(using: .png, properties: [:]) else { return }
-        let k = zoneKey(z)
-        if snapStore[k] != nil { snapOrder.removeAll { $0 == k } }
-        snapStore[k] = (png, engineLabel())
-        snapOrder.append(k)
-        while snapOrder.count > snapCap {
-            snapStore.removeValue(forKey: snapOrder.removeFirst())
+    /// History entry for a zone, capturing the currently displayed
+    /// image (compressed PNG + engine label) for undo/redo restore.
+    private func entry(for z: ViewZone) -> History.Entry {
+        var png: Data?
+        if let img = image, let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff) {
+            png = rep.representation(using: .png, properties: [:])
         }
+        return History.Entry(zone: z, png: png, label: engineLabel())
     }
 
-    /// Apply a history zone: restore its image snapshot when present
+    /// Apply a history entry: restore its image snapshot when present
     /// (instant, engine-comparable), else re-render (§5.8).
-    func applyHistoryZone(_ z: ViewZone) {
+    func applyHistoryZone(_ e: History.Entry) {
+        let z = e.zone
         centerX = z.centerX; centerY = z.centerY; scale = z.scale
         maxIterManual = Spec.clampIter(z.maxIter); iterAuto = false
         julia = z.julia; jcx = z.jcx; jcy = z.jcy
-        if let (png, label) = snapStore[zoneKey(z)], let img = NSImage(data: png) {
+        if let png = e.png, let img = NSImage(data: png) {
             token += 1; tokenMirror.value = token
             image = img
             status = statusText(w: Int(viewW), h: Int(viewH), auto: iterAuto, preview: false)
-                + " · \(label)"
+                + " · \(e.label)"
         } else {
             requestRender(w: Int(viewW), h: Int(viewH), preview: false)
         }
@@ -216,6 +203,9 @@ public enum EngineSel: Hashable {
             let eng = metal ?? MetalEngine()
             if eng.tryInitialize(deviceName: gpuChoice.isEmpty ? nil : gpuChoice) {
                 metal = eng
+                // Snapshot the outgoing (CPU) render so Undo restores it
+                // for cross-engine comparison (§5.8).
+                if engineSel != .gpu, image != nil { pushHistory(zone()) }
                 engineSel = .gpu
                 gpuInitFailed = false
                 status = String(format: L10n.tr("st.gpuready"),
@@ -229,8 +219,10 @@ public enum EngineSel: Hashable {
                 AppLog.shared.add("GPU init failed: \(eng.lastError)")
             }
         } else {
+            if engineSel == .gpu, image != nil { pushHistory(zone()) }
             engineSel = .cpu
         }
+        syncNav()
         requestRender(w: Int(viewW), h: Int(viewH), preview: false)
     }
 

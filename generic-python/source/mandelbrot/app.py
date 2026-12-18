@@ -132,7 +132,6 @@ class MandelbrotApp:
         # push azzera forward) + animazione back-to-set in corso.
         self._back = []
         self._fwd = []
-        self._snapshots = {}  # zone_key -> (PNG bytes, engine label), cap 32
         self._anim = None
         self._build_toolbar()
         self._build_canvas_status()
@@ -424,14 +423,12 @@ class MandelbrotApp:
         self._refresh_nav_state()
         self.request_render(msg)
 
-    def _zone_key(self, z):
-        return tuple(z.get(k) for k in ("cx", "cy", "half", "mi", "mi_auto",
-                                        "julia", "jcx", "jcy"))
-
     def _capture_snapshot(self, z):
-        # Snapshot PNG dell'immagine mostrata (cap 32, solo memoria):
-        # Undo/Redo e Back/Forward la ripristinano senza re-render,
-        # utile per confrontare motori/precisioni a parita' di zona.
+        # Snapshot PNG dell'immagine mostrata dentro l'entry di cronologia
+        # (cap 32 totali, solo memoria): Undo/Redo e Back/Forward la
+        # ripristinano senza re-render, utile per confrontare
+        # motori/precisioni a parita' di zona. Mai serializzato su file
+        # zona (_write_zone scrive solo i campi espliciti).
         img = getattr(self, "pil", None)
         if img is None:
             return
@@ -440,15 +437,25 @@ class MandelbrotApp:
             img.save(buf, "PNG")
         except Exception:
             return
-        self._snapshots[self._zone_key(z)] = (buf.getvalue(), backend())
-        while len(self._snapshots) > 32:
-            del self._snapshots[next(iter(self._snapshots))]
+        z["_png"] = buf.getvalue()
+        z["_label"] = backend()
+
+    def _prune_snapshots(self):
+        def _n():
+            return (sum(1 for e in self._back if e.get("_png"))
+                    + sum(1 for e in self._fwd if e.get("_png")))
+        for _stack in (self._back, self._fwd):
+            for _e in _stack:
+                if _n() <= 32:
+                    return
+                _e.pop("_png", None)
+                _e.pop("_label", None)
 
     def _restore_snapshot(self, z):
-        snap = self._snapshots.get(self._zone_key(z))
-        if not snap:
+        png = z.get("_png")
+        if not png:
             return False
-        png, label = snap
+        label = z.get("_label", "")
         if self._full_timer is not None:
             try:
                 self.root.after_cancel(self._full_timer)
@@ -472,23 +479,28 @@ class MandelbrotApp:
         if len(self._back) > 200:
             del self._back[0]
         self._fwd.clear()
+        self._prune_snapshots()
         self._refresh_nav_state()
 
     def go_back(self):
         if not self._back:
             return
-        self._capture_snapshot(self._zone())
-        self._fwd.append(self._zone())
+        _cur = self._zone()
+        self._capture_snapshot(_cur)
+        self._fwd.append(_cur)
         _z = self._back.pop()
+        self._prune_snapshots()
         self._apply_zone(_z, _("q.back"))
         self._restore_snapshot(_z)
 
     def go_forward(self):
         if not self._fwd:
             return
-        self._capture_snapshot(self._zone())
-        self._back.append(self._zone())
+        _cur = self._zone()
+        self._capture_snapshot(_cur)
+        self._back.append(_cur)
         _z = self._fwd.pop()
+        self._prune_snapshots()
         self._apply_zone(_z, _("q.fwd"))
         self._restore_snapshot(_z)
 
@@ -1187,6 +1199,12 @@ class MandelbrotApp:
         return True
 
     def _select_precision(self, p):
+        # Snapshot del render corrente prima del cambio precisione:
+        # Undo confronta float/double sulla stessa zona (§5.8).
+        if p != S._PREC and getattr(self, "pil", None) is not None and \
+                not (p == "f64" and S._ACTIVE != "cpu"
+                     and not _gpu_supports_f64()):
+            self.push_history()
         if not set_prec(p):
             return False
         self.prec_var.set(S._PREC)
@@ -1367,6 +1385,11 @@ class MandelbrotApp:
         self.request_render(_("q.michg"))
 
     def set_backend(self, b):
+        # Snapshot del render corrente prima del cambio motore: Undo
+        # confronta CPU/GPU sulla stessa zona (§5.8).
+        if b != S._ACTIVE and _backend_ok(b) \
+                and getattr(self, "pil", None) is not None:
+            self.push_history()
         if not self._select_backend(b):
             return
         # v7.1.4: il cambio motore riporta l'antialias a 1x (via trace

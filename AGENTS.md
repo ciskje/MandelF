@@ -1073,7 +1073,9 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
 - Two stacks of view zones; **back history capped at 200 entries** (overflow
   drops the oldest, preserving order); pushing to back always clears forward.
 - Events pushed: zoom (click/wheel), committed pan (at drag start zone),
-  reset, zone load, favorite load, Julia toggle, Julia c-set, arrow pan.
+  reset, zone load, favorite load, Julia toggle, Julia c-set, arrow pan,
+  engine switch and precision change (same zone: snapshots the outgoing
+  render so Undo compares engines/precisions, §5.8 snapshots below).
 - Back/Forward enable/disable the menu items; `Alt+Left`/`Alt+Right`
   (platform back/forward).
 - A zone record is `(CenterX, CenterY, Scale, MaxIter, Julia, Jcx, Jcy)`

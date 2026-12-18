@@ -341,11 +341,13 @@ struct ContentView: View {
             Text(L10n.tr("tb.precision"))
             HStack(spacing: 2) {
                 engineButton("32", selected: !model.useDouble) {
+                    if model.useDouble, model.image != nil { model.pushHistory(model.zone()) }
                     model.useDouble = false
                     model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                         preview: false)
                 }
                 engineButton("64", selected: model.useDouble) {
+                    if !model.useDouble, model.image != nil { model.pushHistory(model.zone()) }
                     model.useDouble = true
                     model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                         preview: false)
