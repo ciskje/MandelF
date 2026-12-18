@@ -15,7 +15,7 @@ bit-identico prima di ogni commit (vedi sotto).
 | Piattaforma | File |
 |---|---|
 | Windows 64-bit (v7.11.1) | [MandelF-python-7.11.1-win64.zip](https://github.com/ciskje/MandelF/releases/download/windows-python-v7.11.1/MandelF-python-7.11.1-win64.zip) |
-| macOS (v7.11.4.5) | [MandelF-python-7.11.4-arm64.dmg](https://github.com/ciskje/MandelF/releases/download/macos-python-v7.11.4.5/MandelF-python-7.11.4-arm64.dmg) |
+| macOS (v7.12.0.9) | [MandelF-python-7.12.0-arm64.dmg](https://github.com/ciskje/MandelF/releases/download/macos-python-v7.12.0.9/MandelF-python-7.12.0-arm64.dmg) |
 
 Vulkan incluso ovunque; CUDA richiede driver NVIDIA + runtime utente
 (scaricabile da [NVIDIA CUDA Downloads](https://developer.nvidia.com/cuda-downloads)).
