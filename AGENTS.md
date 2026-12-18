@@ -116,11 +116,14 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.12.0` on
-  generic-python, `7.12.0.10` on macos-swift (a lagging env's release waits,
-  per the rule above; see each env's CHANGELOG for its intent set).
-  macos-python shares the generic-python source (7.12.0), released as
-  `7.12.0.9` on macos-python (tag `macos-python-v7.12.0.9`, build 9).
+- Current: mixed — `7.12.0.13` on windows-c, `7.9.1` on linux-c, `7.12.1` on
+  generic-python, `7.12.1.10` on windows-python, `7.12.0.10` on macos-swift
+  (a lagging env's release waits, per the rule above; see each env's
+  CHANGELOG for its intent set). windows-python shares the generic-python
+  source (7.12.1), released as `7.12.1.10` (tag `windows-python-v7.12.1.10`,
+  build 10). macos-python still runs the 7.12.0 generic source, released as
+  `7.12.0.9` on macos-python (tag `macos-python-v7.12.0.9`, build 9);
+  catch-up to 7.12.1 on the Mac.
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.

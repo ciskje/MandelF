@@ -208,6 +208,29 @@ The optional device argument selects one target; without it, available targets a
   in the environment's AGENTS.md. A missing/extra/renamed control is a
   spec bug, to fix in that environment (docs-only alignment rides with
   the next version bump).
+- v7.12.0 (2026-12-18, Undo/Redo snapshots + UI parity alignment):
+  Edit menu between File and View (Undo/Redo alias Back/Forward; text items
+  act on the focused field); history entries carry a PNG snapshot (cap 32,
+  memory-only) restored without re-rendering on bitmap engines (DirectX
+  re-renders, its swapchain surface cannot host a still PNG); engine and
+  precision switches push history. Continuous wheel zoom scales as
+  `0.7^(delta/120)` and pinch arrives via `WM_GESTURE` (incremental ratio,
+  one history entry per gesture). Decisions on the audit conflicts:
+  palette names remain the SPEC-literal English names in all languages
+  (proper nouns, like the language autonyms); the benchmark chart title
+  is localized, with the Italian text keeping the SPEC §6.1 literal
+  "Confronto prestazioni (MPixel/s)"; About shows the full `X.Y.Z.B`
+  (Versioning rule wins over the §6.5 "Display" wording); the export
+  dialog no longer refuses >128 Mpx output nor auto-closes after save
+  (SPEC §6.2 specifies neither), and Zoom's Open button enables only for
+  the kept PNG sequence. Verified on this machine: `dotnet build` 0/0,
+  `--diag-dx` Ready + render OK (`--diag-gpu` truthfully reports no CUDA
+  device: this machine has AMD graphics only), `--shot` OK, GUI title
+  `v7.12` + responsive, release `--bench-cpu` 13.7 MPixel/s (historical
+  bar 13.8). Installer content: `published\` holds only `MandelF.exe`
+  and the ISCC log shows only it compressed (the silent test-install
+  needs elevation/UAC, unavailable in the agent shell — run it elevated
+  when present at the machine).
 - Floating-point latitude: the double-precision CPU paths are bit-identical
   by construction (same op order); GPU and 32-bit paths may differ by rare
   single boundary pixels as documented above. A replica passes when its

@@ -20,13 +20,15 @@ public partial class ZoomVideoForm : Form
     private readonly int _viewW, _viewH;
     private CancellationTokenSource? _cts;
     private bool _rendering;
-    private string _resultPath = ""; // MP4 created or PNG folder (for Open)
+    private string _resultPath = ""; // kept PNG folder (for Open; only when ffmpeg is absent)
+    private readonly ToolTip _tips = new();
 
     public ZoomVideoForm(double endCx, double endCy, double endScale, Palette palette, int aa,
         RenderEngine engine, bool useCuda, bool useDouble, Size viewSize,
         bool julia, double juliaCx, double juliaCy)
     {
         InitializeComponent();
+        components.Add(_tips);
         Program.ApplyIcon(this);
 
         _endCx = endCx;
@@ -62,6 +64,14 @@ public partial class ZoomVideoForm : Form
         btnClose.Text = Lang.Get("b.close");
         btnOpen.Text = Lang.Get("v.open");
         ExportForm.FillAaCombo(cmbAAVid);
+        _tips.SetToolTip(cmbFrames, Lang.Get("tt.vframes"));
+        _tips.SetToolTip(cmbFps, Lang.Get("tt.vfps"));
+        _tips.SetToolTip(cmbAAVid, Lang.Get("tt.eaa"));
+        _tips.SetToolTip(radPrec32, Lang.Get("tt.p32"));
+        _tips.SetToolTip(radPrec64, Lang.Get("tt.p64"));
+        _tips.SetToolTip(btnStart, Lang.Get("tt.dstart"));
+        _tips.SetToolTip(btnClose, Lang.Get("tt.bclose"));
+        _tips.SetToolTip(btnOpen, Lang.Get("tt.vopen"));
     }
 
     // AA chosen in the dialog (As view = the active one) or of the view.
@@ -128,7 +138,7 @@ public partial class ZoomVideoForm : Form
 
         using var dlg = new SaveFileDialog
         {
-            Filter = "MP4 (*.mp4)|*.mp4",
+            Filter = Lang.Get("f.mp4"),
             FileName = "mandelf-zoom.mp4",
             DefaultExt = "mp4",
         };
@@ -171,7 +181,8 @@ public partial class ZoomVideoForm : Form
             lblResult.Text = Lang.Get("v.encoding");
             await Task.Run(() => RunFfmpeg(ffmpeg, tmpDir, frames, fps, dlg.FileName, token), token);
             _resultPath = dlg.FileName;
-            btnOpen.Enabled = true;
+            // Open stays disabled after a successful MP4: it exists for the
+            // kept PNG sequence (ffmpeg absent), not for the encoded file.
             lblResult.Text = string.Format(Lang.Get("v.saved"), Path.GetFileName(dlg.FileName),
                 frames, Lang.Plural("b.frame1", "b.framen", frames), fps);
         }
@@ -208,7 +219,7 @@ public partial class ZoomVideoForm : Form
             FrameAt(i, frames, startCx, startCy, startScale,
                 out double cx, out double cy, out double scale, out int maxIter);
             using var bmp = RenderFrame(cx, cy, scale, maxIter, effAa, useDouble, ct);
-            if (bmp == null) throw new InvalidOperationException("Render failed (DirectX not ready?).");
+            if (bmp == null) throw new InvalidOperationException("Render failed.");
             bmp.Save(Path.Combine(tmpDir, $"f{i:0000}.png"),
                 System.Drawing.Imaging.ImageFormat.Png);
             progress.Report(i);

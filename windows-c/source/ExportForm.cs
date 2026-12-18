@@ -23,6 +23,7 @@ public partial class ExportForm : Form
     private bool _settingCustom; // guards the ctor's initial W/H fill
     private CancellationTokenSource? _cts;
     private bool _rendering;
+    private readonly ToolTip _tips = new();
 
     // Default screenshot name shared by quick-save and export (§5.7):
     // mandelf-{w}x{h}-aa{k}x-{hash}.png — output size, AA factor and a short
@@ -49,6 +50,7 @@ public partial class ExportForm : Form
         int customW = 0, int customH = 0)
     {
         InitializeComponent();
+        components.Add(_tips);
         if (presetDefault >= 0 && presetDefault < cmbPreset.Items.Count)
             cmbPreset.SelectedIndex = presetDefault; // screenshot: starts from 4K display, all free
         Program.ApplyIcon(this);
@@ -100,6 +102,14 @@ public partial class ExportForm : Form
         for (int i = 0; i <= CustomPreset; i++) cmbPreset.Items.Add(Lang.Get("e.p" + i));
         cmbPreset.SelectedIndex = preset;
         FillAaCombo(cmbAAExp);
+        _tips.SetToolTip(cmbPreset, Lang.Get("tt.epreset"));
+        _tips.SetToolTip(txtW, Lang.Get("tt.esize"));
+        _tips.SetToolTip(txtH, Lang.Get("tt.esize"));
+        _tips.SetToolTip(cmbAAExp, Lang.Get("tt.eaa"));
+        _tips.SetToolTip(radPrec32, Lang.Get("tt.p32"));
+        _tips.SetToolTip(radPrec64, Lang.Get("tt.p64"));
+        _tips.SetToolTip(btnStart, Lang.Get("tt.dstart"));
+        _tips.SetToolTip(btnClose, Lang.Get("tt.bclose"));
     }
 
     // Precision selected in this dialog (read on the UI thread; the render
@@ -137,8 +147,8 @@ public partial class ExportForm : Form
     }
 
     // Requested resolution and AA: preset or validated custom boxes.
-    // Over 128 Mpx of output (~512 MB bitmap) is refused up front instead
-    // of dying in OutOfMemory after a long stall.
+    // SPEC §6.2: custom sizes are accepted over the whole 320..16384 range
+    // (no output-size refusal; the tiled render bounds tile memory).
     private string _resolveError = "e.invalid";
     private bool ResolveSettings(out int w, out int h, out int reqAa, out int effAa)
     {
@@ -164,7 +174,6 @@ public partial class ExportForm : Form
                 break;
             default: Display4K(out w, out h); break; // 4K display (safe fallback)
         }
-        if ((long)w * h > 128L * 1024 * 1024) { _resolveError = "e.toobig"; return false; }
         reqAa = cmbAAExp.SelectedIndex <= 0 ? _aa : 1 << (cmbAAExp.SelectedIndex - 1);
         effAa = reqAa;
         return true;
@@ -271,14 +280,15 @@ public partial class ExportForm : Form
                 }
                 using var dlg = new SaveFileDialog
                 {
-                    Filter = "PNG (*.png)|*.png",
+                    Filter = Lang.Get("f.png"),
                     FileName = ShotFileName(w, h, effAa),
                     DefaultExt = "png",
                 };
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 bmp.Save(dlg.FileName, ImageFormat.Png);
                 lblResult.Text = string.Format(Lang.Get("e.saved"), w, h, effAa, Path.GetFileName(dlg.FileName));
-                Close(); // macos-swift 7.8.4 parity: the sheet closes itself after a successful save
+                // No auto-close after save (SPEC §6.2 does not specify one):
+                // the dialog stays open for another export or explicit Close.
             }
             finally
             {

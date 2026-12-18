@@ -1,8 +1,9 @@
-﻿using System.Text.Json;
+﻿using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace MandelbrotViewer;
 
-public partial class MandelbrotForm : Form
+public partial class MandelbrotForm : Form, IMessageFilter
 {
     // Initial view: full set with margin (re in [-2.68, 1.68], im in [-2.34, 2.34]).
     internal const double StartCenterX = -0.5;
@@ -30,9 +31,48 @@ public partial class MandelbrotForm : Form
     private bool _dragging;
     private MouseButtons _dragButton;
     private Point _downPos;   // where the button was pressed
-    private readonly List<ViewZone> _backZones = new();   // history: previous views
-    private readonly Stack<ViewZone> _forwardZones = new(); // history: subsequent views
+    private readonly List<HistEntry> _backZones = new();   // history: previous views
+    private readonly Stack<HistEntry> _forwardZones = new(); // history: subsequent views
     private ViewZone? _dragStartZone; // view at drag start (for history)
+    private byte[]? _dragSnapshotPng; // image at drag start (snapshot for the committed pan)
+    private string? _dragStatusText;  // status line at drag start (snapshot label)
+    private const int MaxSnapshots = 32; // SPEC §5.8: at most 32 in-memory snapshots
+    private bool _gestureActive;      // pinch gesture in progress (WM_GESTURE)
+    private ulong _gestureZoom;       // last cumulative pinch factor *100 (incremental ratio base)
+    private long _lastWheelPushTick;  // last continuous-wheel history push (coalescing flood)
+
+    // One history entry: the zone plus an optional compressed PNG snapshot
+    // of the image as rendered (memory-only, never persisted; SPEC §5.8).
+    private sealed class HistEntry
+    {
+        public required ViewZone Zone { get; init; }
+        public byte[]? SnapshotPng { get; set; }
+        public string? StatusText { get; set; } // status/engine label at capture time
+    }
+
+    // Pinch-to-zoom via WM_GESTURE (Windows touchpads send zoom gestures,
+    // not wheel deltas; SPEC §5.5 incremental magnification).
+    private const int WmGesture = 0x0119;
+    private const uint GidBegin = 1, GidEnd = 2, GidZoom = 9; // gesture flag/id values (winuser.h)
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GestureInfo
+    {
+        public uint CbSize;
+        public uint DwFlags;
+        public uint DwID;
+        public IntPtr HwndTarget;
+        public Point PtsLocation; // screen coordinates (POINT)
+        public ulong DwArguments;
+        public ulong DwOwner;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetGestureInfo(IntPtr hGestureInfo, ref GestureInfo pGestureInfo);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterTouchWindow(IntPtr hwnd, uint flags);
     private ToolStripMenuItem _backItem = null!;
     private ToolStripMenuItem _forwardItem = null!;
     private ToolStripMenuItem _favoritesMenu = null!;
@@ -64,9 +104,11 @@ public partial class MandelbrotForm : Form
         // dxPanel has no Paint overlay: its content is the DXGI swapchain
         // (flip model discards GDI); the guide is drawn in the pixel shader.
 
+        Application.AddMessageFilter(this); // WM_GESTURE pinch zoom (PreFilterMessage)
         LoadSettings();
         _suspendRender = false;
         BuildViewMenu();
+        BuildEditMenu();
         Lang.Set(_settings.Language);
         ApplyLang();
 
@@ -99,8 +141,8 @@ public partial class MandelbrotForm : Form
             }
             // If a GPU engine is not available, show the reason (previously it stayed gray).
             var issues = new List<string>();
-            if (!dxOk) issues.Add("DirectX: " + (DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : Lang.Get("s.initfail")));
-            if (!gpu) issues.Add("CUDA: " + (GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : Lang.Get("s.nodev")));
+            if (!dxOk) issues.Add(string.Format(Lang.Get("s.dxerr"), DxMandelbrot.LastError.Length > 0 ? DxMandelbrot.LastError : Lang.Get("s.initfail")));
+            if (!gpu) issues.Add(string.Format(Lang.Get("s.cudaerr"), GpuMandelbrot.LastError.Length > 0 ? GpuMandelbrot.LastError : Lang.Get("s.nodev")));
             if (issues.Count > 0 && !IsDisposed)
                 lblStatus.Text = string.Join("   |   ", issues);
         };
@@ -159,23 +201,14 @@ public partial class MandelbrotForm : Form
         try
         {
             var bmp = new Bitmap(w, h);
-            // Live render progress in the status bar (parity with macos-swift 7.7.3):
-            // CPU rows report throttled 0..1 fractions; GPU reports 0 at start.
-            // The generation check drops late reports so they never overwrite
-            // the final result line of a newer render.
-            string computing = lblStatus.Text;
-            IProgress<double> progress = new Progress<double>(f =>
-            {
-                if (!token.IsCancellationRequested && !IsDisposed && ReferenceEquals(_renderCts, cts))
-                    lblStatus.Text = computing + $"  {(int)Math.Round(f * 100)}%";
-            });
+            // SPEC §5.4: the Computing line is exactly "Computing [preview ]
+            // {W}x{H}, iter={maxIter}..." (no progress percentage appended).
             if (useCuda)
             {
-                progress.Report(0);
                 gpuDouble = await Task.Run(() => GpuMandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, UseDoublePrecision, token, _jcx, _jcy, _julia), token);
             }
             else
-                await Task.Run(() => Mandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, token, _jcx, _jcy, _julia, UseDoublePrecision, progress), token);
+                await Task.Run(() => Mandelbrot.Render(bmp, cx, cy, scale, maxIter, palette, aa, token, _jcx, _jcy, _julia, UseDoublePrecision), token);
 
             if (preview && (bmp.Width != fullW || bmp.Height != fullH))
                 bmp = Upscale(bmp, fullW, fullH);
@@ -187,7 +220,7 @@ public partial class MandelbrotForm : Form
             pictureBox.Image = _fractal;
             old?.Dispose();
 
-            string engineLabel = useCuda ? $"CUDA-{(gpuDouble ? "double" : "float")} {GpuMandelbrot.DeviceShortName}" : $"CPU-{(UseDoublePrecision ? "double" : "float")} {Mandelbrot.CpuSimdLabel}";
+            string engineLabel = useCuda ? $"CUDA-{(gpuDouble ? "double" : "float")} {GpuMandelbrot.DeviceShortName}" : $"CPU-{(UseDoublePrecision ? "double" : "float")}";
             string beyond = (useCuda && GpuMandelbrot.WantsDouble(scale)) ? Lang.Get("s.beyond") : "";
             string juliaLabel = _julia ? $"{Lang.Get("s.julia")}{_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
             string autoMk = chkIterAuto.Checked ? Lang.Get("s.auto") : "";
@@ -285,7 +318,7 @@ public partial class MandelbrotForm : Form
         }
         catch (Exception ex)
         {
-            FallbackToCpu("DirectX: " + ex.Message);
+            FallbackToCpu(string.Format(Lang.Get("s.dxerr"), ex.Message));
         }
     }
 
@@ -294,7 +327,7 @@ public partial class MandelbrotForm : Form
         string warn = GpuMandelbrot.WantsDouble(_scale) ? Lang.Get("s.beyond") : "";
         string juliaLabel = _julia ? $"{Lang.Get("s.julia")}{_jcx:+0.000000;-0.000000} {_jcy:+0.000000;-0.000000}i" : "";
         string autoMk = chkIterAuto.Checked ? Lang.Get("s.auto") : "";
-        lblStatus.Text = $"{Lang.Get("s.center")} {_centerX:+0.000000;-0.000000} {_centerY:+0.000000;-0.000000}i | {Lang.Get("s.width")} {_scale:E2} | {Lang.Get("s.iter")} {MaxIter}{autoMk} | {ActivePalette} | {Lang.Get("s.engine")} DirectX (float){warn}{juliaLabel}";
+        lblStatus.Text = $"{Lang.Get("s.center")} {_centerX:+0.000000;-0.000000} {_centerY:+0.000000;-0.000000}i | {Lang.Get("s.width")} {_scale:E2} | {Lang.Get("s.iter")} {MaxIter}{autoMk} | {ActivePalette}{(AaFactor > 1 ? $" AA{AaFactor}x" : "")} | {Lang.Get("s.engine")} DirectX (float){warn}{juliaLabel}";
     }
 
     private void FallbackToCpu(string reason)
@@ -322,10 +355,10 @@ public partial class MandelbrotForm : Form
         return (cx, cy);
     }
 
-    private void ZoomAt(Point p, double factor)
+    private void ZoomAt(Point p, double factor, bool pushHistory = true)
     {
         // Zoom centered on the mouse point (factor < 1 = zoom in).
-        PushHistory();
+        if (pushHistory) PushHistory();
         var (cx, cy) = PixelToComplex(p);
         _centerX = cx + (_centerX - cx) * factor;
         _centerY = cy + (_centerY - cy) * factor;
@@ -390,7 +423,7 @@ public partial class MandelbrotForm : Form
             if (src == null) return;
             using var dlg = new SaveFileDialog
             {
-                Filter = "PNG (*.png)|*.png",
+                Filter = Lang.Get("f.png"),
                 FileName = ExportForm.ShotFileName(src.Width, src.Height, AaFactor)
             };
             if (dlg.ShowDialog() == DialogResult.OK)
@@ -422,7 +455,7 @@ public partial class MandelbrotForm : Form
         var zone = new ViewZone(_centerX, _centerY, _scale, MaxIter);
         using var dlg = new SaveFileDialog
         {
-            Filter = "Mandelbrot Zone (*.json)|*.json",
+            Filter = Lang.Get("f.zone"),
             FileName = "zone.json",
             DefaultExt = "json"
         };
@@ -436,7 +469,7 @@ public partial class MandelbrotForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Filter = "Mandelbrot Zone (*.json)|*.json",
+            Filter = Lang.Get("f.zone"),
             DefaultExt = "json"
         };
         if (dlg.ShowDialog() != DialogResult.OK) return;
@@ -486,8 +519,8 @@ public partial class MandelbrotForm : Form
         MessageBox.Show(this, string.Format(Lang.Get("g.zoneerr"), message),
             title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
-    // Applies a zone (history, favorites, file): explicit iterations.
-    private void ApplyZone(ViewZone zone)
+    // Applies a zone's fields (history, favorites, file): explicit iterations.
+    private void ApplyZoneFields(ViewZone zone)
     {
         _centerX = zone.CenterX;
         _centerY = zone.CenterY;
@@ -498,6 +531,11 @@ public partial class MandelbrotForm : Form
         _juliaItem.Checked = _julia;
         chkIterAuto.Checked = false; // the zone saves explicit iterations
         numIter.Value = Math.Clamp(zone.MaxIter, (int)numIter.Minimum, (int)numIter.Maximum);
+    }
+
+    private void ApplyZone(ViewZone zone)
+    {
+        ApplyZoneFields(zone);
         InvalidateView();
     }
 
@@ -505,20 +543,122 @@ public partial class MandelbrotForm : Form
 
     private ViewZone CurrentZone() => new(_centerX, _centerY, _scale, MaxIter, _julia, _jcx, _jcy);
 
-    // Records the current view before a committed change (max 200).
-    private void PushHistory(ViewZone? z = null)
+    // PNG snapshot of the-as-rendered image (bitmap surface, or the DirectX
+    // backbuffer capture) + capture of the status/engine label. Null when
+    // nothing has been rendered yet; failures degrade to no snapshot.
+    private byte[]? CaptureCurrentPng()
     {
-        _backZones.Add(z ?? CurrentZone());
+        try
+        {
+            bool dx = _engine == RenderEngine.DirectX && DxMandelbrot.IsReady;
+            Bitmap? src = dx ? DxMandelbrot.Capture() : _fractal;
+            if (src == null) return null;
+            try
+            {
+                using var ms = new MemoryStream();
+                src.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                return ms.ToArray();
+            }
+            finally
+            {
+                if (dx) src.Dispose(); // Capture() hands over ownership; _fractal does not
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // Entry for the view currently on screen (zone + its snapshot).
+    private HistEntry CurrentEntry()
+    {
+        byte[]? png = CaptureCurrentPng();
+        return new HistEntry
+        {
+            Zone = CurrentZone(),
+            SnapshotPng = png,
+            StatusText = png != null ? lblStatus.Text : null,
+        };
+    }
+
+    // Keeps at most MaxSnapshots snapshots overall, evicting the oldest
+    // first (back stack from its bottom, then forward stack from its bottom).
+    private void TrimSnapshots()
+    {
+        int count = _backZones.Count(e => e.SnapshotPng != null)
+            + _forwardZones.Count(e => e.SnapshotPng != null);
+        foreach (var e in _backZones)
+        {
+            if (count <= MaxSnapshots) break;
+            if (e.SnapshotPng != null) { e.SnapshotPng = null; e.StatusText = null; count--; }
+        }
+        if (count <= MaxSnapshots) return;
+        var fwd = _forwardZones.Reverse().ToList(); // bottom-first
+        foreach (var e in fwd)
+        {
+            if (count <= MaxSnapshots) break;
+            if (e.SnapshotPng != null) { e.SnapshotPng = null; e.StatusText = null; count--; }
+        }
+    }
+
+    // Records the current view before a committed change (max 200). The entry
+    // also snapshots the image still on screen (and its engine/status label)
+    // so Back/Undo can restore it without re-rendering (SPEC §5.8); the drag
+    // commit passes the snapshot taken at button-down instead.
+    private void PushHistory(ViewZone? z = null, byte[]? png = null, string? status = null)
+    {
+        byte[]? snap = z == null ? (png ?? CaptureCurrentPng()) : png;
+        _backZones.Add(new HistEntry
+        {
+            Zone = z ?? CurrentZone(),
+            SnapshotPng = snap,
+            StatusText = snap != null ? (status ?? lblStatus.Text) : null,
+        });
         _forwardZones.Clear();
         while (_backZones.Count > 200)
             _backZones.RemoveAt(0);
+        TrimSnapshots();
         UpdateHistoryMenu();
+    }
+
+    // Restores a history entry: with a snapshot (and a bitmap engine active)
+    // the stored image is shown directly and in-flight renders are
+    // invalidated; without one the zone is re-rendered normally.
+    private void RestoreEntry(HistEntry entry)
+    {
+        ApplyZoneFields(entry.Zone);
+        bool dxActive = _engine == RenderEngine.DirectX && DxMandelbrot.IsReady;
+        if (entry.SnapshotPng == null || dxActive)
+        {
+            InvalidateView();
+            return;
+        }
+        try
+        {
+            _renderCts?.Cancel();
+            _renderCts?.Dispose();
+            _renderCts = null;
+            using var ms = new MemoryStream(entry.SnapshotPng);
+            using var img = Image.FromStream(ms);
+            var bmp = new Bitmap(img); // clone: FromStream locks the stream
+            var old = _fractal;
+            _fractal = bmp;
+            pictureBox.Image = bmp;
+            old?.Dispose();
+            if (entry.StatusText != null) lblStatus.Text = entry.StatusText;
+            SetBusyCursor(false);
+        }
+        catch
+        {
+            InvalidateView(); // unreadable snapshot: fall back to a re-render
+        }
     }
 
     private void GoBack()
     {
         if (_backZones.Count == 0) return;
-        _forwardZones.Push(CurrentZone());
+        _forwardZones.Push(CurrentEntry());
         if (_forwardZones.Count > 200)
         {
             // Drop the oldest (bottom) entries: Take keeps the newest 200
@@ -528,19 +668,21 @@ public partial class MandelbrotForm : Form
             _forwardZones.Clear();
             foreach (var z in keep) _forwardZones.Push(z);
         }
+        TrimSnapshots();
         var prev = _backZones[^1];
         _backZones.RemoveAt(_backZones.Count - 1);
-        ApplyZone(prev);
+        RestoreEntry(prev);
         UpdateHistoryMenu();
     }
 
     private void GoForward()
     {
         if (_forwardZones.Count == 0) return;
-        _backZones.Add(CurrentZone());
+        _backZones.Add(CurrentEntry());
         while (_backZones.Count > 200)
             _backZones.RemoveAt(0);
-        ApplyZone(_forwardZones.Pop());
+        TrimSnapshots();
+        RestoreEntry(_forwardZones.Pop());
         UpdateHistoryMenu();
     }
 
@@ -585,7 +727,8 @@ public partial class MandelbrotForm : Form
                 SetFrame(cw, ch);
             }
             else SetFrame(w, h);
-        });
+        })
+        { ToolTipText = Lang.Get("tt.frameitem") };
         _frameItems.Add((item, w, h));
         _frameMenu.DropDownItems.Add(item);
     }
@@ -629,11 +772,102 @@ public partial class MandelbrotForm : Form
         if (_backItem == null) return;
         _backItem.Enabled = _backZones.Count > 0;
         _forwardItem.Enabled = _forwardZones.Count > 0;
+        // Edit-menu Undo/Redo alias the same stacks (SPEC §5.3/§5.8).
+        if (_undoItem is { } undo) undo.Enabled = _backZones.Count > 0;
+        if (_redoItem is { } redo) redo.Enabled = _forwardZones.Count > 0;
     }
 
     private static string ZonesDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MandelbrotViewer", "zone");
+
+    // Edit menu (SPEC §5.3): between File and View on every platform.
+    // Undo/Redo alias the Back/Forward stacks; the text items act on the
+    // focused text field (no-op elsewhere).
+    private ToolStripMenuItem _editMenu = null!;
+    private ToolStripMenuItem _undoItem = null!;
+    private ToolStripMenuItem _redoItem = null!;
+    private ToolStripMenuItem _cutItem = null!;
+    private ToolStripMenuItem _copyItem = null!;
+    private ToolStripMenuItem _pasteItem = null!;
+    private ToolStripMenuItem _selAllItem = null!;
+
+    private void BuildEditMenu()
+    {
+        _editMenu = new ToolStripMenuItem(Lang.Get("m.edit")) { Name = "editMenu" };
+        _undoItem = new ToolStripMenuItem(Lang.Get("m.undo"), null, (s, e) => GoBack())
+        {
+            ShortcutKeys = Keys.Control | Keys.Z,
+            ToolTipText = Lang.Get("tt.undo"),
+        };
+        _redoItem = new ToolStripMenuItem(Lang.Get("m.redo"), null, (s, e) => GoForward())
+        {
+            ShortcutKeys = Keys.Control | Keys.Shift | Keys.Z,
+            ToolTipText = Lang.Get("tt.redo"),
+        };
+        _cutItem = new ToolStripMenuItem(Lang.Get("m.cut"), null, (s, e) => EditTextOp("cut"))
+        {
+            ShortcutKeys = Keys.Control | Keys.X,
+            ToolTipText = Lang.Get("tt.cut"),
+        };
+        _copyItem = new ToolStripMenuItem(Lang.Get("m.copy"), null, (s, e) => EditTextOp("copy"))
+        {
+            ShortcutKeys = Keys.Control | Keys.C,
+            ToolTipText = Lang.Get("tt.copy"),
+        };
+        _pasteItem = new ToolStripMenuItem(Lang.Get("m.paste"), null, (s, e) => EditTextOp("paste"))
+        {
+            ShortcutKeys = Keys.Control | Keys.V,
+            ToolTipText = Lang.Get("tt.paste"),
+        };
+        _selAllItem = new ToolStripMenuItem(Lang.Get("m.selall"), null, (s, e) => EditTextOp("selall"))
+        {
+            ShortcutKeys = Keys.Control | Keys.A,
+            ToolTipText = Lang.Get("tt.selall"),
+        };
+        _editMenu.DropDownOpening += (s, e) => UpdateEditTextItems();
+        _editMenu.DropDownItems.AddRange(new ToolStripItem[] {
+            _undoItem, _redoItem, new ToolStripSeparator(),
+            _cutItem, _copyItem, _pasteItem, _selAllItem });
+        menuStrip.Items.Insert(1, _editMenu); // File | Edit | View | Generate | Help
+        UpdateHistoryMenu();
+    }
+
+    // The text box that has (or contains) the focus, if any: a TextBoxBase
+    // directly, or the inner text box of the iterations NumericUpDown.
+    private static TextBoxBase? FocusedTextBox()
+    {
+        for (Control? c = ActiveForm?.ActiveControl; c != null; c = (c as ContainerControl)?.ActiveControl)
+        {
+            if (c is TextBoxBase tb) return tb;
+            if (c is NumericUpDown nud)
+            {
+                var inner = nud.Controls.OfType<TextBox>().FirstOrDefault();
+                if (inner != null) return inner;
+            }
+        }
+        return null;
+    }
+
+    private static void EditTextOp(string op)
+    {
+        var tb = FocusedTextBox();
+        if (tb == null) return; // no text field focused: no-op (SPEC §5.3)
+        switch (op)
+        {
+            case "cut": tb.Cut(); break;
+            case "copy": tb.Copy(); break;
+            case "paste": tb.Paste(); break;
+            case "selall": tb.SelectAll(); tb.Focus(); break;
+        }
+    }
+
+    private void UpdateEditTextItems()
+    {
+        bool hasText = FocusedTextBox() != null;
+        _cutItem.Enabled = _copyItem.Enabled = _pasteItem.Enabled = _selAllItem.Enabled = hasText;
+        UpdateHistoryMenu();
+    }
 
     // View menu: history + favorites + language (built in code because
     // the favorites list is dynamic and all texts are localized).
@@ -734,6 +968,13 @@ public partial class MandelbrotForm : Form
     private void ApplyLang()
     {
         fileMenu.Text = Lang.Get("m.file");
+        _editMenu.Text = Lang.Get("m.edit");
+        _undoItem.Text = Lang.Get("m.undo"); _undoItem.ToolTipText = Lang.Get("tt.undo");
+        _redoItem.Text = Lang.Get("m.redo"); _redoItem.ToolTipText = Lang.Get("tt.redo");
+        _cutItem.Text = Lang.Get("m.cut"); _cutItem.ToolTipText = Lang.Get("tt.cut");
+        _copyItem.Text = Lang.Get("m.copy"); _copyItem.ToolTipText = Lang.Get("tt.copy");
+        _pasteItem.Text = Lang.Get("m.paste"); _pasteItem.ToolTipText = Lang.Get("tt.paste");
+        _selAllItem.Text = Lang.Get("m.selall"); _selAllItem.ToolTipText = Lang.Get("tt.selall");
         loadZoneItem.Text = Lang.Get("m.load");
         saveZoneItem.Text = Lang.Get("m.save");
         saveImageItem.Text = Lang.Get("m.image");
@@ -754,7 +995,10 @@ public partial class MandelbrotForm : Form
         _aspectItem.Text = Lang.Get("m.aspect"); _aspectItem.ToolTipText = Lang.Get("tt.aspect");
         _frameMenu.Text = Lang.Get("m.frame"); _frameMenu.ToolTipText = Lang.Get("tt.frame");
         for (int i = 0; i < _frameItems.Count; i++)
+        {
             _frameItems[i].Item.Text = i == 0 ? Lang.Get("m.frameoff") : Lang.Get("e.p" + (i - 1));
+            _frameItems[i].Item.ToolTipText = Lang.Get("tt.frameitem");
+        }
         if (viewMenu != null)
         {
             var addFav = viewMenu.DropDownItems.Find("addFav", false).FirstOrDefault();
@@ -772,7 +1016,12 @@ public partial class MandelbrotForm : Form
         lblPalette.Text = Lang.Get("t.pal");
         lblAA.Text = Lang.Get("t.aa");
         lblEngine.Text = Lang.Get("t.eng");
+        radioCpu.Text = Lang.Get("t.cpu");
+        radioCuda.Text = Lang.Get("t.cuda");
+        radioDx.Text = Lang.Get("t.dx");
         lblPrec.Text = Lang.Get("t.prec");
+        radPrec32.Text = Lang.Get("t.b32");
+        radPrec64.Text = Lang.Get("t.b64");
         lblGpu.Text = Lang.Get("t.gpu");
         if (cmbGpu.Items.Count > 0) cmbGpu.Items[0] = Lang.Get("t.autodev");
         statusHelp.Text = Lang.Get("s.hint");
@@ -807,7 +1056,7 @@ public partial class MandelbrotForm : Form
             Directory.CreateDirectory(ZonesDir);
             using var dlg = new SaveFileDialog
             {
-                Filter = "Mandelbrot Zone (*.json)|*.json",
+                Filter = Lang.Get("f.zone"),
                 DefaultExt = "json",
                 InitialDirectory = ZonesDir,
                 FileName = "favorite.json",
@@ -906,15 +1155,17 @@ public partial class MandelbrotForm : Form
 
     private void ShowAbout()
     {
-        MessageBox.Show(this, string.Format(Lang.Get("a.body"), AppVersion.Display, EngineDescription()),
+        // About/log show the full X.Y.Z.B version (root AGENTS.md Versioning;
+        // resolves the §6.5 "Display" wording conflict in favour of Full).
+        MessageBox.Show(this, string.Format(Lang.Get("a.body"), AppVersion.Full, EngineDescription()),
             Lang.Get("d.about"), MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private string EngineDescription() => _engine switch
     {
-        RenderEngine.DirectX when DxMandelbrot.IsReady => "DirectX realtime (float)",
-        RenderEngine.Cuda when GpuMandelbrot.IsReady => $"CUDA ({GpuMandelbrot.DeviceShortName})",
-        _ => $"CPU multicore ({Mandelbrot.CpuSimdLabel})",
+        RenderEngine.DirectX when DxMandelbrot.IsReady => Lang.Get("a.engdx"),
+        RenderEngine.Cuda when GpuMandelbrot.IsReady => string.Format(Lang.Get("a.engcuda"), GpuMandelbrot.DeviceShortName),
+        _ => string.Format(Lang.Get("a.engcpu"), Mandelbrot.CpuSimdLabel),
     };
 
     // Applies saved settings (without rendering: Shown handles that).
@@ -1119,7 +1370,7 @@ public partial class MandelbrotForm : Form
     }
 
     private static string JoinOrNone(IReadOnlyList<string> items)
-        => items.Count > 0 ? string.Join(",  ", items) : "(none)";
+        => items.Count > 0 ? string.Join(",  ", items) : Lang.Get("l.none");
 
     private void BenchmarkItem_Click(object? sender, EventArgs e)
     {
@@ -1162,10 +1413,16 @@ public partial class MandelbrotForm : Form
 
     private void CmbPalette_SelectedIndexChanged(object? sender, EventArgs e) => InvalidateView();
 
-    private void PrecRadio_CheckedChanged(object? sender, EventArgs e) => InvalidateView();
+    private void PrecRadio_CheckedChanged(object? sender, EventArgs e)
+    {
+        if (sender is RadioButton r && !r.Checked) return;
+        if (_suspendRender) return; // settings load in the constructor
+        PushHistory(); // snapshot the outgoing precision render (SPEC §5.8)
+        InvalidateView();
+    }
 
     // Label of the GPU selected in the dropdown ("Auto" if index 0).
-    private string GpuLabel() => cmbGpu.SelectedIndex > 0 ? cmbGpu.SelectedItem?.ToString() ?? "Auto" : "Auto";
+    private string GpuLabel() => cmbGpu.SelectedIndex > 0 ? cmbGpu.SelectedItem?.ToString() ?? Lang.Get("t.autodev") : Lang.Get("t.autodev");
 
     private void CmbGpu_SelectedIndexChanged(object? sender, EventArgs e)
     {
@@ -1182,7 +1439,7 @@ public partial class MandelbrotForm : Form
             }
             else
             {
-                FallbackToCpu($"DirectX on '{name}': {DxMandelbrot.LastError}");
+                FallbackToCpu(string.Format(Lang.Get("s.dxon"), name, DxMandelbrot.LastError));
             }
         }
         else if (_engine == RenderEngine.Cuda)
@@ -1197,7 +1454,7 @@ public partial class MandelbrotForm : Form
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
                 ApplyEngineVisibility();
-                lblStatus.Text = $"CUDA on '{name}': {GpuMandelbrot.LastError}{Lang.Get("s.switch")}";
+                lblStatus.Text = string.Format(Lang.Get("s.cudaon"), name, GpuMandelbrot.LastError) + Lang.Get("s.switch");
             }
         }
         else
@@ -1210,6 +1467,7 @@ public partial class MandelbrotForm : Form
     private void EngineRadio_CheckedChanged(object? sender, EventArgs e)
     {
         if (sender is not RadioButton r || !r.Checked) return;
+        var oldEngine = _engine;
         _engine = r == radioCuda ? RenderEngine.Cuda
             : r == radioDx ? RenderEngine.DirectX
             : RenderEngine.Cpu;
@@ -1224,6 +1482,7 @@ public partial class MandelbrotForm : Form
             {
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
+                if (_engine != oldEngine) PushHistory(); // snapshot the outgoing engine render
                 ApplyEngineVisibility();
                 lblStatus.Text = string.Format(Lang.Get("s.nocuda"), GpuMandelbrot.LastError);
                 return;
@@ -1236,6 +1495,7 @@ public partial class MandelbrotForm : Form
                 radioDx.Enabled = false;
                 _engine = RenderEngine.Cpu;
                 radioCpu.Checked = true;
+                if (_engine != oldEngine) PushHistory();
                 ApplyEngineVisibility();
                 lblStatus.Text = string.Format(Lang.Get("s.nodx"), DxMandelbrot.LastError);
                 return;
@@ -1243,6 +1503,7 @@ public partial class MandelbrotForm : Form
         }
 
         if (!RenderEngineInfo.IsAvailable(_engine)) _engine = RenderEngine.Cpu;
+        if (_engine != oldEngine) PushHistory(); // snapshot the outgoing engine render (SPEC §5.8)
         ApplyEngineVisibility();
     }
 
@@ -1264,6 +1525,8 @@ public partial class MandelbrotForm : Form
             _downPos = _lastPos = e.Location;
             _moved = false;
             _dragStartZone = CurrentZone();
+            _dragSnapshotPng = CaptureCurrentPng(); // snapshot of the pre-drag image
+            _dragStatusText = lblStatus.Text;
         }
     }
 
@@ -1309,7 +1572,7 @@ public partial class MandelbrotForm : Form
         else
         {
             if (_dragStartZone != null)
-                PushHistory(_dragStartZone); // pan is committed: can go back
+                PushHistory(_dragStartZone, _dragSnapshotPng, _dragStatusText); // pan is committed: can go back
             InvalidateView(); // ensures rendering of the final pan position
         }
     }
@@ -1322,8 +1585,23 @@ public partial class MandelbrotForm : Form
 
     private void PictureBox_MouseWheel(object? sender, MouseEventArgs e)
     {
-        double factor = e.Delta > 0 ? 0.7 : 1.43; // wheel up = zoom in, centered on mouse
-        ZoomAt(e.Location, factor);
+        // Discrete wheel: one 0.7 / 1.43 step per notch (unchanged). Precision
+        // trackpads send continuous sub-notch deltas: scale the factor with
+        // 0.7^(delta/120) instead of a full step per event (SPEC §5.5).
+        // Continuous floods coalesce history entries (and their PNG snapshot
+        // capture) to at most one per 400 ms; the zoom itself is unthrottled.
+        bool continuous = e.Delta % 120 != 0;
+        double factor = continuous
+            ? Math.Pow(0.7, e.Delta / 120.0)
+            : (e.Delta > 0 ? 0.7 : 1.43);
+        bool push = true;
+        if (continuous)
+        {
+            long now = Environment.TickCount64;
+            push = now - _lastWheelPushTick >= 400;
+            if (push) _lastWheelPushTick = now;
+        }
+        ZoomAt(e.Location, factor, pushHistory: push);
     }
 
     private void PictureBox_MouseEnter(object? sender, EventArgs e)
@@ -1334,8 +1612,8 @@ public partial class MandelbrotForm : Form
 
     private void MandelbrotForm_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Control || e.Alt) return; // Ctrl+/Alt+ combinations belong to menus (Ctrl+Esc must not cancel)
         if (e.KeyCode == Keys.Escape && _realTimeActive) { _realTimeCts?.Cancel(); return; }
-        if (e.Control || e.Alt) return; // Ctrl+/Alt+ combinations belong to menus
         if (e.KeyCode == Keys.R) Reset();
         else if (e.KeyCode == Keys.S) SavePng();
         else if (e.KeyCode == Keys.Add || e.KeyCode == Keys.Oemplus)
@@ -1358,8 +1636,68 @@ public partial class MandelbrotForm : Form
         }
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // Enable gesture delivery on the form and both view surfaces
+        // (touch messages arrive at the window under the fingers).
+        try
+        {
+            RegisterTouchWindow(Handle, 0);
+            RegisterTouchWindow(pictureBox.Handle, 0);
+            RegisterTouchWindow(dxPanel.Handle, 0);
+        }
+        catch
+        {
+            // No touch support: pinch zoom stays unavailable, wheel still works.
+        }
+    }
+
+    // Pinch zoom: WM_GESTURE carries GID_ZOOM with a cumulative factor
+    // (x100 since gesture begin); each event applies the incremental ratio
+    // around the gesture centre. One history entry per gesture (at BEGIN).
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != WmGesture || IsDisposed) return false;
+        try { return HandleGesture(m); }
+        catch { return false; }
+    }
+
+    private bool HandleGesture(Message m)
+    {
+        // The filter is application-wide: never zoom while a modal dialog
+        // owns the UI or while the back-to-set animation is running.
+        if (ActiveForm != this || _realTimeActive) return false;
+        var gi = new GestureInfo { CbSize = (uint)Marshal.SizeOf<GestureInfo>() };
+        if (!GetGestureInfo(m.LParam, ref gi) || gi.DwID != GidZoom) return false;
+
+        Control surface = (_engine == RenderEngine.DirectX && DxMandelbrot.IsReady) ? dxPanel : pictureBox;
+        Point p = surface.PointToClient(gi.PtsLocation);
+
+        if ((gi.DwFlags & GidBegin) != 0)
+        {
+            _gestureZoom = gi.DwArguments;
+            _gestureActive = _gestureZoom > 0;
+            if (_gestureActive) PushHistory(); // one entry for the whole gesture
+            return true;
+        }
+        if ((gi.DwFlags & GidEnd) != 0)
+        {
+            _gestureActive = false;
+            return true;
+        }
+        if (!_gestureActive || gi.DwArguments == 0 || _gestureZoom == 0) return true;
+        double factor = (double)_gestureZoom / gi.DwArguments; // <1 = fingers spread = zoom in
+        _gestureZoom = gi.DwArguments;
+        factor = Math.Clamp(factor, 0.5, 2.0);
+        if (Math.Abs(factor - 1.0) > 1e-12)
+            ZoomAt(p, factor, pushHistory: false);
+        return true;
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        Application.RemoveMessageFilter(this);
         SaveSettings();
         _dxTimer.Stop();
         _renderCts?.Cancel();

@@ -17,10 +17,13 @@ public partial class BenchmarkForm : Form
     private double _measuredMpixel;
     private int _lastFrames;
     private double _lastSeconds;
+    private int _csvRun; // sequential CSV run number for this session (1, 2, ...)
+    private readonly ToolTip _tips = new();
 
     public BenchmarkForm(RenderEngine engine, bool useDouble)
     {
         InitializeComponent();
+        components.Add(_tips);
         Program.ApplyIcon(this);
 
         _useCuda = engine == RenderEngine.Cuda && GpuMandelbrot.IsReady;
@@ -57,6 +60,11 @@ public partial class BenchmarkForm : Form
         btnStart.Text = Lang.Get(_running ? "b.cancel" : "b.start");
         btnClose.Text = Lang.Get("b.close");
         btnCsv.Text = Lang.Get("b.csv");
+        _tips.SetToolTip(btnStart, Lang.Get("tt.bstart"));
+        _tips.SetToolTip(btnClose, Lang.Get("tt.bclose"));
+        _tips.SetToolTip(btnCsv, Lang.Get("tt.bcsv"));
+        _tips.SetToolTip(chartPanel, Lang.Get("tt.bchart"));
+        _tips.SetToolTip(previewBox, Lang.Get("tt.bprev"));
     }
 
     protected override void OnShown(EventArgs e)
@@ -179,7 +187,7 @@ public partial class BenchmarkForm : Form
     private void ChartPanel_Paint(object? sender, PaintEventArgs e)
     {
         e.Graphics.Clear(chartPanel.BackColor);
-        float left = 168;
+        float left = 132; // SPEC §6.1 chart left margin
         float right = 56;
         float top = 22;
         float bottom = 24;
@@ -209,7 +217,7 @@ public partial class BenchmarkForm : Form
         // through the SIMD vector core (v2.19.2/v2.19.4).
         var bars = new (string Label, double Value, Brush Brush)[]
         {
-            ("Risultato", _measuredMpixel, actualBrush),
+            (Lang.Get("b.result"), _measuredMpixel, actualBrush),
             ("CUDA 5070 Ti 32-bit", 310.7, cudaBrush),
             ("CUDA 4070 SUPER 32-bit", 250.1, cudaBrush),
             ("CUDA 5070 Ti 64-bit", 6.7, cudaBrush),
@@ -222,7 +230,7 @@ public partial class BenchmarkForm : Form
         }.OrderByDescending(b => b.Value).ToArray();
         double maximum = bars.Max(b => b.Value) * 1.15;
 
-        e.Graphics.DrawString("Confronto prestazioni (MPixel/s)", titleFont, titleBrush, left, 2);
+        e.Graphics.DrawString(Lang.Get("b.charttitle"), titleFont, titleBrush, left, 2);
         for (int step = 0; step <= 2; step++)
         {
             float x = left + plotWidth * step / 2f;
@@ -255,7 +263,7 @@ public partial class BenchmarkForm : Form
     {
         using var dlg = new SaveFileDialog
         {
-            Filter = "CSV (*.csv)|*.csv",
+            Filter = Lang.Get("f.csv"),
             FileName = "benchmark.csv",
             // Append-only (history is never truncated): still prompt on an
             // existing file so rows never land in the wrong CSV silently.
@@ -265,8 +273,10 @@ public partial class BenchmarkForm : Form
         try
         {
             var (engine, device, precision) = LastResultId();
+            int run = _csvRun + 1; // sequential per append, not always 1
             BenchmarkCsv.AppendRow(dlg.FileName, engine, device, precision,
-                run: 1, _lastFrames, _lastSeconds, _measuredMpixel);
+                run, _lastFrames, _lastSeconds, _measuredMpixel);
+            _csvRun = run;
             lblLive.Text = string.Format(Lang.Get("b.csvok"), Path.GetFileName(dlg.FileName));
         }
         catch (Exception ex)
@@ -281,7 +291,7 @@ public partial class BenchmarkForm : Form
             return ("CUDA", GpuMandelbrot.DeviceShortName, _useDouble ? "64-bit" : "32-bit");
         if (_useDirectX)
             return ("DirectX", DxMandelbrot.ShortAdapterName(DxMandelbrot.AdapterName), "float");
-        return ("CPU", Diagnostics.CpuName(), "double");
+        return ("CPU", Diagnostics.CpuName(), _useDouble ? "double" : "float");
     }
 
     // First frame of the benchmark zone (960x540, AA1x) made visible for the

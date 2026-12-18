@@ -34,6 +34,12 @@ internal sealed class LogForm : Form
             copyBtn.Text = Lang.Get("l.copied");
         };
 
+        var tips = new ToolTip();
+        tips.SetToolTip(copyBtn, Lang.Get("tt.lcopy"));
+        tips.SetToolTip(closeBtn, Lang.Get("tt.bclose"));
+        tips.SetToolTip(txt, Lang.Get("tt.ltext"));
+        FormClosed += (s, e) => tips.Dispose();
+
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(6) };
         bottom.Controls.Add(copyBtn);
         bottom.Controls.Add(closeBtn);

@@ -56,12 +56,20 @@ internal static class Lang
         Add(t, "m.image", "Save &image as...", "Enregistrer &image sous...", "Salva &immagine con nome...", "&Bild speichern unter...", "Guardar &imagen como...");
         Add(t, "m.bench", "Bench&mark...", "Bench&mark...", "Bench&mark...", "Bench&mark...", "Bench&mark...");
         Add(t, "m.exit", "E&xit", "&Quitter", "&Esci", "&Beenden", "&Salir");
+        // Menus: Edit (SPEC §5.3: between File and View on every platform)
+        Add(t, "m.edit", "&Edit", "&Édition", "&Modifica", "&Bearbeiten", "&Editar");
+        Add(t, "m.undo", "Undo", "Annuler", "Annulla", "Rückgängig", "Deshacer");
+        Add(t, "m.redo", "Redo", "Rétablir", "Ripeti", "Wiederholen", "Rehacer");
+        Add(t, "m.cut", "Cut", "Couper", "Taglia", "Ausschneiden", "Cortar");
+        Add(t, "m.copy", "Copy", "Copier", "Copia", "Kopieren", "Copiar");
+        Add(t, "m.paste", "Paste", "Coller", "Incolla", "Einfügen", "Pegar");
+        Add(t, "m.selall", "Select &All", "Tout &sélectionner", "&Seleziona tutto", "&Alles auswählen", "Seleccionar &todo");
         // Menus: View
         Add(t, "m.view", "&View", "&Affichage", "&Visualizza", "&Ansicht", "&Ver");
         Add(t, "m.back", "Back", "Précédent", "Indietro", "Zurück", "Atrás");
         Add(t, "m.fwd", "Forward", "Suivant", "Avanti", "Weiter", "Adelante");
         Add(t, "m.julia", "&Julia mode", "Mode &Julia", "Modalità &Julia", "&Julia-Modus", "Modo &Julia");
-        Add(t, "m.aspect", "Match Screen &Aspect", "Ajuster au format de l'écran", "Adatta alle &proporzioni dello schermo", "An Bildschirmformat an&passen", "Ajustar a la &pantalla");
+        Add(t, "m.aspect", "Match screen aspect", "Ajuster au format de l'écran", "Adatta alle &proporzioni dello schermo", "An Bildschirmformat an&passen", "Ajustar a la &pantalla");
         Add(t, "m.frame", "&Screenshot frame", "Cadre de capture", "&Frame screenshot", "Screenshot-Rahmen", "Marco de captura");
         Add(t, "m.frameoff", "Off", "Désactivé", "Disattivato", "Aus", "Desactivado");
         Add(t, "m.addfav", "Save favorite zone…", "Enregistrer zone favorite…", "Salva zona preferita…", "Favoritenzone speichern…", "Guardar zona favorita…");
@@ -90,6 +98,8 @@ internal static class Lang
         Add(t, "t.aa", "AA:", "AA :", "AA:", "AA:", "AA:");
         Add(t, "t.eng", "Engine:", "Moteur :", "Motore:", "Engine:", "Motor:");
         Add(t, "t.cpu", "CPU", "CPU", "CPU", "CPU", "CPU");
+        Add(t, "t.cuda", "CUDA", "CUDA", "CUDA", "CUDA", "CUDA");
+        Add(t, "t.dx", "DirectX", "DirectX", "DirectX", "DirectX", "DirectX");
         Add(t, "t.prec", "Precision:", "Précision :", "Precisione:", "Präzision:", "Precisión:");
         Add(t, "t.b32", "32", "32", "32", "32", "32");
         Add(t, "t.b64", "64", "64", "64", "64", "64");
@@ -171,6 +181,27 @@ internal static class Lang
         Add(t, "tt.addfav", "Save current view to favorites (JSON file)", "Enregistrer la vue dans les favoris (JSON)", "Salva la vista nei preferiti (JSON)", "Ansicht in Favoriten speichern (JSON)", "Guardar la vista en favoritas (JSON)");
         Add(t, "tt.favs", "Go to a saved favorite zone", "Aller à une zone favorite", "Vai a una zona preferita", "Zu gespeicherter Favoritenzone", "Ir a una zona favorita");
         Add(t, "tt.delfav", "Delete a favorite zone file", "Supprimer un fichier favori", "Elimina un file preferito", "Favoritenzonendatei löschen", "Eliminar un archivo de favorita");
+        Add(t, "tt.undo", "Go to the previous view (Ctrl+Z)", "Vue précédente (Ctrl+Z)", "Vista precedente (Ctrl+Z)", "Zur vorherigen Ansicht (Strg+Z)", "Vista anterior (Ctrl+Z)");
+        Add(t, "tt.redo", "Go to the next view (Ctrl+Shift+Z)", "Vue suivante (Ctrl+Maj+Z)", "Vista successiva (Ctrl+Shift+Z)", "Zur nächsten Ansicht (Strg+Umschalt+Z)", "Vista siguiente (Ctrl+Mayús+Z)");
+        Add(t, "tt.cut", "Cut the selected text in the focused field (Ctrl+X)", "Couper la sélection dans le champ actif (Ctrl+X)", "Taglia la selezione nel campo attivo (Ctrl+X)", "Ausgewählten Text im aktiven Feld ausschneiden (Ctrl+X)", "Cortar la selección en el campo activo (Ctrl+X)");
+        Add(t, "tt.copy", "Copy the selected text in the focused field (Ctrl+C)", "Copier la sélection dans le champ actif (Ctrl+C)", "Copia la selezione nel campo attivo (Ctrl+C)", "Ausgewählten Text im aktiven Feld kopieren (Ctrl+C)", "Copiar la selección en el campo activo (Ctrl+C)");
+        Add(t, "tt.paste", "Paste into the focused field (Ctrl+V)", "Coller dans le champ actif (Ctrl+V)", "Incolla nel campo attivo (Ctrl+V)", "In aktives Feld einfügen (Ctrl+V)", "Pegar en el campo activo (Ctrl+V)");
+        Add(t, "tt.selall", "Select all text in the focused field (Ctrl+A)", "Tout sélectionner dans le champ actif (Ctrl+A)", "Seleziona tutto nel campo attivo (Ctrl+A)", "Gesamten Text im aktiven Feld auswählen (Ctrl+A)", "Seleccionar todo en el campo activo (Ctrl+A)");
+        Add(t, "tt.frameitem", "Show this export size frame in the view (framing guide)", "Afficher ce cadre d'export dans la vue (guide de cadrage)", "Mostra questo frame di export nella vista (guida di inquadratura)", "Diesen Exportrahmen in der Ansicht anzeigen (Ausrichtungsführung)", "Mostrar este marco de exportación en la vista (guía de encuadre)");
+        Add(t, "tt.bstart", "Run the standard 8-second benchmark", "Lancer le benchmark standard (8 s)", "Avvia il benchmark standard (8 s)", "Standard-Benchmark (8 s) starten", "Iniciar la prueba estándar (8 s)");
+        Add(t, "tt.dstart", "Start rendering (tiled 512×512, cancellable)", "Démarrer le rendu (tuiles 512×512, annulable)", "Avvia il rendering (tile 512×512, annullabile)", "Rendern starten (512×512-Kacheln, abbrechbar)", "Iniciar el renderizado (mosaicos 512×512, cancelable)");
+        Add(t, "tt.bclose", "Close this dialog (Esc during a job cancels it)", "Fermer ce dialogue (Échap pendant un travail l'annule)", "Chiudi questa finestra (Esc durante un lavoro lo annulla)", "Dialog schließen (Esc während eines Jobs bricht ab)", "Cerrar este diálogo (Esc durante un trabajo lo cancela)");
+        Add(t, "tt.bcsv", "Append the measured result to a CSV file (one row per run)", "Ajouter le résultat mesuré à un CSV (une ligne par mesure)", "Aggiungi il risultato misurato a un CSV (una riga per misura)", "Messwert an CSV anhängen (eine Zeile pro Lauf)", "Añadir el resultado medido a un CSV (una fila por ejecución)");
+        Add(t, "tt.bchart", "Historical reference bars and the current result (MPixel/s)", "Barres de référence historiques et résultat courant (MPixel/s)", "Barre di riferimento storiche e risultato corrente (MPixel/s)", "Historische Referenzbalken und aktuelles Ergebnis (MPixel/s)", "Barras de referencia históricas y resultado actual (MPixel/s)");
+        Add(t, "tt.bprev", "First frame of the benchmark zone (960×540, AA 1x)", "Première image de la zone de benchmark (960×540, AA 1x)", "Primo fotogramma della zona di benchmark (960×540, AA 1x)", "Erster Frame der Benchmark-Zone (960×540, AA 1x)", "Primer fotograma de la zona de prueba (960×540, AA 1x)");
+        Add(t, "tt.epreset", "Output size preset (typing W×H switches to Custom)", "Préréglage de taille (saisir L×H passe en Personnalisé)", "Predefinito di dimensione (digitare L×A passa a Personalizzato)", "Größen-Voreinstellung (B×H tippen wechselt zu Benutzerdefiniert)", "Ajuste de tamaño (escribir A×A cambia a Personalizado)");
+        Add(t, "tt.esize", "Custom output size (integers 320…16384 px per side)", "Taille personnalisée (entiers 320…16384 px par côté)", "Dimensione personalizzata (interi 320…16384 px per lato)", "Eigene Ausgabegröße (Ganzzahlen 320…16384 px pro Seite)", "Tamaño personalizado (enteros 320…16384 px por lado)");
+        Add(t, "tt.eaa", "Antialiasing: As view, or fixed 1x/2x/4x/8x supersampling", "Anticrénelage : comme la vue, ou suréchantillonnage fixe 1x/2x/4x/8x", "Antialiasing: come la vista, o supersampling fisso 1x/2x/4x/8x", "Antialiasing: wie Ansicht, oder festes 1x/2x/4x/8x Supersampling", "Antialiasing: como la vista, o supermuestreo fijo 1x/2x/4x/8x");
+        Add(t, "tt.vframes", "Frames of the zoom video (current view to full set)", "Images de la vidéo de zoom (vue actuelle vers l'ensemble complet)", "Fotogrammi del video zoom (dalla vista corrente all'insieme completo)", "Frames des Zoomvideos (von der aktuellen Ansicht zur vollen Menge)", "Fotogramas del video de zoom (desde la vista actual al conjunto completo)");
+        Add(t, "tt.vfps", "Frames per second of the encoded MP4 (24/30/60)", "Images par seconde du MP4 (24/30/60)", "Fotogrammi al secondo del MP4 (24/30/60)", "Frames pro Sekunde des MP4 (24/30/60)", "Fotogramas por segundo del MP4 (24/30/60)");
+        Add(t, "tt.vopen", "Open the kept PNG sequence folder (ffmpeg absent)", "Ouvrir le dossier de la séquence PNG conservée (ffmpeg absent)", "Apri la cartella della sequenza PNG mantenuta (ffmpeg assente)", "Ordner mit erhaltener PNG-Sequenz öffnen (ffmpeg fehlt)", "Abrir la carpeta de la secuencia PNG conservada (falta ffmpeg)");
+        Add(t, "tt.lcopy", "Copy the whole diagnostics text to the clipboard", "Copier tout le texte de diagnostic dans le presse-papiers", "Copia tutto il testo di diagnostica negli appunti", "Gesamten Diagnosetext in die Zwischenablage kopieren", "Copiar todo el texto de diagnóstico al portapapeles");
+        Add(t, "tt.ltext", "Diagnostics text (engine, GPU, settings, event log)", "Texte de diagnostic (moteur, GPU, paramètres, journal)", "Testo di diagnostica (motore, GPU, impostazioni, registro)", "Diagnosetext (Engine, GPU, Einstellungen, Ereignisprotokoll)", "Texto de diagnóstico (motor, GPU, ajustes, registro)");
         // Benchmark dialog
         Add(t, "b.title", "Benchmark", "Benchmark", "Benchmark", "Benchmark", "Prueba");
         Add(t, "b.start", "Start", "Démarrer", "Avvia", "Start", "Iniciar");
@@ -214,10 +245,9 @@ internal static class Lang
         Add(t, "e.info", "{0}×{1} ({2} MPixel), AA{3}x — {4} MPixel of samples.", "{0}×{1} ({2} MPixel), AA{3}x — {4} MPixel d'échantillons.", "{0}×{1} ({2} MPixel), AA{3}x — {4} MPixel di campioni.", "{0}×{1} ({2} MPixel), AA{3}x — {4} MPixel an Samples.", "{0}×{1} ({2} MPixel), AA{3}x — {4} MPixel de muestras.");
         Add(t, "e.rendering", "Rendering {0}×{1} AA{2}x…", "Rendu {0}×{1} AA{2}x…", "Rendering {0}×{1} AA{2}x…", "Rendere {0}×{1} AA{2}x…", "Generando {0}×{1} AA{2}x…");
         Add(t, "e.saved", "Saved {0}×{1} AA{2}x to {3}", "Enregistré {0}×{1} AA{2}x dans {3}", "Salvato {0}×{1} AA{2}x in {3}", "{0}×{1} AA{2}x gespeichert in {3}", "Guardado {0}×{1} AA{2}x en {3}");
-        Add(t, "e.failed", "Render failed (DirectX not ready?).", "Échec du rendu (DirectX pas prêt ?).", "Rendering non riuscito (DirectX non pronto?).", "Rendern fehlgeschlagen (DirectX nicht bereit?).", "Falló el render (¿DirectX no listo?).");
+        Add(t, "e.failed", "Render failed.", "Échec du rendu.", "Rendering non riuscito.", "Rendern fehlgeschlagen.", "Falló el render.");
         Add(t, "e.cancelled", "Cancelled.", "Annulé.", "Annullato.", "Abgebrochen.", "Cancelado.");
         Add(t, "e.invalid", "Custom dimensions: integers 320…16384 px.", "Dimensions perso : entiers 320…16384 px.", "Dimensioni personalizzate: interi 320…16384 px.", "Eigene Größe: Ganzzahlen 320…16384 px.", "Dimensiones personalizadas: enteros 320…16384 px.");
-        Add(t, "e.toobig", "Too big: over 128 Mpx of output.", "Trop grand : plus de 128 Mpx.", "Troppo grande: oltre 128 Mpx.", "Zu groß: über 128 Mpx.", "Demasiado grande: más de 128 Mpx.");
         Add(t, "e.error", "Error: {0}", "Erreur : {0}", "Errore: {0}", "Fehler: {0}", "Error: {0}");
         // Zoom video dialog
         Add(t, "v.title", "Export zoom video", "Exporter vidéo du zoom", "Esporta video zoom", "Zoomvideo exportieren", "Exportar video del zoom");
@@ -300,7 +330,19 @@ internal static class Lang
         Add(t, "s.gpudx", "GPU: {0} (DirectX)", "GPU : {0} (DirectX)", "GPU: {0} (DirectX)", "GPU: {0} (DirectX)", "GPU: {0} (DirectX)");
         Add(t, "s.gpucuda", "GPU: {0} (CUDA {1})", "GPU : {0} (CUDA {1})", "GPU: {0} (CUDA {1})", "GPU: {0} (CUDA {1})", "GPU: {0} (CUDA {1})");
         Add(t, "s.gpulate", "GPU: {0} ({1} engine, will apply on engine change)", "GPU : {0} (moteur {1}, appliqué au changement)", "GPU: {0} (motore {1}, applicato al cambio)", "GPU: {0} (Engine {1}, wird bei Wechsel übernommen)", "GPU: {0} (motor {1}, se aplicará al cambiar)");
-        //__MORE3__
+        Add(t, "s.dxerr", "DirectX: {0}", "DirectX : {0}", "DirectX: {0}", "DirectX: {0}", "DirectX: {0}");
+        Add(t, "s.cudaerr", "CUDA: {0}", "CUDA : {0}", "CUDA: {0}", "CUDA: {0}", "CUDA: {0}");
+        Add(t, "s.dxon", "DirectX on '{0}': {1}", "DirectX sur « {0} » : {1}", "DirectX su '{0}': {1}", "DirectX auf '{0}': {1}", "DirectX en '{0}': {1}");
+        Add(t, "s.cudaon", "CUDA on '{0}': {1}", "CUDA sur « {0} » : {1}", "CUDA su '{0}': {1}", "CUDA auf '{0}': {1}", "CUDA en '{0}': {1}");
+        Add(t, "a.engdx", "DirectX realtime (float)", "DirectX temps réel (float)", "DirectX in tempo reale (float)", "DirectX Echtzeit (float)", "DirectX en tiempo real (float)");
+        Add(t, "a.engcuda", "CUDA ({0})", "CUDA ({0})", "CUDA ({0})", "CUDA ({0})", "CUDA ({0})");
+        Add(t, "a.engcpu", "CPU multicore ({0})", "CPU multicœur ({0})", "CPU multicore ({0})", "CPU-Multicore ({0})", "CPU multinúcleo ({0})");
+        Add(t, "b.result", "Result", "Résultat", "Risultato", "Ergebnis", "Resultado");
+        Add(t, "b.charttitle", "Performance comparison (MPixel/s)", "Comparaison des performances (MPixel/s)", "Confronto prestazioni (MPixel/s)", "Leistungsvergleich (MPixel/s)", "Comparación de rendimiento (MPixel/s)");
+        Add(t, "f.png", "PNG image (*.png)|*.png", "Image PNG (*.png)|*.png", "Immagine PNG (*.png)|*.png", "PNG-Bild (*.png)|*.png", "Imagen PNG (*.png)|*.png");
+        Add(t, "f.zone", "Mandelbrot Zone (*.json)|*.json", "Zone Mandelbrot (*.json)|*.json", "Zona Mandelbrot (*.json)|*.json", "Mandelbrot-Zone (*.json)|*.json", "Zona Mandelbrot (*.json)|*.json");
+        Add(t, "f.csv", "CSV (*.csv)|*.csv", "CSV (*.csv)|*.csv", "CSV (*.csv)|*.csv", "CSV (*.csv)|*.csv", "CSV (*.csv)|*.csv");
+        Add(t, "f.mp4", "MP4 video (*.mp4)|*.mp4", "Vidéo MP4 (*.mp4)|*.mp4", "Video MP4 (*.mp4)|*.mp4", "MP4-Video (*.mp4)|*.mp4", "Vídeo MP4 (*.mp4)|*.mp4");
         return t;
     }
 }

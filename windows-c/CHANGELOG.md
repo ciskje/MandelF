@@ -3,6 +3,30 @@
 Versioning `X.Y.Z.B` (if `Z` is 0, short notation `X.Y`; `B` counts
 compilations, see root `AGENTS.md`). The window title shows `X.Y[.Z]`.
 Entries are grouped by minor series below, newest first.
+## v7.12.x — MandelF lockstep (catch-up to macos-swift/generic-python 7.12.0)
+- **v7.12.0** — Undo/Redo with image snapshots (generic 7.12.0 intent): new
+  Edit menu between File and View (Undo Ctrl+Z / Redo Ctrl+Shift+Z aliasing
+  Back/Forward; Cut/Copy/Paste/Select All act on the focused text field);
+  history entries keep a compressed PNG snapshot of the as-rendered image +
+  its status/engine label (cap 32, memory-only, never in zone JSON), restored
+  without re-rendering so CPU/CUDA/DirectX renders of one zone can be
+  compared; engine/precision switches push history. Plus the 2026-12-18 UI
+  parity alignment: tooltips in Benchmark/Export/ZoomVideo/Log dialogs and
+  on screenshot-frame items; continuous wheel zoom `0.7^(delta/120)` for
+  precision trackpads + WM_GESTURE pinch zoom; DirectX status with AA
+  segment; CPU status label without the SIMD suffix; Computing line without
+  the extra `%`; benchmark CSV reports the real CPU float precision and a
+  sequential run number; chart margin 132 (SPEC) with localized title/result
+  label; About shows the full `X.Y.Z.B`; localized engine descriptions,
+  radio texts, file-dialog filters, init prefixes and log `(none)`; export
+  accepts the full SPEC 320..16384 custom range (no >128 Mpx refusal) and no
+  longer auto-closes after save; Esc no longer fires under Ctrl/Alt; EN
+  "Match screen aspect" label per SPEC; Zoom Open only for the kept PNG
+  sequence. Palette names stay the SPEC-literal English names (proper
+  nouns, same in every environment) — decision recorded in `SPECS.md`.
+  Files: `MandelbrotForm.cs`, `BenchmarkForm.cs`, `ExportForm.cs`,
+  `ZoomVideoForm.cs`, `LogForm.cs`, `Lang.cs`, `AppVersion.cs`, `.csproj`,
+  `TODO.md`, `CHANGELOG.md`, `SPECS.md`, `README.md`.
 ## v7.11.x — MandelF lockstep (windows-c takes the lead again: phone presets + framing)
 - **v7.11.4** — Enabling the screenshot frame while already in DirectX now
   shows it immediately: `SetFrame` marks `_dxDirty` so the next timer tick

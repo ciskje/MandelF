@@ -8,8 +8,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Major>7</Major>
-    <Minor>11</Minor>
-    <Patch>4</Patch>
+    <Minor>12</Minor>
+    <Patch>0</Patch>
     <BuildNumber>0</BuildNumber>
     <Version>$(Major).$(Minor).$(Patch).0</Version>
     <AssemblyVersion>$(Major).$(Minor).$(Patch).$(BuildNumber)</AssemblyVersion>
