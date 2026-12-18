@@ -73,7 +73,7 @@ final class FractalNSView: NSView {
             r.size.width = w
         }
         let path = NSBezierPath(rect: r.insetBy(dx: 0.75, dy: 0.75))
-        path.setLineDash([6, 4], count: 2)
+        path.setLineDash([6, 4], count: 2, phase: 0)
         NSColor.white.setStroke()
         path.lineWidth = 1.5
         path.stroke()

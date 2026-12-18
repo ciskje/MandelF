@@ -16,7 +16,8 @@
   (already renamed in 7.9.1).
 - Build number auto-increments at each packaging run (X.Y.Z.B scheme);
   About/log show the full version with build.
-- Verified: pending Mac build.
+- Verified: debug build 0 warnings, SelfCheck 49/49, headless `--shot`
+  smoke ok, DMG 7.11.0 (build 1) built on Mac 2026-12-18.
 
 ## v7.9.2
 
