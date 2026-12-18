@@ -59,6 +59,22 @@ def parse_custom_size(wtxt, htxt):
     return None
 
 
+def wheel_zoom_in_factor(delta):
+    """Zoom-in factor for a wheel delta (SPEC §5.5; f multiplies zoom-in,
+    i.e. half /= f, so wheel up (delta > 0) gives f > 1).
+
+    Discrete wheel steps (multiples of 120) keep the historical
+    1.43 / 0.7 per notch. Continuous deltas from precision trackpads
+    scale smoothly: the scale factor is 0.7^(delta/120), i.e. the
+    zoom-in factor is 0.7^(-delta/120) - a flood of small deltas sums
+    to the same total zoom instead of one full notch per event."""
+    if delta == 0:
+        return 1.0
+    if delta % 120 == 0:
+        return (1.43 if delta > 0 else 0.7) ** abs(delta // 120)
+    return 0.7 ** (-delta / 120.0)
+
+
 class Tooltip:
     """Minimal hover tooltip (Tk has no native tooltips; menu items cannot
     carry them — recorded SPEC deviation). The text is resolved live through
@@ -1333,12 +1349,16 @@ class MandelbrotApp:
         # width; here f is the zoom-IN factor (half /= f), so mirrored.
         # macOS trackpads flood MouseWheel events: on Darwin accept at most
         # one step per 90 ms (discrete mouse wheel elsewhere unchanged).
+        # Elsewhere continuous (precision-trackpad) deltas scale the zoom
+        # factor instead of taking a full notch step per event (SPEC §5.5).
         if sys.platform == "darwin":
             now = time.monotonic()
             if now - getattr(self, "_wheel_last", 0.0) < 0.09:
                 return
             self._wheel_last = now
-        f = 1.43 if e.delta > 0 else 0.7
+        f = wheel_zoom_in_factor(e.delta)
+        if f == 1.0:
+            return
         self.zoom_at(*self.p2c(e.x, e.y), f)
 
     def on_configure(self, e):

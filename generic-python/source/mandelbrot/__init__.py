@@ -1,10 +1,11 @@
-"""Mandelbrot v7.12.0 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.12.1 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.12.0"
+VERSION = "7.12.1"
 
 HISTORY = (
+    ("7.12.1", "2026-12-18", "Zoom trackpad su Windows/Linux (SPEC §5.5): i delta continui dei touchpad di precisione scalano il fattore 0.7^(delta/120) invece di uno step pieno per evento; step discreti della rotella invariati, ramo Darwin invariato (throttle 90 ms). Pinch: Tk non espone i gesture Win32, resta la rotella continua."),
     ("7.12.0", "2026-12-18", "Undo/Redo con snapshot immagine (SPEC §5.8): Ctrl+Z/Ctrl+Shift+Z e voci menu Undo/Redo sugli stessi stack Back/Forward; ogni entry conserva PNG compresso (max 32, solo memoria) + label motore/precisione, ripristinato senza re-render per confrontare CPU/GPU 64-bit."),
     ("7.11.4", "2026-12-18", "Parita' UI SPEC §5 (audit 2026-12-18): pulsante Home, voce Match aspect (Ctrl+T), acceleratori menu e shortcut Alt+Left/Right, Ctrl+D, Ctrl+Shift+S/E/V/R (Ctrl+S torna Save zone); default CPU/f64/Auto off (MI 256), reset solo vista, titolo e status in formato SPEC, cursore a croce, log a sezioni. Round 2: export con precisione+info line e Save image diretto, zoom video con precisione/progress/Open, dropdown GPU con Auto sempre visibile con GPU, preview meta + throttle drag 80ms, zoom destro al rilascio, bounds finestra persistiti, log 720x480 centrato, benchmark con Start/CSV/MPixel. Round 3: export tiled 512 pixel-identico al full e finestra benchmark SPEC (auto-start, preview, progress live, chart MPixel/s, Start=cancel)."),
     ("7.11.3", "2026-12-18", "Metal: 64-bit anche su GPU via emulazione double-single (DS, hi/lo + termini d'errore di Dekker, compilazione senza fast-math); bottone f64 abilitato col motore Metal, parita' macos-swift."),
