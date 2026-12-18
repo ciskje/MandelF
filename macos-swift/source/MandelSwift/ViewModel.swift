@@ -41,6 +41,15 @@ public enum EngineSel: Hashable {
     @Published var backToSetRunning = false
 
     var history = History()
+    /// Window undo manager (system Edit menu): every history push
+    /// registers an undo action, so Edit > Undo/Redo and Cmd+Z work
+    /// through the standard responder chain too.
+    var undoManager: UndoManager?
+
+    func attachUndoManager(_ um: UndoManager?) {
+        undoManager = um
+        um?.levelsOfUndo = 200
+    }
     @Published private(set) var canBack = false
     @Published private(set) var canForward = false
     private var token = 0
@@ -148,6 +157,22 @@ public enum EngineSel: Hashable {
     func pushHistory(_ z: ViewZone) {
         history.push(entry(for: z))
         syncNav()
+        undoManager?.registerUndo(withTarget: self) { $0.performUndo() }
+    }
+
+    /// NSUndoManager entry points (Edit menu / Cmd+Z): undo navigates
+    /// back and registers the redo, and vice versa. Also used by the
+    /// View menu items and the key monitor, so all paths stay in sync.
+    func performUndo() {
+        guard let e = doBack() else { return }
+        applyHistoryZone(e)
+        undoManager?.registerUndo(withTarget: self) { $0.performRedo() }
+    }
+
+    func performRedo() {
+        guard let e = doForward() else { return }
+        applyHistoryZone(e)
+        undoManager?.registerUndo(withTarget: self) { $0.performUndo() }
     }
 
     func doBack() -> History.Entry? {

@@ -175,8 +175,10 @@ da qui. Default `fuoco`. Stops a t = 0, .25, .5, .75, 1 (valori 0-255):
   (t.32/t.64); benchmark: linea MPixel/s + pulsanti Start (rilancia) ed
   Export CSV nel dialog risultato (finestra SPEC completa resta in
   TODO radice). Undo/Redo con snapshot (v7.12.0): Ctrl+Z/Ctrl+Shift+Z e
-  voci menu Undo/Redo sugli stack Back/Forward; snapshot PNG (max 32,
-  solo memoria) + label `backend()` ripristinato senza re-render.
+  menu **Edit** (Undo/Redo + Cut/Copy/Paste/Select All via eventi
+  virtuali Tk) sugli stack Back/Forward — mai duplicati in View;
+  snapshot PNG (max 32, solo memoria) + label `backend()` ripristinato
+  senza re-render.
 - Nota misurata: f32 non accelera il loop di escape (latency-bound); guadagno
   solo sui passi memory-bound (geometria/prefiltro/coloring): 1.6–1.7x
   esterno, 1.07x deep-zoom.

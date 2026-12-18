@@ -13,7 +13,10 @@
   live in a dedicated Commands struct observing the model, and Cmd+Z /
   Cmd+Shift+Z are also handled by the global key monitor. Verified by
   accessibility automation: items enable after a history push and
-  Undo/Redo toggle correctly.
+  Undo/Redo toggle correctly. Every history push also registers with
+  the window NSUndoManager, so the system Edit > Undo/Redo items work
+  and enable correctly too. Undo/Redo live only in the Edit menu (no
+  duplicates in View; Back/Forward stay in View).
 - Verified: swift build 0 warnings, SelfCheck 51/51.
 
 ## v7.11.2

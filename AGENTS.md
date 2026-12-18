@@ -988,9 +988,16 @@ as tooltip):
 **&File**: Load &zone... (Ctrl+O) | Save &zone... (Ctrl+S) | — | Save &image
 as... (Ctrl+Shift+S) | — | Bench&mark... (Ctrl+B) | — | E&xit (platform close).
 
-**View** (inserted at position 1, built in code — dynamic favorites):
-Back (Alt+Left) | Forward (Alt+Right) | Undo (Ctrl+Z) | Redo
-(Ctrl+Shift+Z) | — | &Julia mode (Ctrl+J, checkable item,
+**&Edit** (same menu on every platform, between File and View): Undo
+(Ctrl+Z) | Redo (Ctrl+Shift+Z) | — | Cut (Ctrl+X) | Copy (Ctrl+C) |
+Paste (Ctrl+V) | Select &All (Ctrl+A) — the text items act on the
+focused text field (no-op elsewhere); on macOS this is the system Edit
+menu (same items plus system extras), with Undo/Redo bound to
+`NSUndoManager`. Undo/Redo (§5.6, §5.8) live **only** here — the View
+menu never duplicates them.
+
+**View** (inserted at position 2, built in code — dynamic favorites):
+Back (Alt+Left) | Forward (Alt+Right) | — | &Julia mode (Ctrl+J, checkable item,
 checked state persisted) | Match screen aspect (Ctrl+T) | Screenshot frame
 (submenu: Off + the export presets, checkable; draws the dashed framing guide
 over the view at that size/orientation) | — | Save favorite zone… (Ctrl+D) |

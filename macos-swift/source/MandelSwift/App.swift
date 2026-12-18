@@ -44,11 +44,7 @@ struct MandelApp: App {
                                (e.charactersIgnoringModifiers ?? "").lowercased() == "z" {
                                 let redo = flags.contains(.shift)
                                 Task { @MainActor in
-                                    if redo {
-                                        if let en = model.doForward() { model.applyHistoryZone(en) }
-                                    } else if let en = model.doBack() {
-                                        model.applyHistoryZone(en)
-                                    }
+                                    if redo { model.performRedo() } else { model.performUndo() }
                                 }
                                 return nil
                             }
@@ -131,10 +127,6 @@ struct MainCommands: Commands {
                     .disabled(!model.canBack)
                 Button(L10n.tr("menu.forward")) { goForward() }.keyboardShortcut("]", modifiers: .command)
                     .disabled(!model.canForward)
-                Button(L10n.tr("menu.undo")) { goBack() }.keyboardShortcut("z", modifiers: .command)
-                    .disabled(!model.canBack)
-                Button(L10n.tr("menu.redo")) { goForward() }.keyboardShortcut("Z", modifiers: [.command, .shift])
-                    .disabled(!model.canForward)
                 Divider()
                 Button((model.julia ? "✓ " : "") + L10n.tr("menu.julia")) { toggleJulia() }
                     .keyboardShortcut("j", modifiers: .command)
@@ -187,13 +179,9 @@ struct MainCommands: Commands {
             }
     }
 
-    private func goBack() {
-        if let z = model.doBack() { model.applyHistoryZone(z) }
-    }
+    private func goBack() { model.performUndo() }
 
-    private func goForward() {
-        if let z = model.doForward() { model.applyHistoryZone(z) }
-    }
+    private func goForward() { model.performRedo() }
 
     private func toggleJulia() {
         model.pushHistory(model.zone())
@@ -225,6 +213,7 @@ struct MainCommands: Commands {
 struct ContentView: View {
     @ObservedObject var model: ViewerModel
     @Binding var sheet: MandelApp.Sheet?
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         VStack(spacing: 0) {
@@ -243,6 +232,7 @@ struct ContentView: View {
             }
             statusBar
         }
+        .onAppear { model.attachUndoManager(undoManager) }
         .alert("MandelF", isPresented: Binding(
             get: { model.alertMsg != nil },
             set: { if !$0 { model.alertMsg = nil } })) {

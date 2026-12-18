@@ -328,14 +328,23 @@ class MandelbrotApp:
         self.mfile.add_separator()
         self.mfile.add_command(label=L("m.exit"), command=self.on_exit)
         self.menu.add_cascade(label=L("m.file"), menu=self.mfile)
+        # Menu Edit uniforme tra piattaforme (SPEC §5.3): Undo/Redo qui,
+        # mai duplicati anche in View (Back/Forward restano in View).
+        self.medit = tk.Menu(self.menu, tearoff=0)
+        self.medit.add_command(label=L("m.undo"), command=self.go_back, accelerator=ACC("Ctrl+Z"))
+        self.medit.add_command(label=L("m.redo"), command=self.go_forward, accelerator=ACC("Ctrl+Shift+Z"))
+        self.medit.add_separator()
+        self.medit.add_command(label=L("m.cut"), command=lambda: self._edit_virtual("<<Cut>>"))
+        self.medit.add_command(label=L("m.copy"), command=lambda: self._edit_virtual("<<Copy>>"))
+        self.medit.add_command(label=L("m.paste"), command=lambda: self._edit_virtual("<<Paste>>"))
+        self.medit.add_command(label=L("m.selectall"), command=lambda: self._edit_virtual("<<SelectAll>>"))
+        self.menu.add_cascade(label=L("m.edit"), menu=self.medit)
         # v7.7.0 fase 2: View (history + Julia + favorites) e Generate
         # (screenshot + back-to-set). Ricostruite a ogni lingua in
         # _apply_static_texts via _build_menu.
         self.mview = tk.Menu(self.menu, tearoff=0)
         self.mview.add_command(label=L("m.back"), command=self.go_back, accelerator="Alt+Left")
         self.mview.add_command(label=L("m.forward"), command=self.go_forward, accelerator="Alt+Right")
-        self.mview.add_command(label=L("m.undo"), command=self.go_back, accelerator=ACC("Ctrl+Z"))
-        self.mview.add_command(label=L("m.redo"), command=self.go_forward, accelerator=ACC("Ctrl+Shift+Z"))
         self.mview.add_separator()
         self.julia_var = tk.BooleanVar(value=S._JULIA)
         self.mview.add_checkbutton(label=L("m.julia"), variable=self.julia_var,
@@ -385,6 +394,7 @@ class MandelbrotApp:
         self.root.config(menu=self.menu)
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
         self._update_save_zone_state()
+        self._refresh_nav_state()
 
     def _update_save_zone_state(self):
         # "Salva zona" e' disponibile solo se esiste gia' un nome/file di zona
@@ -504,6 +514,16 @@ class MandelbrotApp:
         self._apply_zone(_z, _("q.fwd"))
         self._restore_snapshot(_z)
 
+    def _edit_virtual(self, ev):
+        # Cut/Copy/Paste/Select All del menu Edit: evento virtuale sul
+        # widget col focus (Entry/Text lo gestiscono, altrove no-op).
+        try:
+            w = self.root.focus_get()
+            if w is not None:
+                w.event_generate(ev)
+        except Exception:
+            pass
+
     def match_screen_aspect(self):
         # SPEC §5.3 (Ctrl+T): ridimensiona la finestra all'aspect dello
         # schermo corrente (WYSIWYG per l'export 4K), area invariata.
@@ -521,8 +541,8 @@ class MandelbrotApp:
         try:
             self.mview.entryconfig(0, state="normal" if self._back else "disabled")
             self.mview.entryconfig(1, state="normal" if self._fwd else "disabled")
-            self.mview.entryconfig(2, state="normal" if self._back else "disabled")
-            self.mview.entryconfig(3, state="normal" if self._fwd else "disabled")
+            self.medit.entryconfig(0, state="normal" if self._back else "disabled")
+            self.medit.entryconfig(1, state="normal" if self._fwd else "disabled")
         except Exception:
             pass
 

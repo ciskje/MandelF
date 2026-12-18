@@ -63,6 +63,11 @@ STRINGS = {
                      "MI inválidas: entero entre 50 y 50000"),
     # menus
     "m.file": _e("File", "Fichier", "File", "Datei", "Archivo"),
+    "m.edit": _e("Edit", "Édition", "Modifica", "Bearbeiten", "Editar"),
+    "m.cut": _e("Cut", "Couper", "Taglia", "Ausschneiden", "Cortar"),
+    "m.paste": _e("Paste", "Coller", "Incolla", "Einfügen", "Pegar"),
+    "m.selectall": _e("Select All", "Tout sélectionner", "Seleziona tutto",
+                      "Alles auswählen", "Seleccionar todo"),
     "m.saveimg": _e("Save image...", "Enregistrer image...", "Salva immagine...",
                     "Bild speichern...", "Guardar imagen..."),
     "m.loadzone": _e("Load zone...", "Charger zone...", "Carica zona...", "Zone laden...", "Cargar zona..."),
