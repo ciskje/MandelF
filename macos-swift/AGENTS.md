@@ -44,16 +44,23 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
   (pipelined 16 in-flight; chaotic-zone kernel is divergence-bound).
 - Deviations: UI parity audit 2026-12-18 (root AGENTS §1.6) — fixed in
   7.11.2: toolbar row order (Engine → Precision → GPU), Home stops a
-  running animation, iterations disabled in Auto, Generate→Screenshot
-  preset, export info line + precision sync, zoom precision picker +
-  Julia forwarding, stale DS texts, `st.favinside` key. Remaining gaps:
-  segmented pickers instead of radios/dropdowns in sheets; iterations
-  is a plain field (no stepper); GPU segment stays enabled after a
-  failed init; extra Julia `c=` caption in the toolbar; no alert
-  dialogs anywhere (errors are status text); keyboard shortcuts are
-  view-local (focus-dependent); About omits some commands (⌘⇧S, ⌘T,
-  frame, Julia-click, Esc, F1). Alignment tracked in root TODO.md.
-- Deviations: window bounds not restored (SwiftUI default 1152x720);
+  running animation, iterations disabled in Auto + stepper, benchmark
+  Start button, zone/favorite/save failure alerts, pinch at cursor,
+  inverted wheel deltas, mouse-enter focus, Save PNG captures the
+  displayed frame, GPU fallback status preserved, log open-time/full
+  settings/9.75pt, Generate→Screenshot preset, export info line +
+  precision sync + DS gating, zoom precision picker + Julia
+  forwarding + info line, stale DS texts, `st.favinside` key,
+  About=F1/MandelF with completed command list, window bounds
+  restored, Julia toolbar caption removed, sheet AA/frames/FPS are
+  dropdowns, form-level plain keys via a local event monitor, engine
+  as two buttons so GPU disables alone after failed init. Remaining
+  gaps: toolbar precision stays segmented (radio-equivalent);
+  checkable menus faked with ✓ text (no SwiftUI checkmark API); no
+  GPU realtime panel/16 ms dirty-timer (single image view). Alignment
+  tracked in root TODO.md.
+- Deviations: window bounds restored from settings when intersecting a
+  screen (§5.1, default 1152x720 otherwise);
   benchmark chart shows session runs only (SPEC examples are other
   machines' values); no busy cursor (status text shows progress instead);
   menu items carry no tooltips (SwiftUI `commands` has no tooltip API —

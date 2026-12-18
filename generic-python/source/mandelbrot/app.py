@@ -12,6 +12,8 @@ import sys
 import json
 import tempfile
 import time
+import csv
+from datetime import datetime, timezone
 import numpy as np
 from PIL import Image, ImageTk
 from . import state as S
@@ -249,7 +251,7 @@ class MandelbrotApp:
             _b = tk.Radiobutton(bk, text=_be.capitalize(), value=_be,
                                command=lambda b=_be: self.set_backend(b))
             _b.pack(side="left", padx=2, pady=3)
-            self._tip(_b, "t.engine")
+            self._tip(_b, f"t.{_be}")
             self.backend_btns[_be] = _b
         for _be, _b in self.backend_btns.items():
             if not _backend_ok(_be):
@@ -266,12 +268,12 @@ class MandelbrotApp:
                                       variable=self.prec_var,
                                       command=lambda: self.set_precision("f32"))
         self.f32_btn.pack(side="left", padx=2, pady=3)
-        self._tip(self.f32_btn, "t.prec")
+        self._tip(self.f32_btn, "t.32")
         self.f64_btn = tk.Radiobutton(pc, text="64", value="f64",
                                       variable=self.prec_var,
                                       command=lambda: self.set_precision("f64"))
         self.f64_btn.pack(side="left", padx=2, pady=3)
-        self._tip(self.f64_btn, "t.prec")
+        self._tip(self.f64_btn, "t.64")
         # v5.4.0: la disponibilita' di f64 dipende dallo slot GPU corrente
         # (Metal fa f64 via DS; CUDA senza kernel f64 no). Stato dinamico: si
         # aggiorna a ogni cambio di motore (vedi _sync_precision_buttons).
@@ -319,7 +321,7 @@ class MandelbrotApp:
         self.save_zone_entry = self.mfile.index(tk.END)
         self.mfile.add_command(label=L("m.savezoneas"), command=self.save_zone_as)
         self.mfile.add_separator()
-        self.mfile.add_command(label=L("m.saveimg"), command=self.save_png, accelerator=ACC("Ctrl+Shift+S"))
+        self.mfile.add_command(label=L("m.saveimg"), command=self.save_image_direct, accelerator=ACC("Ctrl+Shift+S"))
         self.mfile.add_separator()
         self.mfile.add_command(label=L("m.benchmark"), command=self.run_benchmark, accelerator=ACC("Ctrl+B"))
         self.mfile.add_separator()
@@ -606,7 +608,7 @@ class MandelbrotApp:
         opts = self._video_ask()
         if opts is None:
             return
-        n, fps, k, out = opts
+        n, fps, k, out, prec = opts
         W, H = self.canvas_size()
         W, H = max(320, W), max(240, H)
         try:
@@ -619,11 +621,20 @@ class MandelbrotApp:
         prog.resizable(False, False)
         lab = tk.Label(prog, text=_("vid.prog").format(0, n), padx=26, pady=18)
         lab.pack()
+        bar = ttk.Progressbar(prog, mode="determinate", maximum=n, length=320)
+        bar.pack(padx=26, pady=(0, 10))
+        self._video_bar = bar
 
         def cancel(_e=None):
             self._video_cancel = True
+            self._video_prog = None
+            try:
+                prog.destroy()
+            except Exception:
+                pass
 
         prog.bind("<Escape>", cancel)
+        prog.protocol("WM_DELETE_WINDOW", cancel)
         tk.Button(prog, text=_("b.cancel"), command=cancel).pack(pady=(0, 14))
         prog.transient(self.root)
         self._video_prog = prog
@@ -634,7 +645,7 @@ class MandelbrotApp:
         S.log("video: %d frames %dx%d fps=%d aa=%d -> %s" % (n, W, H, fps, k, tmp))
         threading.Thread(target=self._video_worker,
                          args=(self.cx, self.cy, self.half, W, H, n, fps, k,
-                               tmp, out),
+                               tmp, out, prec),
                          daemon=True).start()
         self._video_poll()
 
@@ -656,6 +667,17 @@ class MandelbrotApp:
         aa_var = tk.StringVar(value=_("p.asview"))
         tk.OptionMenu(row3, aa_var, _("p.asview"),
                       "1x", "2x", "4x", "8x").pack(side="left", padx=(10, 0))
+        row4 = tk.Frame(body)
+        row4.pack(fill="x", pady=(0, 12))
+        self._T(tk.Label, row4, "m.prec").pack(side="left")
+        prec_var = tk.StringVar(value=S._PREC)
+        tk.Radiobutton(row4, text="32", value="f32", variable=prec_var).pack(side="left", padx=(10, 2))
+        _f64r = tk.Radiobutton(row4, text="64", value="f64", variable=prec_var)
+        _f64r.pack(side="left", padx=2)
+        if not _gpu_supports_f64():
+            _f64r.config(state="disabled")
+            if prec_var.get() == "f64":
+                prec_var.set("f32")
         btns = tk.Frame(win)
         btns.pack(fill="x", padx=26, pady=(0, 18))
 
@@ -693,9 +715,9 @@ class MandelbrotApp:
                 filetypes=[("MP4", "*.mp4"), (_("ft.all"), "*.*")])
             if not out:
                 return None
-        return n, fps, k, out
+        return n, fps, k, out, prec_var.get()
 
-    def _video_worker(self, cx0, cy0, h0, W, H, n, fps, k, tmp, out):
+    def _video_worker(self, cx0, cy0, h0, W, H, n, fps, k, tmp, out, prec=None):
         import shutil
         import subprocess
 
@@ -710,7 +732,7 @@ class MandelbrotApp:
                 cx = cx0 + (CX0 - cx0) * f
                 cy = cy0 + (CY0 - cy0) * f
                 mi = auto_mi(h) if self.mi_auto else self.mi
-                img = compute(cx, cy, h, k * W, k * H, mi)
+                img = compute(cx, cy, h, k * W, k * H, mi, prec=prec)
                 if k > 1:
                     if img.size != (k * W, k * H):
                         img = img.resize((k * W, k * H), Image.BILINEAR)
@@ -758,6 +780,18 @@ class MandelbrotApp:
         finally:
             self._video_finished = True
 
+    def _open_folder(self, path):
+        try:
+            import subprocess
+            if sys.platform == "darwin":
+                subprocess.Popen(["open", path])
+            elif sys.platform.startswith("win"):
+                os.startfile(path)  # noqa: S606 - cartella scelta dall'utente
+            else:
+                subprocess.Popen(["xdg-open", path])
+        except Exception:
+            pass
+
     def _video_poll(self):
         try:
             if getattr(self, "_video_prog", None) is None:
@@ -768,6 +802,8 @@ class MandelbrotApp:
             i, n = getattr(self, "_video_last", (0, 0))
             if n:
                 self._video_prog_lab.config(text=_("vid.prog").format(i, n))
+                if getattr(self, "_video_bar", None) is not None:
+                    self._video_bar["value"] = i
         except Exception:
             pass
         if not getattr(self, "_video_finished", False):
@@ -777,15 +813,26 @@ class MandelbrotApp:
                 pass
             return
         prog, self._video_prog = self._video_prog, None
+        kind, payload = self._video_result or ("cancelled", None)
+        if kind == "kept":
+            # Sequenza PNG tenuta (niente ffmpeg): la finestra resta con
+            # il pulsante Open (SPEC §6.3), Cancel/X la chiude.
+            self.status.config(text=_("vid.kept") + payload)
+            self._video_prog = prog
+            try:
+                self._video_prog_lab.config(text=_("vid.kept") + payload)
+                tk.Button(prog, text=_("vid.open"),
+                          command=lambda p=payload: (self._open_folder(p),
+                                                     prog.destroy())).pack(pady=(0, 14))
+            except Exception:
+                pass
+            return
         try:
             prog.destroy()
         except Exception:
             pass
-        kind, payload = self._video_result or ("cancelled", None)
         if kind == "done":
             self.status.config(text=_("vid.done") + payload)
-        elif kind == "kept":
-            self.status.config(text=_("vid.kept") + payload)
         elif kind == "err":
             self._err("video: %s" % payload)
         else:
@@ -793,8 +840,12 @@ class MandelbrotApp:
 
     def show_log(self):
         # Log/diagnostics (§6.4): header ambiente + ring 200 righe.
+        import platform
         head = [
             "MandelF v%s - %s" % (VERSION, _("app.name")),
+            "opened: " + time.strftime("%Y-%m-%d %H:%M:%S"),
+            "os: " + platform.platform(),
+            "runtime: Python " + sys.version.split()[0],
             "=== Engine ===",
             "selected/in use: %s (%s)  prec: %s" % (
                 backend(), hw_name(), S._PREC),
@@ -813,10 +864,16 @@ class MandelbrotApp:
         body = "\n".join(head + (S.log_lines() or [_("m.none")]))
         win = tk.Toplevel(self.root)
         win.title(_("m.log"))
-        txt = tk.Text(win, width=90, height=28, wrap="none")
+        win.geometry("720x480")
+        win.minsize(440, 320)
+        txt = tk.Text(win, width=90, height=28, wrap="none", font=("Consolas", 10))
         txt.insert("1.0", body)
         txt.config(state="disabled")
         txt.pack(fill="both", expand=True, padx=8, pady=8)
+        win.update_idletasks()
+        _lx = max(0, self.root.winfo_rootx() + (self.root.winfo_width() - 720) // 2)
+        _ly = max(0, self.root.winfo_rooty() + (self.root.winfo_height() - 480) // 3)
+        win.geometry(f"720x480+{_lx}+{_ly}")
         bar = tk.Frame(win)
         bar.pack(fill="x", padx=8, pady=(0, 8))
         tk.Button(bar, text=_("m.copy"),
@@ -954,7 +1011,7 @@ class MandelbrotApp:
         self.root.bind("<Control-d>", lambda e: self.save_favorite())
         self.root.bind("<Alt-Left>", lambda e: self.go_back())
         self.root.bind("<Alt-Right>", lambda e: self.go_forward())
-        self.root.bind("<Control-Shift-s>", lambda e: self.save_png())
+        self.root.bind("<Control-Shift-s>", lambda e: self.save_image_direct())
         self.root.bind("<Control-Shift-e>", lambda e: self.save_png())
         self.root.bind("<Control-Shift-v>", lambda e: self.zoom_video())
         self.root.bind("<Control-Shift-r>", lambda e: self.back_to_set())
@@ -966,7 +1023,7 @@ class MandelbrotApp:
             self.root.bind("<Command-j>", lambda e: self.toggle_julia())
             self.root.bind("<Command-t>", lambda e: self.match_screen_aspect())
             self.root.bind("<Command-d>", lambda e: self.save_favorite())
-            self.root.bind("<Command-Shift-s>", lambda e: self.save_png())
+            self.root.bind("<Command-Shift-s>", lambda e: self.save_image_direct())
             self.root.bind("<Command-Shift-e>", lambda e: self.save_png())
             self.root.bind("<Command-Shift-v>", lambda e: self.zoom_video())
             self.root.bind("<Command-Shift-r>", lambda e: self.back_to_set())
@@ -985,16 +1042,13 @@ class MandelbrotApp:
         self.root.bind("<Escape>", lambda e: self._anim_cancel())
         self.root.bind("<Key-plus>", lambda e: self._key_step_mi(+50))
         self.root.bind("<Key-minus>", lambda e: self._key_step_mi(-50))
-        self.canvas.bind("<ButtonPress-1>", self.on_press)
-        self.canvas.bind("<B1-Motion>", self.on_drag)
-        self.canvas.bind("<ButtonRelease-1>", self.on_release)
-        # v5.9.8: click destro (due dita sul trackpad) = zoom x0.5 al
-        # cursore: alternativa alla rotella che non dipende dagli eventi
-        # MouseWheel. Bind su 2 e 3 (mapping destro su macOS/X11).
-        self.canvas.bind("<ButtonPress-2>",
-                         lambda e: self.zoom_at(*self.p2c(e.x, e.y), 0.5))
-        self.canvas.bind("<ButtonPress-3>",
-                         lambda e: self.zoom_at(*self.p2c(e.x, e.y), 0.5))
+        # SPEC §5.5: tutti i bottoni condividono press/drag/release;
+        # il click (sotto soglia) decide al rilascio (sinistro zoom in,
+        # destro/medio zoom out) — niente zoom allo press.
+        for _n in (1, 2, 3):
+            self.canvas.bind(f"<ButtonPress-{_n}>", self.on_press)
+            self.canvas.bind(f"<B{_n}-Motion>", self.on_drag)
+            self.canvas.bind(f"<ButtonRelease-{_n}>", self.on_release)
         self.canvas.bind("<MouseWheel>", self.on_wheel)
         self.canvas.bind("<Configure>", self.on_configure)
 
@@ -1009,7 +1063,7 @@ class MandelbrotApp:
     def _key_save(self):
         if self._typing():
             return
-        self.save_png()
+        self.save_image_direct()
 
     def _key_pan(self, dx, dy, e=None):
         """Arrow pan by 1/10 of the view (Shift: 1/100), SPEC §5.6."""
@@ -1127,6 +1181,7 @@ class MandelbrotApp:
             pass
         self.press_pos = (e.x, e.y)
         self.down_pos = (e.x, e.y)
+        self.down_button = getattr(e, "num", 1)
         self.dragged = False
 
     def on_drag(self, e):
@@ -1155,18 +1210,25 @@ class MandelbrotApp:
                 self.canvas.move(_item, e.x - x0, e.y - y0)
             except tk.TclError:
                 pass
-        self.request_render(_("q.pan"))
+        # SPEC §5.5: preview throttle 80 ms durante il drag.
+        _now = time.monotonic()
+        if _now - getattr(self, "_drag_last", 0.0) >= 0.08:
+            self._drag_last = _now
+            self.request_render(_("q.pan"))
 
     def on_release(self, e):
         if self.press_pos is not None and not self.dragged:
-            if S._JULIA:
+            _btn = getattr(self, "down_button", 1)
+            if S._JULIA and _btn == 1:
                 # Julia + click sinistro: fissa c sul punto (SPEC §5.5).
                 self.push_history()
                 S._JCX, S._JCY = self.p2c(e.x, e.y)
                 S._GEN[0] += 1
                 self.request_render(_("q.juliaset"))
             else:
-                self.zoom_at(*self.p2c(e.x, e.y), 2.0)
+                # Click (sotto soglia): sinistro zoom in 2x, destro/medio
+                # zoom out 2x al rilascio, come SPEC §5.5.
+                self.zoom_at(*self.p2c(e.x, e.y), 2.0 if _btn == 1 else 0.5)
         self.press_pos = None
 
     def on_wheel(self, e):
@@ -1259,21 +1321,32 @@ class MandelbrotApp:
         self.request_render(_("q.engine").format(b.upper()))
 
     def _gpu_labels(self):
-        # v5.9.2: voci del dropdown per il motore attivo (vuoto = nascosto).
+        # SPEC §5.2: con GPU attiva il dropdown e' visibile con Auto
+        # (device di default) + nomi device ordinati; vuoto solo su CPU.
         # v6.2: con 2+ CUDA c'e' anche "Entrambe (split)" con le quote
         # calibrate (dropdown gpu1/gpu2/both).
-        if S._ACTIVE == "cuda" and len(S._CUDA_DEVICES) > 1:
-            labs = [_cuda_label(i) for i in range(len(S._CUDA_DEVICES))]
-            labs.append(_("m.split"))
-            return labs
-        if S._ACTIVE == "vulkan" and len(S._VULKAN_ADAPTERS) > 1:
-            return [_vulkan_label(i) for i in range(len(S._VULKAN_ADAPTERS))]
-        return []
+        if S._ACTIVE == "cpu":
+            return []
+        labs = [_("m.gpuauto")]
+        if S._ACTIVE == "cuda":
+            labs += [_cuda_label(i) for i in range(len(S._CUDA_DEVICES))]
+            if len(S._CUDA_DEVICES) > 1:
+                labs.append(_("m.split"))
+        elif S._ACTIVE == "vulkan":
+            labs += [_vulkan_label(i) for i in range(len(S._VULKAN_ADAPTERS))]
+        elif S._ACTIVE == "metal":
+            labs.append(hw_name())
+        return labs
 
     def _gpu_pos(self, labels):
-        if S._ACTIVE == "cuda" and S._CUDA_SPLIT_ON and labels:
+        if not labels:
+            return -1
+        if S._ACTIVE == "cuda" and S._CUDA_SPLIT_ON:
             return len(labels) - 1
-        return S._VULKAN_DEV if S._ACTIVE == "vulkan" else S._CUDA_DEV
+        if S._ACTIVE == "metal":
+            return 0
+        _idx = S._VULKAN_DEV if S._ACTIVE == "vulkan" else S._CUDA_DEV
+        return _idx + 1 if _idx > 0 else 0
 
     def _refresh_gpu_menu(self):
         # v5.9.2: ricostruisce il dropdown per il motore attivo (set_backend,
@@ -1385,6 +1458,19 @@ class MandelbrotApp:
         # v5.9.0/v5.9.2: cambio GPU dal dropdown ("<id>: <nome>").
         # v6.2: "Entrambe (split...)" attiva lo split sulle prime 2 CUDA
         # (il benchmark resta comunque sul device singolo S._CUDA_DEV).
+        if str(label) == _("m.gpuauto"):
+            if S._ACTIVE == "cuda":
+                if S._CUDA_SPLIT_ON:
+                    set_cuda_split(False)
+                self._select_cuda_device(0)
+                self._sync_split_widgets()
+            elif S._ACTIVE == "vulkan":
+                self._select_vulkan_adapter(0)
+            else:
+                self._sync_gpu_menu()
+            self._refresh_title()
+            self.request_render(_("q.gpu").format(_("m.gpuauto")))
+            return
         if S._ACTIVE == "cuda" and str(label) == _("m.split"):
             # v6.2.1: se la parity ha bocciato lo split, rifiuto esplicito.
             if S._CUDA_SPLIT_PARITY_OK is False:
@@ -1498,9 +1584,8 @@ class MandelbrotApp:
             self._full_timer = None
         w, h = self.canvas_size()
         view = (self.cx, self.cy, self.half, self.eff_mi())
-        # v5.10.2: preview draft a 1/8 SOLO se fatta dalla CPU (4x pixel in
-        # meno -> bozza pronta prima durante l'interazione); GPU resta a 1/4.
-        div = 8 if S._ACTIVE == "cpu" else 4
+        # SPEC §2.7: preview a meta per lato (AA off), poi full.
+        div = 2
         self._submit(view, max(w // div, 16), max(h // div, 16))
         self._full_timer = self.root.after(500, lambda: self._maybe_full(view))
 
@@ -1609,7 +1694,7 @@ class MandelbrotApp:
         self._busy_off()
         w, h = self.canvas_size()
         if img.size != (w, h):
-            img = img.resize((w, h), Image.NEAREST)
+            img = img.resize((w, h), Image.BILINEAR if img.size[0] < w else Image.NEAREST)
         self.pil = img
         self.photo = ImageTk.PhotoImage(img)
         self.canvas.delete("all")
@@ -1667,13 +1752,13 @@ class MandelbrotApp:
         opt = self._export_ask()
         if opt is None:
             return
-        W, H, k = opt
+        W, H, k, prec = opt
         ok, why = _photo_mem_ok(k, W, H)
         if not ok:
             self.status.config(text=why, foreground=ERR_FG)
             return
         view = (self.cx, self.cy, self.half, self.eff_mi(),
-                S._PALETTE, S._ACTIVE, S._PREC, W, H, k)
+                S._PALETTE, S._ACTIVE, prec, W, H, k)
         self._gen += 1
         S._GEN[0] = self._gen
         gen = self._gen
@@ -1688,11 +1773,15 @@ class MandelbrotApp:
         self.status.config(text=_("p.busy").format(W, H, k))
         prog = tk.Toplevel(self.root)
         prog.title(_("p.title"))
-        tk.Label(prog, text=_("p.busy").format(W, H, k),
-                 padx=26, pady=(18, 6)).pack()
-        bar = ttk.Progressbar(prog, mode="indeterminate", length=320)
+        prog_lab = tk.Label(prog, text=_("p.busy").format(W, H, k),
+                            padx=26, pady=(18, 6))
+        prog_lab.pack()
+        self._export_prog_lab = prog_lab
+        self._export_prog_info = (W, H, k)
+        _total = ((W + 511) // 512) * ((H + 511) // 512)
+        bar = ttk.Progressbar(prog, mode="determinate", maximum=max(1, _total), length=320)
         bar.pack(padx=26, pady=(0, 6))
-        bar.start(30)
+        self._export_bar = bar
         btns = tk.Frame(prog)
         btns.pack(pady=(0, 16))
 
@@ -1802,6 +1891,10 @@ class MandelbrotApp:
             for _e, _v in ((w_entry, sw), (h_entry, sh)):
                 _e.delete(0, "end")
                 _e.insert(0, str(_v))
+            try:
+                _upd_info()
+            except NameError:
+                pass
 
         preset_menu = tk.OptionMenu(row1, size_var, *labels, command=_sync_entries)
         preset_menu.pack(side="left", padx=(10, 0))
@@ -1819,6 +1912,7 @@ class MandelbrotApp:
         def _to_custom(_e=None):
             if size_var.get() != custom_label:
                 size_var.set(custom_label)
+            _upd_info()
 
         w_entry.bind("<KeyRelease>", _to_custom)
         h_entry.bind("<KeyRelease>", _to_custom)
@@ -1829,6 +1923,39 @@ class MandelbrotApp:
         aa_var = tk.StringVar(value=_("p.asview"))
         tk.OptionMenu(row2, aa_var, _("p.asview"),
                       "1x", "2x", "4x", "8x").pack(side="left", padx=(10, 0))
+        rowp = tk.Frame(body)
+        rowp.pack(fill="x", pady=(0, 4))
+        self._T(tk.Label, rowp, "m.prec").pack(side="left")
+        prec_var = tk.StringVar(value=S._PREC)
+        tk.Radiobutton(rowp, text="32", value="f32", variable=prec_var).pack(side="left", padx=(10, 2))
+        _f64r = tk.Radiobutton(rowp, text="64", value="f64", variable=prec_var)
+        _f64r.pack(side="left", padx=2)
+        if not _gpu_supports_f64():
+            _f64r.config(state="disabled")
+            if prec_var.get() == "f64":
+                prec_var.set("f32")
+        info_lab = tk.Label(body, text="")
+        info_lab.pack(fill="x", pady=(0, 4))
+
+        def _upd_info():
+            if size_var.get() == custom_label:
+                _wh = parse_custom_size(w_entry.get(), h_entry.get()) or (dw, dh)
+            else:
+                try:
+                    _wh = choices[labels.index(size_var.get())][1:]
+                except ValueError:
+                    _wh = (dw, dh)
+            _a = aa_var.get()
+            _k = self._recalc_n() if _a == _("p.asview") else max(1, min(8, int(_a[0])))
+            _mode = f"Julia c={S._JCX} {S._JCY}i" if S._JULIA else "Mandelbrot"
+            info_lab.config(text=_("p.info").format(
+                engine=backend(), mode=_mode, palette=_(f"pal.{S._PALETTE}"),
+                iter=self.eff_mi(), W=_wh[0], H=_wh[1],
+                mp=f"{_wh[0] * _wh[1] / 1e6:.1f}", k=_k,
+                samples=f"{_wh[0] * _k * _wh[1] * _k / 1e6:.1f}"))
+
+        aa_var.trace_add("write", lambda *_: _upd_info())
+        _upd_info()
         hint = tk.Label(body, text="")
         hint.pack(fill="x", pady=(0, 8))
         btns = tk.Frame(win)
@@ -1844,6 +1971,7 @@ class MandelbrotApp:
                 chosen["wh"] = parsed
                 self._exp_custom_w, self._exp_custom_h = parsed
                 self._cfg_dirty = True
+            chosen["prec"] = prec_var.get()
             win._annullato = False
             win.destroy()
 
@@ -1862,14 +1990,14 @@ class MandelbrotApp:
         k = self._recalc_n() if a == _("p.asview") else int(a[0])
         if size_var.get() == custom_label:
             W, H = chosen.get("wh") or (dw, dh)
-            return W, H, max(1, min(8, k))
+            return W, H, max(1, min(8, k)), chosen.get("prec", S._PREC)
         try:
             i = labels.index(size_var.get())
         except ValueError:
             i = 0
         W, H = choices[i][1], choices[i][2]
         # v7.8.0: preset 0 e' 4K schermo (sempre valido, niente clamp).
-        return W, H, max(1, min(8, k))
+        return W, H, max(1, min(8, k)), chosen.get("prec", S._PREC)
 
     def _export_worker(self, view, W, H, k, gen):
         # Same box-filter code-path as take_photo (all backends color on
@@ -1877,18 +2005,40 @@ class MandelbrotApp:
         # moves (cancel or newer job), the GPU result is discarded below.
         t0 = time.perf_counter()
         try:
-            big = compute(view[0], view[1], view[2], k * W, k * H, view[3],
-                          my_gen=gen)
+            # SPEC §6.2: tile 512x512 row-major, pixel-identiche al full
+            # (griglia globale k-times; convenzione edge (2col-w)/w
+            # condivisa CPU/CUDA/Metal/Vulkan: cx_t/cy_t/half_t derivati).
+            tile = 512
+            out = np.zeros((H, W, 3), dtype=np.uint8)
+            total = ((W + tile - 1) // tile) * ((H + tile - 1) // tile)
+            done = 0
+            self._export_tiles_done = 0
+            self._export_tiles_total = total
+            for ty in range(0, H, tile):
+                for tx in range(0, W, tile):
+                    if self._export_cancel or S._GEN[0] != gen:
+                        raise CancelledExport()
+                    tw = min(tile, W - tx)
+                    th = min(tile, H - ty)
+                    cx_t = view[0] + view[2] * (2 * tx + tw - W) / W
+                    cy_t = view[1] + view[2] * (2 * ty + th - H) / W
+                    half_t = view[2] * tw / W
+                    big = compute(cx_t, cy_t, half_t, k * tw, k * th, view[3],
+                                  prec=view[7], my_gen=gen)
+                    if k > 1:
+                        if big.size != (k * tw, k * th):
+                            big = big.resize((k * tw, k * th), Image.BILINEAR)
+                        a = np.asarray(big)
+                        small = (a.reshape(th, k, tw, k, 3).mean(axis=(1, 3)) + 0.5).astype(np.uint8)
+                    else:
+                        small = np.asarray(big if big.size == (tw, th)
+                                           else big.resize((tw, th), Image.BILINEAR))
+                    out[ty:ty + th, tx:tx + tw] = small
+                    done += 1
+                    self._export_tiles_done = done
             if self._export_cancel or S._GEN[0] != gen:
                 raise CancelledExport()
-            if k > 1:
-                if big.size != (k * W, k * H):
-                    big = big.resize((k * W, k * H), Image.BILINEAR)
-                a = np.asarray(big)
-                small = (a.reshape(H, k, W, k, 3).mean(axis=(1, 3)) + 0.5).astype(np.uint8)
-                img = Image.fromarray(small, "RGB")
-            else:
-                img = big if big.size == (W, H) else big.resize((W, H), Image.BILINEAR)
+            img = Image.fromarray(out, "RGB")
             self._export_result = (img, view, W, H, k, time.perf_counter() - t0, None)
         except CancelledExport:
             self._export_result = (None, view, W, H, k, 0.0, None)
@@ -1913,6 +2063,17 @@ class MandelbrotApp:
             return
         if not getattr(self, "_export_finished", False):
             try:
+                if getattr(self, "_export_bar", None) is not None:
+                    self._export_bar["value"] = getattr(self, "_export_tiles_done", 0)
+                _pi = getattr(self, "_export_prog_info", None)
+                _pl = getattr(self, "_export_prog_lab", None)
+                if _pi and _pl is not None:
+                    _pl.config(text=_("p.busy").format(*_pi)
+                               + " %d/%d" % (getattr(self, "_export_tiles_done", 0),
+                                             getattr(self, "_export_tiles_total", 0)))
+            except Exception:
+                pass
+            try:
                 self.root.after(100, self._export_poll)
             except Exception:
                 pass
@@ -1936,7 +2097,7 @@ class MandelbrotApp:
             self.status.config(text=_("p.fail") + err, foreground=ERR_FG)
             return
         if (self.cx, self.cy, self.half, self.eff_mi(),
-                S._PALETTE, S._ACTIVE, S._PREC, W, H, k) != view:
+                S._PALETTE, S._ACTIVE, view[7], W, H, k) != view:
             self.status.config(text=_("st.photostale"))
             return
         uniq = "%08x" % (int(time.time() * 1000) & 0xFFFFFFFF)
@@ -1947,6 +2108,27 @@ class MandelbrotApp:
                 filetypes=[(_("ft.png"), "*.png")])
         except Exception:
             return
+        if not path:
+            return
+        try:
+            img.save(path, "PNG")
+            self.status.config(text=_("st.saved") + path)
+        except Exception as ex:
+            self.status.config(text=_("st.saveerr") + str(ex),
+                               foreground=ERR_FG)
+
+    def save_image_direct(self):
+        # SPEC §5.7: cattura il frame corrente (ultimo render), senza
+        # dialog opzioni (il dialog export resta su Generate > Screenshot).
+        img = getattr(self, "pil", None)
+        if img is None:
+            return
+        w, h = img.size
+        uniq = "%08x" % (int(time.time() * 1000) & 0xFFFFFFFF)
+        default = f"mandelf-{w}x{h}-aa{self._recalc_n()}x-{uniq}.png"
+        path = tk.filedialog.asksaveasfilename(
+            parent=self.root, defaultextension=".png", initialfile=default,
+            filetypes=[(_("ft.png"), "*.png")])
         if not path:
             return
         try:
@@ -2056,6 +2238,13 @@ class MandelbrotApp:
         # NB: view_file NON e' persistito (v5.1.1): 'Salva zona' chiede sempre
         # il nome finche' non si carica/salva una zona in quella sessione.
         # v5.6.0: salvo il backend ATTIVO per nome (cpu/cuda/metal/vulkan).
+        try:
+            _wx, _wy = self.root.winfo_rootx(), self.root.winfo_rooty()
+            _ww, _wh = self.root.winfo_width(), self.root.winfo_height()
+            _wmax = self.root.state() == "zoomed"
+        except Exception:
+            _wx = _wy = _ww = _wh = 0
+            _wmax = False
         c = dict(precision=S._PREC, palette=S._PALETTE,
                  backend=S._ACTIVE, language=getattr(self, "language", "auto"),
                  julia=S._JULIA, jcx=S._JCX, jcy=S._JCY,
@@ -2066,7 +2255,8 @@ class MandelbrotApp:
                  bench_mode=getattr(self, "_bench_mode", "standard"),
                  exp_custom_w=getattr(self, "_exp_custom_w", 0),
                  exp_custom_h=getattr(self, "_exp_custom_h", 0),
-                 bench=dict(self.bench))
+                 bench=dict(self.bench),
+                 win_x=_wx, win_y=_wy, win_w=_ww, win_h=_wh, win_max=_wmax)
         try:
             d = os.path.dirname(CONFIG_PATH)
             if d:
@@ -2148,6 +2338,22 @@ class MandelbrotApp:
         self._sync_precision_buttons()
         self._refresh_title()
         self._update_mi_label()
+        # SPEC §5.1: ripristino bounds/maximized se intersecano lo schermo.
+        try:
+            _ww, _wh = int(c.get("win_w", 0)), int(c.get("win_h", 0))
+            if _ww >= 200 and _wh >= 200:
+                _wx, _wy = int(c.get("win_x", 0)), int(c.get("win_y", 0))
+                _sw = self.root.winfo_screenwidth()
+                _sh = self.root.winfo_screenheight()
+                if _wx < _sw and _wy < _sh and _wx + _ww > 0 and _wy + _wh > 0:
+                    self.root.geometry(f"{_ww}x{_wh}+{_wx}+{_wy}")
+                if c.get("win_max"):
+                    try:
+                        self.root.state("zoomed")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
         return True
 
     def _load_bench(self, b):
@@ -2194,220 +2400,283 @@ class MandelbrotApp:
         self.root.destroy()
 
     # ---------------- Benchmark ----------------
-    def _bench_rows(self, mode=None):
-        b = self.bench
-        mi = auto_mi(b["half"])
-        # v7.2.0: metodo di misura (GPU diluizione 4x area, CPU 1x).
-        scale = BENCH_GPU_SCALE if S._ACTIVE != "cpu" else 1
-        rows = [
-            (_("r.region"), f"c = ({b['cx']}, {b['cy']})"),
-            (_("r.half"), f"{b['half']:.3e}"),
-            (_("r.iter"), f"{mi} {_('r.auto')}"),
-            (_("r.res"), f"{b['w']} × {b['h']} px"
-             + (f"{_('r.perside')}{scale:g} ({b['w']*scale}×{b['h']*scale})"
-                if scale > 1 else "")),
-            (_("r.method"), _("r.gpu4x") if scale > 1 else _("r.cpu1x")),
-            (_("r.engine"), f"{backend()} {_('r.current')}"),
-            (_("r.hw"), hw_name()),
-            (_("r.dur"), _("r.secs").format(f"{b['secs']:.0f}")),
-        ]
-        if mode == "esperto":
-            rows.append((_("r.mode"), _("r.expv")))
-        elif mode == "standard":
-            rows.append((_("r.mode"), _("r.stdv")))
-        return rows
+    def _bench_export_csv(self, count, secs, factor=1.0):
+        # SPEC §6.1: appende una riga CSV standard (MPixel/s) via dialog.
+        frames = int(round(count * factor))
+        mpix = frames * self.bench["w"] * self.bench["h"] / max(secs, 1e-9) / 1e6
+        path = tk.filedialog.asksaveasfilename(
+            parent=self.root, title=_("b.csv"), defaultextension=".csv",
+            initialfile="benchmark.csv",
+            filetypes=[("CSV (*.csv)", "*.csv")])
+        if not path:
+            return
+        _eng = {"cpu": "CPU", "cuda": "CUDA", "metal": "Metal",
+                "vulkan": "Vulkan"}.get(S._ACTIVE, S._ACTIVE.upper())
+        _prec = "64-bit" if S._PREC == "f64" else "32-bit"
+        _mp = ("%.1f" % mpix).rstrip("0").rstrip(".")
+        ts = datetime.now(timezone.utc).isoformat()
+        new = not os.path.exists(path)
+        try:
+            with open(path, "a", newline="", encoding="utf-8") as f:
+                wcsv = csv.writer(f)
+                if new:
+                    wcsv.writerow(["timestamp", "engine", "device",
+                                   "precision", "run", "frames", "seconds",
+                                   "mpixel_s"])
+                wcsv.writerow([ts, _eng, hw_name(), _prec, 1, frames,
+                               "%.2f" % secs, _mp])
+            self.status.config(text=_("st.saved") + os.path.basename(path))
+        except Exception as ex:
+            self._err("bench csv: %s" % ex)
 
-    def _bench_chart(self, parent, rps):
-        """Grafico a barre orizzontali del benchmark: i riferimenti storici
-        (BENCH_REF, con nome hardware) + la run corrente (rps) evidenziata, col
-        solo metodo attivo nell'etichetta (es. "CUDA f32 - questa run"). Il nome
-        hardware della run corrente NON e' nel grafico (v5.8.1: mostrato sotto
-        dal dialog chiamante). Scala orizzontale lineare automatica sul massimo
-        dei valori; altezza in base al numero di barre. Ritorna il Canvas
-        (da packare da chi chiama)."""
-        bars = list(BENCH_REF)
-        # v5.8.1: la run corrente mostra solo il metodo (backend); il nome
-        # hardware NON e' nel grafico -> mostrato sotto dal dialog chiamante.
-        bars.append((backend() + " \u2014 " + _("b.thisrun"),
-                      float(rps)))
-        raw_max = max(v for _, v in bars)
-        # step "nice" per ~5 divisioni (serie 1/2/5 x 10^n); l'asse termina
-        # esattamente sull'ultimo tick >= massimo (mai oltre)
-        raw = raw_max / 5.0
-        mag = 10 ** math.floor(math.log10(raw))
-        step = next(m2 * mag for m2 in (1.0, 2.0, 5.0, 10.0) if m2 * mag >= raw)
-        nt = max(1, int(math.ceil(raw_max / step - 1e-9)))
-        axis_max = nt * step
-        W = 590
-        L, R, T, B = 230, 60, 8, 26
-        pw = W - L - R
-        bar_h, gap = 20, 10
+    def _fmt_rate(self, samples):
+        # Formato rate SPEC §6.1 (come windows-c FormatPixels).
+        if samples >= 1e9:
+            return f"{samples / 1e9:.2f} Gpixel/s"
+        if samples >= 1e6:
+            return f"{samples / 1e6:.2f} Mpixel/s"
+        if samples >= 1e3:
+            return f"{samples / 1e3:.1f} kpixel/s"
+        return f"{samples:.0f} pixel/s"
+
+    def _bench_chart_spec(self, parent, mpix):
+        # Grafico SPEC §6.1: MPixel/s, L132/R56/T22/B24, max x1.15,
+        # barre ordinate desc, altezza min(22, row*0.62), colori
+        # current (36,113,163) / GPU (226,126,34) / CPU (112,128,144).
+        Wd, Ht = 616, 216
+        L, R, T, B = 132, 56, 22, 24
+        pw, ph = Wd - L - R, Ht - T - B
+        conv = self.bench["w"] * self.bench["h"] / 1e6
+        bars = [(name, v * conv, any(t in name for t in
+                  ("CUDA", "Vulkan", "4070", "5070", "Radeon")))
+                for name, v in BENCH_REF]
+        bars.append((backend() + " \u2014 " + _("b.thisrun"), mpix, True))
+        cur_lab = bars[-1][0]
+        bars.sort(key=lambda kv: -kv[1])
+        mx = max(v for _, v, _ in bars) * 1.15
+        cv = tk.Canvas(parent, width=Wd, height=Ht, highlightthickness=0, bg="white")
+        cv.create_text(L, 10, text="Confronto prestazioni (MPixel/s)",
+                       anchor="w", font=("Segoe UI", 9, "bold"))
+        for step in range(3):
+            x = L + pw * step / 2
+            cv.create_line(x, T, x, T + ph, fill="#dcdcdc")
+            _v = mx * step / 2
+            cv.create_text(x, T + ph + 12,
+                           text=("%d" % _v if _v == int(_v) else "%.1f" % _v),
+                           font=("Segoe UI", 8))
+        cv.create_line(L, T, L, T + ph, fill="#808080")
         n = len(bars)
-        total = n * bar_h + (n - 1) * gap
-        # v5.9.1: altezza dinamica (150px fissi non bastavano per 6 barre).
-        H = T + total + B
-        y0 = T
-        cv = tk.Canvas(parent, width=W, height=H, highlightthickness=0)
-        def x(v):
-            return L + pw * v / axis_max
-        for k in range(nt + 1):
-            t = k * step
-            xt = x(t)
-            cv.create_line(xt, T, xt, H - B, fill="#a0a0a0")
-            cv.create_text(xt, H - B + 12, text="%g" % t, font=("Consolas", 9))
-        cv.create_line(L, H - B, W - R, H - B, fill="#8a8a8a")
-        for i, (name, v) in enumerate(bars):
-            y = y0 + i * (bar_h + gap)
-            cur = (i == n - 1)
-            col = "#2ea44f" if cur else "#8a8a8a"
-            cv.create_text(L - 8, y + bar_h / 2, text=name, anchor="e",
-                           font=("Segoe UI", 9, "bold" if cur else "normal"))
-            xe = max(x(v), L + 1)
+        row_h = ph / n
+        bar_h = min(22.0, row_h * 0.62)
+        for i, (name, v, is_gpu) in enumerate(bars):
+            y = T + row_h * i + (row_h - bar_h) / 2
+            cur = name == cur_lab
+            col = "#2463a3" if cur else ("#e27e22" if is_gpu else "#708090")
+            xe = L + pw * v / mx
+            cv.create_text(L - 10, y + bar_h / 2, text=name, anchor="e",
+                           font=("Segoe UI", 8))
             cv.create_rectangle(L, y, xe, y + bar_h, fill=col, outline="")
-            cv.create_text(xe + 6, y + bar_h / 2, text="%g" % v, anchor="w",
-                           font=("Consolas", 10, "bold"))
+            _vt = "%d" % v if v == int(v) else "%.1f" % v
+            cv.create_text(min(xe + 4, Wd - R + 4), y + bar_h / 2, text=_vt,
+                           anchor="w", font=("Segoe UI", 8))
         return cv
 
-    def _modal(self, win):
-        """Rende 'win' modale e centrato su self.root; blocca fino a chiusura.
-        Ritorna True se la finestra e' stata chiusa normalmente (distrutta),
-        False se annullata (X, Esc o pulsante 'Annulla')."""
-        def cancel(_e=None):
-            win._annullato = True
-            win.destroy()
-        win._annullato = False
-        win.protocol("WM_DELETE_WINDOW", cancel)
-        win.bind("<Escape>", cancel)
-        win.transient(self.root)
-        win.grab_set()
-        win.update_idletasks()
-        w, h = win.winfo_width(), win.winfo_height()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
-        y = self.root.winfo_rooty() + max((self.root.winfo_height() - h) // 3, 0)
-        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
-        self.root.wait_window(win)
-        self.root.focus_force()
-        return not win._annullato
+    def _open_bench_win(self):
+        if getattr(self, "_bench_win", None) is not None:
+            try:
+                if self._bench_win.winfo_exists():
+                    self._bench_win.lift()
+                    return
+            except Exception:
+                pass
+        b = self.bench
+        mi = auto_mi(b["half"])
+        win = tk.Toplevel(self.root)
+        win.title(_("b.title"))
+        win.resizable(False, False)
+        info = tk.Label(win, justify="left", anchor="w", wraplength=612,
+                        text=f"{backend()} \u2014 {b['w']}x{b['h']} 1x AA = "
+                             f"{b['w']}x{b['h']} elementary samples without averaging, "
+                             f"{mi} max iterations, scale {2 * b['half']:.16e}, "
+                             f"precision {S._PREC} \u2014 minimum duration {b['secs']:.0f} seconds.")
+        info.pack(fill="x", padx=12, pady=(10, 6))
+        mid = tk.Frame(win)
+        mid.pack(fill="x", padx=12)
+        self._bench_preview_lab = tk.Label(mid, width=320, height=180, bg="black")
+        self._bench_preview_lab.pack(side="left")
+        right = tk.Frame(mid)
+        right.pack(side="left", fill="y", padx=(12, 0))
+        self._bench_live_lab = tk.Label(right, text="0%  |  \u2014")
+        self._bench_live_lab.pack(anchor="w")
+        self._bench_result_lab = tk.Label(right, text="\u2014",
+                                          font=("Segoe UI", 20, "bold"))
+        self._bench_result_lab.pack(anchor="w", pady=(8, 0))
+        self._bench_detail_lab = tk.Label(right, text="", wraplength=260, justify="left")
+        self._bench_detail_lab.pack(anchor="w")
+        tk.Label(right, text=_("b.auth")).pack(anchor="w", pady=(10, 2))
+        crow = tk.Frame(right)
+        crow.pack(anchor="w")
+        self._bench_code_entry = tk.Entry(crow, font=("Consolas", 14, "bold"), width=19)
+        self._bench_code_entry.config(state="readonly")
+        self._bench_code_entry.pack(side="left")
 
-    def _bench_ask(self):
-        """Dialog di conferma personalizzato: 'standard'/'esperto' o None."""
-        win, body = self._dialog(_("b.title"), _("b.std"))
-        tk.Label(body, text=_("b.params")).pack(anchor="w", pady=(2, 12))
-        rows = tk.Frame(body)
-        rows.pack(fill="x")
-        for i, (k, v) in enumerate(self._bench_rows()):
-            tk.Label(rows, text=k, width=12, anchor="w").grid(row=i, column=0, sticky="w", pady=3)
-            tk.Label(rows, text=v, anchor="e",
-                     font=("Consolas", 12)).grid(row=i, column=1, sticky="e",
-                                                  padx=(18, 0), pady=3)
-        mode_var = tk.StringVar(value=getattr(self, "_bench_mode", "standard"))
-        tk.Radiobutton(body, text=_("b.modeStd"),
-                       variable=mode_var, value="standard").pack(anchor="w", pady=(12, 0))
-        tk.Radiobutton(body, text=_("b.modeExp"),
-                       variable=mode_var, value="esperto").pack(anchor="w")
+        def _copia():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self._bench_code_entry.get())
+            self._bench_copied_lab.config(text=_("v.copied"))
+
+        tk.Button(crow, text=_("v.copy"), command=_copia).pack(side="left", padx=(8, 0))
+        self._bench_copied_lab = tk.Label(crow, text="", foreground="#2ea44f")
+        self._bench_copied_lab.pack(side="left", padx=(8, 0))
+        self._bench_chart_holder = tk.Frame(win)
+        self._bench_chart_holder.pack(padx=12, pady=(8, 0))
+        self._bench_chart_spec(self._bench_chart_holder, 0.0).pack()
         btns = tk.Frame(win)
-        btns.pack(fill="x", padx=26, pady=(16, 18))
+        btns.pack(fill="x", padx=12, pady=(10, 12))
+        self._bench_expert_var = tk.BooleanVar(
+            value=getattr(self, "_bench_mode", "standard") == "esperto")
+        tk.Checkbutton(btns, text=_("b.modeExp"),
+                       variable=self._bench_expert_var).pack(side="left")
+        self._bench_close_btn = tk.Button(btns, text=_("d.chiudi"),
+                                          command=self._bench_win_close)
+        self._bench_close_btn.pack(side="right")
+        self._bench_csv_btn = tk.Button(
+            btns, text=_("b.csv"),
+            command=lambda: self._bench_export_csv(*self._bench_win_last[:3]))
+        self._bench_csv_btn.pack(side="right", padx=(0, 8))
+        self._bench_start_btn = tk.Button(btns, text=_("b.go"),
+                                          command=self._bench_win_toggle)
+        self._bench_start_btn.pack(side="right", padx=(0, 8))
+        self._bench_win = win
+        self._bench_win_running = False
+        self._bench_win_has_result = False
+        win.protocol("WM_DELETE_WINDOW", self._bench_win_close)
+        win.update_idletasks()
+        _x = max(0, self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_width()) // 2)
+        _y = max(0, self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_height()) // 3)
+        win.geometry(f"+{_x}+{_y}")
+        self._bench_win_sync_buttons()
+        self._bench_win_poll()
 
-        def go(_e=None):
-            win._annullato = False
-            win._mode = mode_var.get()
-            win.destroy()
-        def cancel(_e=None):
-            win._annullato = True
-            win.destroy()
-        tk.Button(btns, text=_("b.cancel"), command=cancel).pack(side="right")
-        avvia = tk.Button(btns, text=_("b.go"), command=go)
-        avvia.pack(side="right", padx=(0, 10))
-        win.bind("<Return>", go)
-        avvia.focus_set()
-        if not self._modal(win):
-            return None
-        return getattr(win, "_mode", "standard")
+    def _bench_win_sync_buttons(self):
+        if getattr(self, "_bench_win", None) is None:
+            return
+        _run = getattr(self, "_bench_win_running", False)
+        self._bench_start_btn.config(
+            text=_("b.cancel") if _run else _("b.go"))
+        self._bench_close_btn.config(state="disabled" if _run else "normal")
+        self._bench_csv_btn.config(
+            state="normal" if (not _run and getattr(self, "_bench_win_has_result", False))
+            else "disabled")
 
-    def _bench_result_dialog(self, count, secs, err, factor=1.0):
-        """Dialog risultato: rendering/s grande e evidente come vero risultato."""
-        win, body = self._dialog(_("b.restitle"), _("b.reshead"), padx=30, pady=22)
-        mode = getattr(self, "_bench_mode", "standard")
-        if count > 0:
-            rps = count / secs * factor  # v7.2.0: rps equivalenti a 1x
-            tk.Frame(body, bg="#8a8a8a", height=1).pack(fill="x", pady=(10, 0))
-            tk.Label(body, text=f"{rps:.2f}",
-                     font=("Segoe UI", 42, "bold"),
-                     foreground="#2ea44f").pack(pady=(16, 0))
-            tk.Label(body, text=_("b.rps"),
-                     font=("Segoe UI", 13, "bold"),
-                     foreground="#2ea44f").pack(pady=(0, 8))
-            if factor > 1:
-                n_eff = count * factor
-                stat = (_("b.runcount").format(count, f"{factor:g}", f"{secs:.1f}")
-                        + _("b.equiv").format(f"{n_eff:.0f}", f"{secs*1000/n_eff:.0f}"))
+    def _bench_win_toggle(self):
+        if getattr(self, "_bench_win_running", False):
+            self._bench_cancel = True
+            return
+        if getattr(self, "_bench_running", False):
+            return
+        self._bench_result_lab.config(text="\u2026")
+        self._bench_detail_lab.config(text="")
+        self._bench_live_lab.config(text="0%  |  \u2014")
+        self._bench_code_entry.config(state="normal")
+        self._bench_code_entry.delete(0, "end")
+        self._bench_code_entry.config(state="readonly")
+        self._launch_bench_worker()
+
+    def _bench_win_close(self):
+        if getattr(self, "_bench_win_running", False):
+            return
+        _after = getattr(self, "_bench_win_after", None)
+        if _after is not None:
+            try:
+                self.root.after_cancel(_after)
+            except Exception:
+                pass
+            self._bench_win_after = None
+        win, self._bench_win = getattr(self, "_bench_win", None), None
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+    def _bench_win_poll(self):
+        win = getattr(self, "_bench_win", None)
+        if win is None:
+            return
+        try:
+            if not win.winfo_exists():
+                self._bench_win = None
+                return
+        except Exception:
+            self._bench_win = None
+            return
+        # preview (primo frame del worker, mostrata una volta)
+        _prev = getattr(self, "_bench_preview", None)
+        if _prev is not None and getattr(self, "_bench_preview_photo", None) is None:
+            try:
+                _ph = ImageTk.PhotoImage(_prev)
+                self._bench_preview_lab.config(image=_ph)
+                self._bench_preview_photo = _ph
+            except Exception:
+                pass
+        # progress live (max 1/s)
+        _now = time.monotonic()
+        if getattr(self, "_bench_final", None) is None and \
+                _now - getattr(self, "_bench_live_last", 0.0) >= 1.0:
+            self._bench_live_last = _now
+            _run, _el, _count = getattr(self, "_bench_progress", (0, 0.0, 0))
+            _secs = max(self.bench["secs"], 1e-9)
+            _runs = 3 if getattr(self, "_bench_mode", "standard") == "esperto" else 1
+            _pct = min(100, int((_run + _el / _secs) / _runs * 100))
+            _factor = getattr(self, "_bench_factor", 1.0)
+            _rate = (_count * _factor * self.bench["w"] * self.bench["h"]
+                     / max(_el, 0.2)) if _el > 0 else 0.0
+            self._bench_live_lab.config(
+                text=f"{_pct}%  |  {self._fmt_rate(_rate) if _el > 0.2 else '\u2014'}")
+        # esito
+        _fin = getattr(self, "_bench_final", None)
+        if _fin is not None:
+            self._bench_final = None
+            self._bench_win_running = False
+            self._bench_win_has_result = False
+            count, secs, err, factor, cancelled = _fin
+            if cancelled:
+                self._bench_live_lab.config(text=_("st.bcancel"))
+                self._bench_result_lab.config(text="\u2014")
+                self._bench_detail_lab.config(text="")
+            elif err or count == 0:
+                self._bench_live_lab.config(text="")
+                self._bench_result_lab.config(text=_("b.failed"))
+                self._bench_detail_lab.config(text=str(err or ""))
+                S.log("bench: %s" % (err,))
             else:
-                stat = _("b.rendercount").format(count, f"{secs:.1f}",
-                                                f"{secs/count*1000:.0f}")
-            tk.Label(body, text=stat).pack(pady=(0, 8))
-            if mode == "esperto":
-                tk.Label(body, text=_("b.bestof"),
-                         font=("Segoe UI", 11, "italic")).pack(pady=(0, 8))
-            # v7.1.0: codice di autenticità (tamper-evident): lega rps +
-            # hardware + resto dei campi; verificabile in Help > Verifica.
-            # v7.1.2: campo copiabile (Entry readonly + pulsante Copia).
-            b = self.bench
-            code = make_code(rps, hw_name(), backend(), S._PREC,
-                             VERSION, auto_mi(b["half"]), b["secs"])
-            tk.Label(body, text=_("b.auth"),
-                     ).pack(anchor="w", pady=(0, 2))
-            crow = tk.Frame(body)
-            crow.pack(anchor="w", pady=(0, 16))
-            code_entry = tk.Entry(crow, font=("Consolas", 14, "bold"), width=19,
-                                  readonlybackground=body.cget("bg"))
-            code_entry.insert(0, fmt_code(code))
-            code_entry.config(state="readonly")
-            code_entry.pack(side="left")
-            code_entry.bind("<Button-1>", lambda e: (
-                code_entry.select_range(0, "end"), code_entry.icursor("end")))
-            copied = tk.Label(crow, text="", font=("Segoe UI", 10),
-                              foreground="#2ea44f")
-            def copia():
-                win.clipboard_clear()
-                win.clipboard_append(fmt_code(code))
-                copied.config(text=_("v.copied"))
-            tk.Button(crow, text=_("v.copy"), command=copia).pack(side="left",
-                                                              padx=(10, 0))
-            copied.pack(side="left", padx=(8, 0))
-            tk.Label(body, text=_("b.compare"),
-                     ).pack(anchor="w", pady=(0, 4))
-            self._bench_chart(body, rps).pack(anchor="w", pady=(2, 14))
-        else:
-            tk.Label(body, text=_("b.failed"),
-                     font=("Segoe UI", 20, "bold"),
-                     foreground="#e5534b").pack(pady=(16, 6))
-            tk.Label(body, text=str(err), foreground="#e5534b",
-                     wraplength=420, justify="left").pack(anchor="w", pady=(0, 16))
-            # v5.9.1: hint operativo se il device e' occupato o in reset (TDR).
-            if err is not None and ("DevicesUnavailable" in str(err)
-                                    or "busy or unavailable" in str(err)):
-                tk.Label(body, text=_("b.cudabusy"),
-                         wraplength=420, justify="left").pack(anchor="w",
-                                                             pady=(0, 16))
-        tk.Label(body, text=_("b.testparams")).pack(anchor="w", pady=(0, 4))
-        rows = tk.Frame(body)
-        rows.pack(fill="x", anchor="w")
-        for i, (k, v) in enumerate(self._bench_rows(mode=mode)):
-            tk.Label(rows, text=k, width=12, anchor="w").grid(row=i, column=0, sticky="w", pady=2)
-            tk.Label(rows, text=v, anchor="e",
-                     font=("Consolas", 11)).grid(row=i, column=1, sticky="e",
-                                                  padx=(18, 0), pady=2)
-        self._run_close_dialog(win)
+                _rps = count / secs * factor
+                _mpix = _rps * self.bench["w"] * self.bench["h"] / 1e6
+                _frames_eq = int(round(count * factor))
+                self._bench_live_lab.config(text="")
+                self._bench_result_lab.config(text=f"{_mpix:.1f} MPixel/s")
+                self._bench_detail_lab.config(
+                    text=f"{_frames_eq} frame ({_frames_eq / secs:.1f} frame/s) "
+                         f"{self.bench['w']}x{self.bench['h']} AA1x in {secs:.1f} s on {hw_name()}")
+                _code = make_code(_rps, hw_name(), backend(), S._PREC, VERSION,
+                                  auto_mi(self.bench["half"]), self.bench["secs"])
+                self._bench_code_entry.config(state="normal")
+                self._bench_code_entry.delete(0, "end")
+                self._bench_code_entry.insert(0, fmt_code(_code))
+                self._bench_code_entry.config(state="readonly")
+                for _ch in self._bench_chart_holder.winfo_children():
+                    _ch.destroy()
+                self._bench_chart_spec(self._bench_chart_holder, _mpix).pack()
+                self._bench_win_last = (count, secs, factor)
+                self._bench_win_has_result = True
+            self._bench_win_sync_buttons()
+        self._bench_win_after = win.after(100, self._bench_win_poll)
 
     def run_benchmark(self):
         if getattr(self, "_bench_running", False):
             self.status.config(text=_("st.bbusy"))
             return
-        mode = self._bench_ask()
-        if mode is None:
-            self.status.config(text=_("st.bcancel"))
-            return
-        self._bench_mode = mode
         # v7.2.0: modalita' scelta memorizzata (flush config entro 1 s / exit).
         self._cfg_dirty = True
         # v6.1.1: mai in contesa col ricalcolo NxN sullo stesso device
@@ -2426,11 +2695,27 @@ class MandelbrotApp:
         if self._full_timer is not None:
             self.root.after_cancel(self._full_timer)
             self._full_timer = None
+        self._open_bench_win()
+        self._launch_bench_worker()
+
+    def _launch_bench_worker(self):
         self._bench_running = True
+        self._bench_cancel = False
+        self._bench_cancelled = False
+        self._bench_final = None
+        self._bench_preview = None
+        self._bench_preview_photo = None
+        self._bench_progress = (0, 0.0, 0)
+        self._bench_live_last = 0.0
+        _ev = getattr(self, "_bench_expert_var", None)
+        if _ev is not None:
+            self._bench_mode = "esperto" if _ev.get() else "standard"
         self._busy_on()
         _n = 3 if getattr(self, "_bench_mode", "standard") == "esperto" else 1
         self.status.config(text=f"{_('st.brun')} ({self.bench['secs']:.0f} s"
                                 + (f" × {_n}..." if _n > 1 else "...") + ")")
+        self._bench_win_running = True
+        self._bench_win_sync_buttons()
         threading.Thread(target=self._bench_worker, daemon=True).start()
 
     def _bench_worker(self):
@@ -2444,6 +2729,7 @@ class MandelbrotApp:
         bw = min(b["w"] * scale, 7680)
         bh = min(b["h"] * scale, 7680)
         factor = (bw * bh) / (b["w"] * b["h"])
+        self._bench_factor = factor
         need = bw * bh * 3
         bench_buf = None
         # v5.6.0: il buffer di lavoro serve solo al percorso CUDA (Metal/Vulkan
@@ -2481,11 +2767,22 @@ class MandelbrotApp:
         # rendering e <=0.7 s): clock GPU, buffer pinned, kernel esatto —
         # tutti fuori dalla misura. Errore qui = benchmark fallito.
         t_w = time.perf_counter()
+        self._bench_preview = None
         try:
             for _ in range(50):
+                if getattr(self, "_bench_cancel", False):
+                    self._bench_cancelled = True
+                    self._bench_result = (0, b["secs"], None, factor)
+                    self._bench_finished = True
+                    return
                 if time.perf_counter() - t_w > 0.7:
                     break
-                render_dl()
+                _img = render_dl()
+                if self._bench_preview is None and _img is not None:
+                    try:
+                        self._bench_preview = _img.resize((320, 180))
+                    except Exception:
+                        pass
         except Exception as ex:
             self._bench_log("pre-warmup fallito", ex)
             self._bench_result = (0, b["secs"], str(ex), factor)
@@ -2501,13 +2798,19 @@ class MandelbrotApp:
             if runs > 1:
                 self.root.after(0, lambda r=run: self.status.config(
                     text=_("st.bexp").format(r + 1, runs)))
-            t_end = time.perf_counter() + b["secs"]
+            _t0run = time.perf_counter()
+            t_end = _t0run + b["secs"]
             count = 0
             ok = True
             while time.perf_counter() < t_end:
+                if getattr(self, "_bench_cancel", False):
+                    self._bench_cancelled = True
+                    ok = False
+                    break
                 try:
                     render_dl()
                     count += 1
+                    self._bench_progress = (run, time.perf_counter() - _t0run, count)
                 except Exception as ex:
                     self._bench_log("misura fallita (prova %d/%d)"
                                     % (run + 1, runs), ex)
@@ -2572,7 +2875,10 @@ class MandelbrotApp:
         self._bench_running = False
         self._busy_off()
         self.status.config(text=_("st.bdone"))
-        self._bench_result_dialog(count, secs, err, factor)
+        # La finestra benchmark (se aperta) mostra il risultato dal poll;
+        # senza finestra (chiusa a run finita) resta solo lo status.
+        self._bench_final = (count, secs, err, factor,
+                             getattr(self, "_bench_cancelled", False))
         self.recalc_scaled()
 
     def recalc_scaled(self):
@@ -2765,6 +3071,7 @@ def main(argv=None):
     if args[:1] == ["--shot"]:
         return _shot(args[1:])
     root = tk.Tk()
+    root.geometry("1152x720")
     MandelbrotApp(root)
     root.mainloop()
 

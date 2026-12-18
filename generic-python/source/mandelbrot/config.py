@@ -2,7 +2,7 @@
 import math
 import os
 
-INIT_W, INIT_H = 1280, 720
+INIT_W, INIT_H = 1152, 610
 CX0, CY0, HALF0 = -0.5, 0.0, 1.5
 MI0 = 256
 # Iterazioni "auto": mi = MI_AUTO_BASE * (1 + log10(HALF0/half)), clamp [50, 50000]

@@ -49,6 +49,10 @@ final class FractalNSView: NSView {
         addCursorRect(bounds, cursor: .crosshair)
     }
 
+    override func mouseEntered(with e: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+
     func show(_ img: NSImage?) {
         guard iv.image !== img else { return }
         iv.image = img
@@ -142,16 +146,19 @@ final class FractalNSView: NSView {
     }
 
     override func scrollWheel(with e: NSEvent) {
-        guard let m = model, !e.isDirectionInvertedFromDevice, e.deltaY != 0 else { return }
+        guard let m = model, e.deltaY != 0 else { return }
+        // Natural-scroll (inverted) deltas flip sign so scroll-up always
+        // zooms in, like a mouse wheel notch (§5.5).
+        let dy = e.isDirectionInvertedFromDevice ? -e.deltaY : e.deltaY
         let p = convert(e.locationInWindow, from: nil)
         let tp = topPoint(p)
         let f: Double
         if e.hasPreciseScrollingDeltas {
             // Trackpad: deltaY is continuous, in pixels — scale by it instead
             // of one full notch step per event (~120 px of travel ≈ 1 notch).
-            f = pow(0.7, e.deltaY / 120.0)
+            f = pow(0.7, dy / 120.0)
         } else {
-            f = e.deltaY > 0 ? 0.7 : 1.43 // mouse wheel notch (§5.5)
+            f = dy > 0 ? 0.7 : 1.43 // mouse wheel notch (§5.5)
         }
         Task { @MainActor in
             let pt = m.complexAt(topPoint: tp, size: m.viewSize)
@@ -172,8 +179,10 @@ final class FractalNSView: NSView {
         lastMagnification = mag
         let f = (1 + prev) / (1 + mag)
         guard f != 1 else { return }
+        let tp = topPoint(convert(e.locationInWindow, from: nil))
         Task { @MainActor in
-            m.zoom(at: (m.centerX, m.centerY), factor: f, push: false)
+            // Pinch zooms at the fingers (§5.5), not at the view center.
+            m.zoom(at: m.complexAt(topPoint: tp, size: m.viewSize), factor: f, push: false)
             m.requestRender(w: Int(m.viewW), h: Int(m.viewH), preview: true)
         }
     }
@@ -217,13 +226,6 @@ final class FractalNSView: NSView {
 
 private extension ViewerModel {
     var viewSize: CGSize { CGSize(width: viewW, height: viewH) }
-
-    /// Arrow pan in fractions of the view (§5.6: 1/10, Shift 1/100).
-    func arrow(dx: Double, dy: Double) {
-        pushHistory(zone())
-        centerX += dx * scale
-        centerY += dy * scale
-    }
 }
 
 /// Image view that draws the screenshot-frame guide on top of the fractal

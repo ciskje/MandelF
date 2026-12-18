@@ -298,6 +298,8 @@ public final class MetalEngine {
     public private(set) var deviceShortName = ""
     public private(set) var details = ""
     public private(set) var deviceName = ""
+    /// True when the DS (double-single) 64-bit programs compiled (§2.6).
+    public var dsAvailable: Bool { renderPipeDS != nil }
 
     public init() {}
 

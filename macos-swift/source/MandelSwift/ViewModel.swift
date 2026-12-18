@@ -17,6 +17,7 @@ public enum EngineSel: Hashable {
     @Published var aaIndex = 0
     @Published var useDouble = true
     @Published var engineSel: EngineSel = .cpu
+    @Published var gpuInitFailed = false // §4.9: GPU radio disabled after failure
     @Published var gpuChoice = ""
     var metal: MetalEngine?
     @Published var julia = false
@@ -33,6 +34,10 @@ public enum EngineSel: Hashable {
     // Output
     @Published var image: NSImage?
     @Published var status = L10n.tr("st.ready")
+    @Published var alertMsg: String?
+    let openedAt = Date()
+    private(set) var savedWinX = 0, savedWinY = 0, savedWinW = 0, savedWinH = 0
+    private(set) var savedMaximized = false
     @Published var backToSetRunning = false
 
     var history = History()
@@ -59,6 +64,8 @@ public enum EngineSel: Hashable {
         gpuChoice = s.gpu
         language = s.language
         customW = s.customW; customH = s.customH
+        savedWinX = s.winX; savedWinY = s.winY; savedWinW = s.winW; savedWinH = s.winH
+        savedMaximized = s.maximized
         L10n.set(s.language) // SPEC §5.13: auto = system language when EFIGS
         AppLog.shared.add("settings loaded")
         if s.engine == "Gpu" {
@@ -74,6 +81,11 @@ public enum EngineSel: Hashable {
         s.julia = julia; s.jcx = jcx; s.jcy = jcy
         s.language = language
         s.customW = customW; s.customH = customH
+        if let w = NSApp.keyWindow {
+            s.winX = Int(w.frame.origin.x); s.winY = Int(w.frame.origin.y)
+            s.winW = Int(w.frame.width); s.winH = Int(w.frame.height)
+            s.maximized = w.isZoomed
+        }
         Store.save(s)
     }
 
@@ -164,11 +176,13 @@ public enum EngineSel: Hashable {
             if eng.tryInitialize(deviceName: gpuChoice.isEmpty ? nil : gpuChoice) {
                 metal = eng
                 engineSel = .gpu
+                gpuInitFailed = false
                 status = String(format: L10n.tr("st.gpuready"),
                                           eng.deviceShortName)
             } else {
                 metal = nil
                 engineSel = .cpu
+                gpuInitFailed = true
                 let want = gpuChoice.isEmpty ? L10n.tr("tb.autochoice") : gpuChoice
                 status = String(format: L10n.tr("st.gpuno"), want, eng.lastError)
                 AppLog.shared.add("GPU init failed: \(eng.lastError)")
@@ -267,15 +281,12 @@ public enum EngineSel: Hashable {
             let (px, fellBack) = Self.renderOn(eng, params, progress: hook)
             await MainActor.run {
                 guard t == self.token, let px, !px.isEmpty else { return }
-                if fellBack {
-                    self.status = L10n.tr("m.gpufallback")
-                }
                 if let cg = Png.cgImage(rgba: px, width: rw, height: rh) {
                     self.image = NSImage(cgImage: cg,
                                          size: NSSize(width: rw, height: rh))
                 }
-                self.status = self.statusText(w: rw, h: rh, auto: auto,
-                                              preview: preview)
+                self.status = (fellBack ? L10n.tr("m.gpufallback") + " — " : "")
+                    + self.statusText(w: rw, h: rh, auto: auto, preview: preview)
             }
         }
     }
@@ -343,6 +354,13 @@ public enum EngineSel: Hashable {
         pushHistory(zone())
         centerX = Spec.homeX; centerY = Spec.homeY; scale = Spec.fullScale
         if julia { jcx = Spec.defaultJcx; jcy = Spec.defaultJcy }
+    }
+
+    /// Arrow pan in fractions of the view (§5.6: 1/10, Shift 1/100).
+    func arrow(dx: Double, dy: Double) {
+        pushHistory(zone())
+        centerX += dx * scale
+        centerY += dy * scale
     }
 
     /// One-shot WYSIWYG framing: resize the window so the view aspect
@@ -427,6 +445,7 @@ public enum EngineSel: Hashable {
             catch {
                 status = String(format: L10n.tr("st.savezonefail"),
                                  error.localizedDescription)
+                alertMsg = status
             }
         }
     }
@@ -439,12 +458,14 @@ public enum EngineSel: Hashable {
                 let z = try Store.readZone(from: url)
                 if let reason = z.validated() {
                     status = String(format: L10n.tr("st.loadzonefail"), reason)
+                    alertMsg = status
                 } else {
                     apply(z, push: true)
                 }
             } catch {
                 status = String(format: L10n.tr("st.loadzonefail"),
                                  error.localizedDescription)
+                alertMsg = status
             }
         }
     }
@@ -455,6 +476,7 @@ public enum EngineSel: Hashable {
                                                     withIntermediateDirectories: true)
         } catch {
             status = String(format: L10n.tr("st.favfail"), error.localizedDescription)
+            alertMsg = status
             return
         }
         let panel = NSSavePanel()
@@ -467,11 +489,13 @@ public enum EngineSel: Hashable {
             guard url.standardizedFileURL.path.hasPrefix(
                 Store.zoneDir.standardizedFileURL.path + "/") else {
                 status = L10n.tr("st.favinside")
+                alertMsg = status
                 return
             }
             do { try Store.writeZone(zone(), to: url) }
             catch {
                 status = String(format: L10n.tr("st.favfail"), error.localizedDescription)
+                alertMsg = status
             }
         }
     }
@@ -481,6 +505,17 @@ public enum EngineSel: Hashable {
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = Spec.shotName(w: Int(viewW), h: Int(viewH), aa: aa)
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Capture the currently displayed frame first (§5.7); re-render
+        // at full quality only when nothing is on screen yet.
+        if let img = image, let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            let ok = (try? png.write(to: url)) != nil
+            status = ok ? String(format: L10n.tr("st.saved"), url.lastPathComponent)
+                : L10n.tr("m.savepngfail")
+            if !ok { alertMsg = status }
+            return
+        }
         let p = RenderParams(width: Int(viewW), height: Int(viewH),
                              centerX: centerX, centerY: centerY, scale: scale,
                              maxIter: effIter, palette: palette, aa: aa,

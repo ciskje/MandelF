@@ -7,6 +7,7 @@ import SwiftUI
 struct MandelApp: App {
     @StateObject private var model = ViewerModel()
     @State private var sheet: Sheet?
+    private static var monitorInstalled = false
 
     enum Sheet: Identifiable {
         case export, video, benchmark, log, about
@@ -24,6 +25,55 @@ struct MandelApp: App {
                     // (dock icon, menu bar) once NSApp exists.
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
+                    // Form-level plain keys (§5.6): route R/S/+/-/arrows/Esc
+                    // even when a control has focus; typing in a text
+                    // field keeps its keys (the view handler then owns them).
+                    if !Self.monitorInstalled {
+                        Self.monitorInstalled = true
+                        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] e in
+                            guard let win = NSApp.keyWindow,
+                                  !(win.firstResponder is NSTextView),
+                                  !(win.firstResponder is NSTextField) else { return e }
+                            let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                            if e.keyCode == 53 { // Esc
+                                Task { @MainActor in model.stopBackToSet() }
+                                return nil
+                            }
+                            guard flags.isDisjoint(with: [.command, .control, .option]) else { return e }
+                            let render = { model.requestRender(w: Int(model.viewW), h: Int(model.viewH), preview: false) }
+                            switch (e.charactersIgnoringModifiers ?? "").lowercased() {
+                            case "r": Task { @MainActor in model.reset(); render() }; return nil
+                            case "s": Task { @MainActor in model.savePNG() }; return nil
+                            case "+", "=":
+                                Task { @MainActor in model.maxIterManual = Spec.clampIter(model.maxIterManual + 50); render() }
+                                return nil
+                            case "-":
+                                Task { @MainActor in model.maxIterManual = Spec.clampIter(model.maxIterManual - 50); render() }
+                                return nil
+                            default: break
+                            }
+                            // Arrows: only when the popup/button focus would
+                            // not consume them (picker keyboard navigation).
+                            guard win.firstResponder is FractalNSView else { return e }
+                            let fine = flags.contains(.shift) ? 0.01 : 0.1
+                            switch e.keyCode {
+                            case 123: Task { @MainActor in model.arrow(dx: -fine, dy: 0); render() }; return nil
+                            case 124: Task { @MainActor in model.arrow(dx: fine, dy: 0); render() }; return nil
+                            case 125: Task { @MainActor in model.arrow(dx: 0, dy: -fine); render() }; return nil
+                            case 126: Task { @MainActor in model.arrow(dx: 0, dy: fine); render() }; return nil
+                            default: return e
+                            }
+                        }
+                    }
+                    // Restore saved window rect if it intersects a screen (§5.1).
+                    if model.savedWinW > 0, let win = NSApp.windows.first {
+                        let rect = NSRect(x: model.savedWinX, y: model.savedWinY,
+                                          width: model.savedWinW, height: model.savedWinH)
+                        if NSScreen.screens.contains(where: { $0.frame.intersects(rect) }) {
+                            win.setFrame(rect, display: true)
+                            if model.savedMaximized { win.zoom(nil) }
+                        }
+                    }
                 }
                 .onDisappear { model.saveSettings() }
                 .onChange(of: phase) {
@@ -34,6 +84,7 @@ struct MandelApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button(L10n.tr("menu.about")) { sheet = .about }
+                    .keyboardShortcut(KeyEquivalent("\u{F704}"), modifiers: []) // F1
             }
             // Single system menus: File/View items merge into the standard
             // File/View menus instead of duplicate CommandMenus (the Help
@@ -164,6 +215,13 @@ struct ContentView: View {
             }
             statusBar
         }
+        .alert("MandelF", isPresented: Binding(
+            get: { model.alertMsg != nil },
+            set: { if !$0 { model.alertMsg = nil } })) {
+            Button("OK") { model.alertMsg = nil }
+        } message: {
+            Text(model.alertMsg ?? "")
+        }
         .sheet(item: $sheet) { s in
             switch s {
             case .export: ExportSheet(model: model)
@@ -200,6 +258,16 @@ struct ContentView: View {
                     model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                         preview: false)
                 }
+            Stepper("", value: Binding(
+                get: { model.maxIterManual },
+                set: { v in
+                    model.maxIterManual = Spec.clampIter(v)
+                    model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
+                                        preview: false)
+                }), in: 50 ... 50000, step: 50)
+            .labelsHidden()
+            .frame(width: 36)
+            .disabled(model.iterAuto)
             Toggle(L10n.tr("tb.auto"), isOn: $model.iterAuto)
                 .help(L10n.tr("tip.auto"))
                 .onChange(of: model.iterAuto) {
@@ -238,14 +306,18 @@ struct ContentView: View {
     private var toolbarRow1: some View {
         HStack(spacing: 8) {
             Text(L10n.tr("tb.engine"))
-            Picker("", selection: $model.engineSel) {
-                Text(L10n.tr("tb.cpu")).tag(EngineSel.cpu)
-                Text(L10n.tr("tb.gpu")).tag(EngineSel.gpu)
+            // Two buttons instead of a segmented Picker so the GPU
+            // segment can be disabled alone after a failed init (§4.9).
+            HStack(spacing: 2) {
+                Button(L10n.tr("tb.cpu")) { model.selectEngine(.cpu) }
+                    .buttonStyle(.bordered)
+                    .tint(model.engineSel == .cpu ? .accentColor : .secondary)
+                Button(L10n.tr("tb.gpu")) { model.selectEngine(.gpu) }
+                    .buttonStyle(.bordered)
+                    .tint(model.engineSel == .gpu ? .accentColor : .secondary)
+                    .disabled(model.gpuInitFailed)
             }
-            .pickerStyle(.segmented)
-            .frame(width: 130)
             .help(L10n.tr("tip.engine"))
-            .onChange(of: model.engineSel) { model.selectEngine(model.engineSel) }
             Text(L10n.tr("tb.precision"))
             Picker("", selection: $model.useDouble) {
                 Text("32").tag(false)
@@ -269,10 +341,6 @@ struct ContentView: View {
                 .frame(width: 200)
                 .help(L10n.tr("tip.gpu"))
                 .onChange(of: model.gpuChoice) { model.selectDevice(model.gpuChoice) }
-            }
-            if model.julia {
-                Text(String(format: L10n.tr("st.julia"), model.jcx, model.jcy))
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }

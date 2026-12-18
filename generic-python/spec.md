@@ -161,6 +161,20 @@ da qui. Default `fuoco`. Stops a t = 0, .25, .5, .75, 1 (valori 0-255):
   zone); default CPU/f64/Auto off (MI manuale 256); reset = sola vista
   iniziale (+c Julia); titolo e status finale in formato SPEC §5.1/§5.4;
   cursore a croce sul canvas; log a sezioni Engine/GPU/selezione/settings.
+  Round 2 (stessa versione): export dialog con radio precisione + info
+  line engine/mode/palette/iter/campioni (threading `prec` in
+  `_export_worker`, staleness su prec scelta) e File>Save image/S diretto
+  sul frame corrente; zoom video con radio precisione, progress bar
+  determinata e pulsante Open sulla sequenza tenuta; dropdown GPU con
+  voce Auto e visibile per ogni backend GPU (Metal incluso, singolo
+  device); preview draft a metà per lato + throttle drag 80 ms; zoom
+  destro/medio al rilascio (sotto soglia); bounds/maximized persistiti
+  e ripristinati se intersecano lo schermo, size iniziale 1152x720; log
+  720x480 centrato mono con header opened/OS/runtime; tooltip separati
+  per radio engine (t.cpu/t.cuda/t.metal/t.vulkan) e precisione
+  (t.32/t.64); benchmark: linea MPixel/s + pulsanti Start (rilancia) ed
+  Export CSV nel dialog risultato (finestra SPEC completa resta in
+  TODO radice).
 - Nota misurata: f32 non accelera il loop di escape (latency-bound); guadagno
   solo sui passi memory-bound (geometria/prefiltro/coloring): 1.6–1.7x
   esterno, 1.07x deep-zoom.
@@ -435,12 +449,19 @@ Sotto solo scarti + gotcha API.
   `shot N%` su stderr, `saved <file>` su stdout, exit 2 su uso errato.
 
 ## 10. Benchmark
-- Dialog conferma custom (`Toplevel` modale centrato, radio Standard/Esperta,
-  Avvia/Annulla, `Return`/`Esc`); poi thread dedicato.
-  Standard = 1 prova da `secs`; Esperta (v7.1.0) = 3 prove da `secs` di cui
-  vale la migliore tra quelle completate (status `prova i/3...`); errore ->
-  stop, il risultato resta il migliore ottenuto (dialog FALLITO solo se tutto
-  fallito). GPU in esclusiva per tutta la durata (24 s in esperta).
+- Finestra benchmark SPEC §6.1 (dal v7.11.4 round 3): auto-avvio
+  all'apertura (niente dialog conferma), info line, preview colorata
+  320x180, progress live `{pct}% | {rate}` (aggiornato ≤1/s), risultato
+  in MPixel/s + dettaglio, grafico SPEC (sotto), pulsanti Start/Cancel
+  (toggle; cancel via flag nel worker) / Export CSV (dopo run riuscita,
+  append via dialog) / Close (disabilitato durante la run). Extra
+  registrati vs SPEC, mantenuti per compatibilità: checkbox Esperta
+  (3 prove da `secs`, vale la migliore completata; errore -> stop,
+  FALLITO solo se tutto fallito) e riga codice autenticità copiabile.
+  Workload: render colorati `compute()` (non kernel iterations-only
+  SPEC — deviazione registrata; riferimenti grafico = `BENCH_REF`
+  python convertiti in MPixel/s). GPU in esclusiva per tutta la durata
+  (24 s in esperta).
 - Default (in `config.json` chiave `bench`, overridibile; vecchia `bench.mi`
   ignorata):
 
@@ -487,21 +508,18 @@ Sotto solo scarti + gotcha API.
    bench sempre 1x1, usa lo split se attivo (v6.2.4, storici confrontabili
    a parita' di selezione); se il device e' occupato/in reset il dialog
    FALLITO lo segnala con hint (riprovare o riavviare).
-- Report: dialog con `rendering/s` grande (42 pt, `#2ea44f`; su GPU i
-  valori equivalenti a 1x dopo diluizione x4), statistiche (n. rendering,
-  ms/render — su GPU anche n. equivalenti + ms equivalente; in esperta
-  `migliore di 3 prove da 8 s`), codice
-  di autenticità a 64 bit (16 hex in gruppi da 4, Entry copiabile + pulsante
-  `Copia`), grafico +
-  griglia parametri (riga `Metodo` 1x/4x + riga `Hardware` da `hw_name()` +
-  riga `Modalità`);
-  errore → `BENCHMARK FALLITO` + dettaglio (`#e5534b`).
+- Report (in finestra): risultato `{mpix:.1f} MPixel/s` (equivalente 1x
+  dopo diluizione x4 su GPU), dettaglio `{frames_eq} frame ({fps} frame/s)
+  {w}x{h} AA1x in {secs} s on {hw}`, codice di autenticità (Entry
+  copiabile + pulsante `Copia`, extra vs SPEC); errore/cancel →
+  dettaglio in finestra + log (`bench.log`), niente dialog separato.
 - Valori bench in `config.json` clampati al load (`_load_bench`: secs 1–120,
   w/h 64–7680, half 1e-12–2, cx/cy ±2; malformato → default): niente piu'
   benchmark accorciati da valori spuri.
-- Modalità (v7.2.0): la scelta standard/esperta del dialog è memorizzata in
-  `config.json` (`bench_mode`, validata a load: solo standard/esperto,
-  altrimenti standard) e ripristinata all'avvio come pre-selezione.
+- Modalità (v7.2.0): la scelta standard/esperta (checkbox in finestra
+  benchmark) è memorizzata in `config.json` (`bench_mode`, validata a
+  load: solo standard/esperto, altrimenti standard) e ripristinata
+  all'apertura.
 - Codice di autenticità (v7.1.0, `mandelbrot/expert.py`, tamper-evident NON
   anti-forgery: app open-source/offline, chi ricalcola il codice col
   programma modificato non e' rilevabile; il ritocco dello screenshot si'):
@@ -514,18 +532,19 @@ Sotto solo scarti + gotcha API.
   macchina) / `MANOMESSO` (checksum fallito) / `FORMATO INVALIDO`, con rps
   decodificato e dettaglio.
 
-| barra | valore (rendering/s) | stile |
+| barra | valore (MPixel/s) | stile |
 |---|---|---|
-| `AMD 9900X (storico)` | 6.62 | grigia |
-| `4070 Super Vulkan (storico)` | 134.0 | grigia |
-| `5070 Ti Vulkan (storico)` | 188.5 | grigia |
-| `4070 Super CUDA (storico)` | 306.5 | grigia |
-| `5070 Ti CUDA (storico)` | 415.0 | grigia |
-| `<backend()> — questa run` | misurato | verde (solo metodo, no hw) |
+| `AMD 9900X (storico)` | 3.4 | grigia |
+| `4070 Super Vulkan (storico)` | 69.5 | arancione |
+| `5070 Ti Vulkan (storico)` | 97.7 | arancione |
+| `4070 Super CUDA (storico)` | 158.9 | arancione |
+| `5070 Ti CUDA (storico)` | 215.1 | arancione |
+| `<backend()> — questa run` | misurato | blu (36,113,163) |
 
-  Grafico `tk.Canvas` 590xN (margini 230,60,8,26; barre 20 px, gap 10 px;
-  altezza N = 8 + n*20 + (n-1)*10 + 26 dal numero di barre):
-  scala lineare 0→max, step nice 1/2/5×10^n, valore a fine barra.
+  Valori = `BENCH_REF` (rendering/s) × w×h/10^6 alla risoluzione bench.
+  Grafico SPEC §6.1: Canvas 616x216, margini L132/R56/T22/B24, titolo
+  `Confronto prestazioni (MPixel/s)`, max×1.15, griglia a 0/½/max,
+  barre ordinate desc altezza min(22, row×0.62), valore a fine barra.
 
 ## 11. Build dell'app (multipiattaforma)
 One-dir self-contained, nessuna dipendenza per l'utente tranne driver/runtime

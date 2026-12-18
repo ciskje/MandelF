@@ -11,7 +11,25 @@
   forwards Julia state; benchmark/log GPU precision texts fixed (were
   hardcoded 32-bit after DS); About lists the real ⌘[ / ⌘] history
   shortcuts; missing `st.favinside` translation added.
-- Verified: swift build + SelfCheck.
+- Second parity round: Benchmark sheet gains the Start button (re-run
+  in place, like windows-c); iterations stepper next to the field;
+  zone/favorite/save errors now also show an alert; pinch zooms at the
+  fingers, inverted (natural) wheel deltas handled, mouse-enter focus;
+  Save PNG captures the displayed frame before re-rendering; GPU
+  fallback note no longer overwritten in the status; Log shows open
+  time and full saved settings at 9.75pt mono; window bounds/maximized
+  restored from settings (§5.1); export/video precision pickers disabled
+  when DS programs are unavailable; About menu renamed to MandelF with
+  F1 shortcut and completed command list.
+- Third parity round: extra Julia `c=` toolbar caption removed (Julia
+  stays in the status bar per SPEC); export/video AA, frames and FPS
+  pickers are now dropdowns like the SPEC combos; plain keys
+  (R/S/+/-/arrows/Esc) handled form-level via a local event monitor
+  (typing in text fields still works, arrows guarded for picker
+  focus); zoom-video sheet gains the engine/mode/size info line; engine
+  selector is two buttons so the GPU segment disables alone after a
+  failed init.
+- Verified: swift build 0 warnings, SelfCheck 51/51.
 
 ## v7.11.1
 

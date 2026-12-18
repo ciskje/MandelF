@@ -71,10 +71,11 @@ struct ExportSheet: View {
             Picker(L10n.tr("ex.aa"), selection: $aaSel) {
                 Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
                 Text("2x").tag(2); Text("4x").tag(3); Text("8x").tag(4)
-            }.pickerStyle(.segmented)
+            }
             Picker(L10n.tr("ex.precision"), selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
+            .disabled(model.engineSel == .gpu && !(model.metal?.dsAvailable ?? false))
             Text(String(format: L10n.tr("ex.info"), model.engineLabel(),
                       model.julia ? String(format: L10n.tr("st.julia"), model.jcx, model.jcy) : "Mandelbrot",
                       Palette.names[model.palette], model.effIter))
@@ -200,19 +201,25 @@ struct VideoSheet: View {
                 ForEach(0 ..< Spec.videoFrames.count, id: \.self) { i in
                     Text("\(Spec.videoFrames[i])").tag(i)
                 }
-            }.pickerStyle(.segmented)
+            }
             Picker(L10n.tr("vi.fps"), selection: $fpsIdx) {
                 ForEach(0 ..< Spec.videoFps.count, id: \.self) { i in
                     Text("\(Spec.videoFps[i])").tag(i)
                 }
-            }.pickerStyle(.segmented)
+            }
             Picker(L10n.tr("ex.aa"), selection: $aaSel) {
                 Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
                 Text("2x").tag(2); Text("4x").tag(3); Text("8x").tag(4)
-            }.pickerStyle(.segmented)
+            }
             Picker(L10n.tr("ex.precision"), selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
+            .disabled(model.engineSel == .gpu && !(model.metal?.dsAvailable ?? false))
+            Text(String(format: L10n.tr("vi.info"), model.engineLabel(),
+                        model.julia ? String(format: L10n.tr("st.julia"), model.jcx, model.jcy) : "Mandelbrot",
+                        max(Spec.exportMin, Int(model.viewW)), max(240, Int(model.viewH)),
+                        aaSel == 0 ? model.aa : 1 << (aaSel - 1)))
+                .font(.caption).foregroundStyle(.secondary)
             if !progress.isEmpty { Text(progress).font(.caption) }
             if let keptDir {
                 Button(L10n.tr("vi.keep")) {
@@ -347,6 +354,9 @@ struct BenchmarkSheet: View {
             chart
             HStack {
                 Spacer()
+                if !running {
+                    Button(L10n.tr("be.start")) { start() }
+                }
                 Button(L10n.tr("be.csv")) { exportCSV() }.disabled(runs.isEmpty)
                 Button(running ? L10n.tr("d.cancel") : L10n.tr("d.close")) {
                     if running { cancel.value = true } else { dismiss() }
@@ -425,6 +435,9 @@ struct BenchmarkSheet: View {
     }
 
     private func start() {
+        running = true
+        result = ""; detail = ""
+        progress = L10n.tr("be.starting")
         let eng = model.activeMetal()
         let p = RenderParams(width: 320, height: 180,
                              centerX: Benchmark.centerX, centerY: Benchmark.centerY,
@@ -507,7 +520,9 @@ struct LogSheet: View {
     var text: String {
         let m = model.metal
         var s = "Mandelbrot Set Viewer   v\(AppVersion.full)\n"
-        s += "\(Diagnostics.osString())   Swift (no .NET runtime)\n\n"
+        s += "\(Diagnostics.osString())   Swift (no .NET runtime)\n"
+        s += "opened: " + DateFormatter.localizedString(
+            from: model.openedAt, dateStyle: .short, timeStyle: .medium) + "\n\n"
         s += L10n.tr("lg.engine", model.engineSel == .gpu
             ? L10n.tr("m.gpu") : L10n.tr("m.cpu")) + "\n\n"
         s += L10n.tr("lg.gpu") + "\n"
@@ -520,9 +535,10 @@ struct LogSheet: View {
             (model.gpuChoice.isEmpty ? L10n.tr("tb.autochoice") : model.gpuChoice) + " " +
             "precision=\(model.useDouble ? "64" : "32")\n\n"
         let cur = Store.load()
-        s += L10n.tr("lg.saved") + "\nengine=\(cur.engine) palette=\(cur.palette) " +
+        s += L10n.tr("lg.saved") + "\nengine=\(cur.engine) gpu=\(cur.gpu.isEmpty ? L10n.tr("tb.autochoice") : cur.gpu) palette=\(cur.palette) " +
             "aa=\(cur.aaIndex) iter=\(cur.maxIter)\(cur.iterAuto ? " (\(L10n.tr("st.auto")))" : "") " +
-            "precision=\(cur.single ? "32" : "64") julia=\(cur.julia)\n\n"
+            "precision=\(cur.single ? "32" : "64") julia=\(cur.julia) language=\(cur.language) " +
+            "custom=\(cur.customW)x\(cur.customH) win=\(cur.winW)x\(cur.winH)\n\n"
         s += L10n.tr("lg.log") + "\n"
         let lines = AppLog.shared.all
         s += lines.isEmpty ? L10n.tr("lg.empty") : lines.joined(separator: "\n")
@@ -532,7 +548,7 @@ struct LogSheet: View {
     var body: some View {
         VStack {
             ScrollView {
-                Text(text).font(.system(.body, design: .monospaced))
+                Text(text).font(.system(size: 9.75, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled).padding()
             }
