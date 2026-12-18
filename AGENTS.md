@@ -116,13 +116,14 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.3` on
+- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.4` on
   generic-python, `7.11.0.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
-  macos-swift source is 7.11.1 and macos-python shares the generic-python
-  source (7.11.3) with the Metal DS 64-bit emulation; both are built and
-  verified locally on this Mac with release pending (latest published
-  macos-python release is `7.11.2.2`, tag `macos-python-v7.11.2.2`, build 2).
+  macos-swift source is 7.11.2 and macos-python shares the generic-python
+  source (7.11.4) with the Metal DS 64-bit emulation and the 2026-12-18
+  UI-parity alignment; verified locally on this Mac with release pending
+  (latest published macos-python release is `7.11.2.2`, tag
+  `macos-python-v7.11.2.2`, build 2).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
@@ -358,6 +359,26 @@ Key combinations in this document (e.g. `Ctrl+O`, `Alt+F4`,
 `Alt+Left/Right`) are the reference bindings; on the target platform they
 map to that platform's standard equivalents (primary modifier, window-close
 shortcut, back/forward navigation), preserving the same gesture and intent.
+
+**UI parity is binding.** Every environment must expose the same
+user-visible interface: same windows and dialogs, same controls in the
+same order with the same buttons, labels, tooltips, defaults and
+enabled/disabled rules, same menus and shortcuts (platform-mapped as
+above), same status/info/result text formats, and the same EFIGS
+translations (§5.13) — a user-visible string that exists in one
+environment exists, translated into all five languages, in every
+environment. Window sizes and spacing may follow platform chrome and
+font metrics, but the control inventory and the wording may not drift.
+The only allowed deviations are platform-forced ones (e.g. no FP64 in
+Metal → DS emulation, §2.6; a backend the platform cannot provide;
+X11/zenity pickers on linux-c), and each must be recorded in that
+environment's AGENTS.md deviation list and, when it changes shared
+behavior, in §1–§8 here. A missing, extra or differently labeled
+control in any environment is a bug against this spec: fix it in that
+environment (pure alignment rides with the next version bump; genuinely
+new behavior follows the bump rule). A complete cross-environment UI
+audit (main window, menus, every dialog, tooltips, shortcuts,
+translations) is part of verifying a replica against §8.
 
 ---
 
@@ -1445,6 +1466,12 @@ machine):
 - [ ] Keyboard shortcuts use the reference bindings of §5, mapped to the
       target platform's standard equivalents (primary modifier, window-close
       shortcut, back/forward navigation) as §1.6 states.
+- [ ] UI parity (§1.6): every window and dialog has the same buttons,
+      labels, tooltips, defaults, enabled/disabled rules and (platform-
+      mapped) shortcuts as in the other environments; every user-visible
+      string exists in all five EFIGS languages in every environment;
+      the only deviations are platform-forced and recorded in the
+      environment's AGENTS.md.
 
 **Fidelity spot values** (grep your implementation for these exact
 constants): `9.36`, `-0.5`, `-0.7`, `0.27015`, `0.35`, `4096`, `50`,

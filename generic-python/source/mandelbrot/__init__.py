@@ -1,10 +1,11 @@
-"""Mandelbrot v7.11.3 - pacchetto (ex mandel.py single-file).
+"""Mandelbrot v7.11.4 - pacchetto (ex mandel.py single-file).
 STORICO completo: `git log --oneline`. Qui solo le ultime 10 voci
 (lette da Help -> Novita` recenti...).
 """
-VERSION = "7.11.3"
+VERSION = "7.11.4"
 
 HISTORY = (
+    ("7.11.4", "2026-12-18", "Parita' UI SPEC §5 (audit 2026-12-18): pulsante Home, voce Match aspect (Ctrl+T), acceleratori menu e shortcut Alt+Left/Right, Ctrl+D, Ctrl+Shift+S/E/V/R (Ctrl+S torna Save zone); default CPU/f64/Auto off (MI 256), reset solo vista, titolo e status in formato SPEC, cursore a croce, log a sezioni."),
     ("7.11.3", "2026-12-18", "Metal: 64-bit anche su GPU via emulazione double-single (DS, hi/lo + termini d'errore di Dekker, compilazione senza fast-math); bottone f64 abilitato col motore Metal, parita' macos-swift."),
     ("7.11.2", "2026-12-18", "Allineamento etichette in tutti gli env: preset export 0 'Screen Proportions' / 'Proporzioni schermo' (era '4K display' / 'Schermo 4K'), parita' macos-swift."),
     ("7.11.1", "2026-12-17", "Dialog export: le caselle WxH riflettono sempre la dimensione risolta del preset selezionato (prima mostravano l'ultimo custom mentre il preset veniva renderizzato); digitando si passa a Custom come prima."),

@@ -4,7 +4,7 @@ import os
 
 INIT_W, INIT_H = 1280, 720
 CX0, CY0, HALF0 = -0.5, 0.0, 1.5
-MI0 = 200
+MI0 = 256
 # Iterazioni "auto": mi = MI_AUTO_BASE * (1 + log10(HALF0/half)), clamp [50, 50000]
 # (coefficiente alzato da 400 a 2000 e clamp max da 10000 a 50000: le zone
 # quasi paraboliche, es. vicino al becco della cardioide, fuggono lentamente

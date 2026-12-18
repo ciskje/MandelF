@@ -197,6 +197,17 @@ The optional device argument selects one target; without it, available targets a
   locations beyond the JSON schemas, fonts, default window metrics, SIMD
   instruction sets, GPU APIs, kernel languages, device identification
   mechanisms — is the implementer's choice.
+- **UI parity (binding, root AGENTS.md §1.6):** the toolkit is free, but
+  the user-visible interface is not: every environment (windows-c,
+  windows-python, macos-swift, macos-python, linux-c) exposes the same
+  windows/dialogs with the same buttons, labels, tooltips, defaults,
+  enabled/disabled rules, menus/shortcuts (platform-mapped), status and
+  result text formats, and EFIGS translations in all five languages.
+  Window sizes may follow platform chrome; control inventory and
+  wording may not drift. Deviations only when platform-forced, recorded
+  in the environment's AGENTS.md. A missing/extra/renamed control is a
+  spec bug, to fix in that environment (docs-only alignment rides with
+  the next version bump).
 - Floating-point latitude: the double-precision CPU paths are bit-identical
   by construction (same op order); GPU and 32-bit paths may differ by rare
   single boundary pixels as documented above. A replica passes when its

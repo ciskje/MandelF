@@ -118,7 +118,7 @@ class MandelbrotApp:
         self._tips = []
         self.cx, self.cy, self.half = CX0, CY0, HALF0
         self.mi = MI0
-        self.mi_auto = True
+        self.mi_auto = False
         self.view_file = None
         self._exp_custom_w = self._exp_custom_h = 0  # last custom export size (persisted)
         self._frame_w = self._frame_h = 0  # screenshot frame guide size, 0 = off
@@ -180,10 +180,13 @@ class MandelbrotApp:
                 pass
 
     def _build_toolbar(self):
-        self.canvas = tk.Canvas(self.root, width=INIT_W, height=INIT_H, bg="black", highlightthickness=0)
-        # --- riga 0 (ordine SPEC §5.2, senza Home: niente back-to-set qui) ---
+        self.canvas = tk.Canvas(self.root, width=INIT_W, height=INIT_H, bg="black", highlightthickness=0, cursor="crosshair")
+        # --- riga 0 (ordine SPEC §5.2) ---
         self.ctl = tk.Frame(self.root)
         self.ctl.pack(fill="x")
+        self.home_btn = self._T(tk.Button, self.ctl, "m.home", command=self.back_to_set)
+        self.home_btn.pack(side="left", padx=(8, 2), pady=3)
+        self._tip(self.home_btn, "t.home")
         self.reset_btn = self._T(tk.Button, self.ctl, "m.reset", command=self.reset)
         self.reset_btn.pack(side="left", padx=(8, 2), pady=3)
         self._tip(self.reset_btn, "t.reset")
@@ -202,9 +205,9 @@ class MandelbrotApp:
         self._tip(self.mi_entry, "t.iter")
         self.mi_entry.bind("<Return>", self._commit_mi_entry)
         self.mi_entry.bind("<FocusOut>", self._commit_mi_entry)
-        self.mi_auto_var = tk.BooleanVar(value=True)
-        self.auto_btn = tk.Checkbutton(mif, text=_("m.auto"), variable=self.mi_auto_var,
-                                        command=self.toggle_auto_mi)
+        self.mi_auto_var = tk.BooleanVar(value=False)
+        self.auto_btn = self._T(tk.Checkbutton, mif, "m.auto", variable=self.mi_auto_var,
+                                 command=self.toggle_auto_mi)
         self.auto_btn.pack(side="left", padx=2, pady=3)
         self._tip(self.auto_btn, "t.auto")
         self._update_mi_label()
@@ -256,15 +259,15 @@ class MandelbrotApp:
         pc.pack(side="left", padx=12)
         self._T(tk.Label, pc, "m.prec").pack(side="left")
         # v7.6.0: radio vere a gruppo unico (prima checkbutton con mutua
-        # esclusione manuale); label f32/f64 invariate (deviazione SPEC
-        # registrata: backend()/config/bench usano f32/f64 ovunque).
+        # esclusione manuale); label 32/64 come SPEC §5.2 (i valori
+        # interni restano f32/f64 per backend()/config/bench).
         self.prec_var = tk.StringVar(value=S._PREC)
-        self.f32_btn = tk.Radiobutton(pc, text="f32", value="f32",
+        self.f32_btn = tk.Radiobutton(pc, text="32", value="f32",
                                       variable=self.prec_var,
                                       command=lambda: self.set_precision("f32"))
         self.f32_btn.pack(side="left", padx=2, pady=3)
         self._tip(self.f32_btn, "t.prec")
-        self.f64_btn = tk.Radiobutton(pc, text="f64", value="f64",
+        self.f64_btn = tk.Radiobutton(pc, text="64", value="f64",
                                       variable=self.prec_var,
                                       command=lambda: self.set_precision("f64"))
         self.f64_btn.pack(side="left", padx=2, pady=3)
@@ -302,6 +305,8 @@ class MandelbrotApp:
             if sys.platform == "darwin":
                 txt = txt.replace("Ctrl+", "Cmd+").replace("Strg+", "Cmd+")
             return txt
+        def ACC(s):
+            return ("Cmd+" + s[5:]) if sys.platform == "darwin" else s
         if getattr(self, "menu", None) is not None:
             try:
                 self.menu.destroy()
@@ -309,14 +314,14 @@ class MandelbrotApp:
                 pass
         self.menu = tk.Menu(self.root)
         self.mfile = tk.Menu(self.menu, tearoff=0)
-        self.mfile.add_command(label=L("m.loadzone"), command=self.load_zone_as)
-        self.mfile.add_command(label=L("m.savezone"), command=self.save_zone)
+        self.mfile.add_command(label=L("m.loadzone"), command=self.load_zone_as, accelerator=ACC("Ctrl+O"))
+        self.mfile.add_command(label=L("m.savezone"), command=self.save_zone, accelerator=ACC("Ctrl+S"))
         self.save_zone_entry = self.mfile.index(tk.END)
         self.mfile.add_command(label=L("m.savezoneas"), command=self.save_zone_as)
         self.mfile.add_separator()
-        self.mfile.add_command(label=L("m.saveimg"), command=self.save_png)
+        self.mfile.add_command(label=L("m.saveimg"), command=self.save_png, accelerator=ACC("Ctrl+Shift+S"))
         self.mfile.add_separator()
-        self.mfile.add_command(label=L("m.benchmark"), command=self.run_benchmark)
+        self.mfile.add_command(label=L("m.benchmark"), command=self.run_benchmark, accelerator=ACC("Ctrl+B"))
         self.mfile.add_separator()
         self.mfile.add_command(label=L("m.exit"), command=self.on_exit)
         self.menu.add_cascade(label=L("m.file"), menu=self.mfile)
@@ -324,12 +329,14 @@ class MandelbrotApp:
         # (screenshot + back-to-set). Ricostruite a ogni lingua in
         # _apply_static_texts via _build_menu.
         self.mview = tk.Menu(self.menu, tearoff=0)
-        self.mview.add_command(label=L("m.back"), command=self.go_back)
-        self.mview.add_command(label=L("m.forward"), command=self.go_forward)
+        self.mview.add_command(label=L("m.back"), command=self.go_back, accelerator="Alt+Left")
+        self.mview.add_command(label=L("m.forward"), command=self.go_forward, accelerator="Alt+Right")
         self.mview.add_separator()
         self.julia_var = tk.BooleanVar(value=S._JULIA)
         self.mview.add_checkbutton(label=L("m.julia"), variable=self.julia_var,
-                                   command=self.toggle_julia)
+                                   command=self.toggle_julia, accelerator=ACC("Ctrl+J"))
+        self.mview.add_command(label=L("m.aspect"), command=self.match_screen_aspect,
+                               accelerator=ACC("Ctrl+T"))
         self.mview.add_separator()
         self.mframe = tk.Menu(self.mview, tearoff=0)
         self.mframe.add_radiobutton(label=L("m.frameoff"), variable=self._frame_var,
@@ -341,7 +348,7 @@ class MandelbrotApp:
                                         command=lambda l=_lab: self._set_frame_choice(l))
         self.mview.add_cascade(label=L("m.frame"), menu=self.mframe)
         self.mview.add_separator()
-        self.mview.add_command(label=L("m.savefav"), command=self.save_favorite)
+        self.mview.add_command(label=L("m.savefav"), command=self.save_favorite, accelerator=ACC("Ctrl+D"))
         self.mfav = tk.Menu(self.mview, tearoff=0)
         self.mview.add_cascade(label=L("m.favzones"), menu=self.mfav)
         self.mdelfav = tk.Menu(self.mview, tearoff=0)
@@ -350,10 +357,10 @@ class MandelbrotApp:
         self.mdelfav.configure(postcommand=self._rebuild_fav)
         self.menu.add_cascade(label=L("m.view"), menu=self.mview)
         self.mgen = tk.Menu(self.menu, tearoff=0)
-        self.mgen.add_command(label=L("m.shot"), command=self.save_png)
-        self.mgen.add_command(label=L("m.video"), command=self.zoom_video)
+        self.mgen.add_command(label=L("m.shot"), command=self.save_png, accelerator=ACC("Ctrl+Shift+E"))
+        self.mgen.add_command(label=L("m.video"), command=self.zoom_video, accelerator=ACC("Ctrl+Shift+V"))
         self.mgen.add_separator()
-        self.mgen.add_command(label=L("m.backset"), command=self.back_to_set)
+        self.mgen.add_command(label=L("m.backset"), command=self.back_to_set, accelerator=ACC("Ctrl+Shift+R"))
         self.menu.add_cascade(label=L("m.generate"), menu=self.mgen)
         self.mhelp = tk.Menu(self.menu, tearoff=0)
         self.mhelp.add_command(label=L("m.instr"), command=self.show_help)
@@ -368,7 +375,7 @@ class MandelbrotApp:
                                        command=lambda c=_code: self.apply_language(c))
         self.mhelp.add_cascade(label=L("m.lingua"), menu=self.mlang)
         self.mhelp.add_separator()
-        self.mhelp.add_command(label=L("m.about"), command=self.show_about)
+        self.mhelp.add_command(label=L("m.about"), command=self.show_about, accelerator="F1")
         self.menu.add_cascade(label=L("m.help"), menu=self.mhelp)
         self.root.config(menu=self.menu)
         self.root.protocol("WM_DELETE_WINDOW", self.on_exit)
@@ -429,6 +436,19 @@ class MandelbrotApp:
             return
         self._back.append(self._zone())
         self._apply_zone(self._fwd.pop(), _("q.fwd"))
+
+    def match_screen_aspect(self):
+        # SPEC §5.3 (Ctrl+T): ridimensiona la finestra all'aspect dello
+        # schermo corrente (WYSIWYG per l'export 4K), area invariata.
+        w, h = self.root.winfo_width(), self.root.winfo_height()
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        if w <= 1 or h <= 1 or sw <= 0 or sh <= 0:
+            return
+        area = w * h
+        nw = max(64, min(sw, int((area * sw / sh) ** 0.5)))
+        nh = max(64, min(sh, int(area / nw)))
+        self.root.geometry(f"{nw}x{nh}")
+        self.status.config(text=_("s.aspect"))
 
     def _refresh_nav_state(self):
         try:
@@ -775,9 +795,14 @@ class MandelbrotApp:
         # Log/diagnostics (§6.4): header ambiente + ring 200 righe.
         head = [
             "MandelF v%s - %s" % (VERSION, _("app.name")),
-            "backend: %s (%s)  prec: %s  palette: %s" % (
-                S._ACTIVE, hw_name(), S._PREC, S._PALETTE),
-            "mi: %s%s  julia: %s%s" % (
+            "=== Engine ===",
+            "selected/in use: %s (%s)  prec: %s" % (
+                backend(), hw_name(), S._PREC),
+            "=== GPU selection ===",
+            "backend: %s  device: %s" % (S._ACTIVE, hw_name()),
+            "=== Saved settings ===",
+            "palette: %s  mi: %s%s  julia: %s%s" % (
+                S._PALETTE,
                 self.eff_mi(), " (auto)" if self.mi_auto else "",
                 S._JULIA,
                 (" c=%.4f %.4fi" % (S._JCX, S._JCY)) if S._JULIA else ""),
@@ -922,15 +947,29 @@ class MandelbrotApp:
         self.down_pos = None
         self.dragged = False
         self._size = (0, 0)
-        self.root.bind("<Control-s>", lambda e: self.save_png())
+        self.root.bind("<Control-s>", lambda e: self.save_zone())
         self.root.bind("<Control-b>", lambda e: self.run_benchmark())
         self.root.bind("<Control-o>", lambda e: self.load_zone_as())
+        self.root.bind("<Control-t>", lambda e: self.match_screen_aspect())
+        self.root.bind("<Control-d>", lambda e: self.save_favorite())
+        self.root.bind("<Alt-Left>", lambda e: self.go_back())
+        self.root.bind("<Alt-Right>", lambda e: self.go_forward())
+        self.root.bind("<Control-Shift-s>", lambda e: self.save_png())
+        self.root.bind("<Control-Shift-e>", lambda e: self.save_png())
+        self.root.bind("<Control-Shift-v>", lambda e: self.zoom_video())
+        self.root.bind("<Control-Shift-r>", lambda e: self.back_to_set())
         if sys.platform == "darwin":
             # macOS (SPEC §1.6): Cmd = Ctrl; Aqua ignores <Control-*>.
-            self.root.bind("<Command-s>", lambda e: self.save_png())
+            self.root.bind("<Command-s>", lambda e: self.save_zone())
             self.root.bind("<Command-b>", lambda e: self.run_benchmark())
             self.root.bind("<Command-o>", lambda e: self.load_zone_as())
             self.root.bind("<Command-j>", lambda e: self.toggle_julia())
+            self.root.bind("<Command-t>", lambda e: self.match_screen_aspect())
+            self.root.bind("<Command-d>", lambda e: self.save_favorite())
+            self.root.bind("<Command-Shift-s>", lambda e: self.save_png())
+            self.root.bind("<Command-Shift-e>", lambda e: self.save_png())
+            self.root.bind("<Command-Shift-v>", lambda e: self.zoom_video())
+            self.root.bind("<Command-Shift-r>", lambda e: self.back_to_set())
         self.root.bind("<F1>", lambda e: self.show_about())
         self.root.bind("<Key-s>", lambda e: self._key_save())
         self.root.bind("<Left>", lambda e: self._key_pan(-1, 0, e))
@@ -998,12 +1037,10 @@ class MandelbrotApp:
 
     # ---------------- Helper UI ----------------
     def _refresh_title(self):
-        t = f"{_('app.name')} v{VERSION} - {backend()} ({hw_name()})"
-        if S._JULIA:
-            t += " [Julia]"
-        if self.view_file:
-            t += " - " + os.path.basename(self.view_file)
-        self.root.title(t)
+        # SPEC §5.1: titolo fisso con Display (X.Y se Z=0, mai il build).
+        _p = VERSION.split(".")
+        _disp = ".".join(_p[:2]) if len(_p) == 3 and _p[2] == "0" else VERSION
+        self.root.title(f"Mandelbrot Set Viewer v{_disp}")
 
     def _refresh_palette_menu(self):
         """Rebuild the palette dropdown entries in the current language,
@@ -1417,29 +1454,14 @@ class MandelbrotApp:
         self.request_render(_("q.prec").format(p))
 
     def reset(self):
+        # SPEC §5.7: reset = sola vista iniziale (+ c Julia al default);
+        # palette/backend/precisione/AA/Auto NON vengono toccati.
         self.push_history()
         self.cx, self.cy, self.half = CX0, CY0, HALF0
         self.mi = MI0
-        self.mi_auto = True
         # Julia reset: il modo resta, c torna al default (SPEC §2.1/§5.7).
         S._JCX, S._JCY = -0.7, 0.27015
         S._GEN[0] += 1
-        try:
-            self.julia_var.set(S._JULIA)
-        except Exception:
-            pass
-        self.mi_auto_var.set(True)
-        # v6.1.2: il reset riporta la scala a 1x (via trace parte un
-        # ricalcolo intermedio, poi collassa sul request_render finale).
-        self.recalc_var.set("1x")
-        self._select_palette("fuoco")
-        self._select_backend(_default_backend())
-        self._select_cuda_device(0)
-        self._select_vulkan_adapter(0)
-        self._refresh_gpu_menu()
-        self._select_precision("f32")
-        self._sync_precision_buttons()
-        self._refresh_title()
         self._cfg_dirty = True
         self._update_mi_label()
         self.request_render(_("q.reset"))
@@ -1527,7 +1549,7 @@ class MandelbrotApp:
     def _busy_off(self):
         # vedi _busy_on (il clear sul solo root restava appeso).
         self.root.config(cursor="")
-        self.canvas.config(cursor="")
+        self.canvas.config(cursor="crosshair")
 
     def _worker_loop(self):
         while True:
@@ -1599,7 +1621,23 @@ class MandelbrotApp:
         _single = (S._ACTIVE == "cpu" and not S._NUMBA_OK.get(S._PREC))
         _suffix = (_("st.single").format(_("m.help"), _("m.about"))
                    if _single else "")
-        self.status.config(text=f"{msg} | {backend()} \u00b7 {hw_name()} | {_('st.palette')}: {S._PALETTE} | {_('st.render')}: {rt*1000:.0f} ms{_suffix}",
+        # SPEC §5.4: formato status canonico (center/width/iter/palette/
+        # engine) — il token 'msg' resta solo per i percorsi transitori.
+        _prec = "double" if S._PREC == "f64" else "float"
+        _eng = (f"CPU-{_prec}" if S._ACTIVE == "cpu"
+                else f"{S._ACTIVE.upper()}-{_prec} {hw_name()}")
+        try:
+            _k = int(str(self.recalc_var.get()).rstrip("x"))
+        except Exception:
+            _k = 1
+        _beyond = (" [beyond float!]" if S._ACTIVE != "cpu"
+                   and S._PREC == "f32" and 2 * self.half < 1e-3 else "")
+        _julia = f" | Julia c={S._JCX} {S._JCY}i" if S._JULIA else ""
+        _text = (f"Center {self.cx:+.6f} {self.cy:+.6f}i | width {2 * self.half:.2E} | "
+                 f"iter {self.eff_mi()}{' (auto)' if self.mi_auto else ''} | "
+                 f"{_(f'pal.{S._PALETTE}')}{f' AA{_k}x' if _k > 1 else ''} | "
+                 f"engine {_eng}{_beyond}{_julia}{_suffix}")
+        self.status.config(text=_text,
                            foreground=ERR_FG if _single else _backend_fg())
         # v5.8.10: il titolo segue il warmup Numba (single->multi a warmup
         # concluso); backend() e' ricalcolato a ogni frame, il titolo no.
@@ -2106,7 +2144,7 @@ class MandelbrotApp:
         self._refresh_gpu_menu()
         # la precisione va DOPO il motore: la disponibilita' di f64 dipende
         # dallo slot GPU corrente (set_prec la rifiuta se lo slot non la fa).
-        self._select_precision(c.get("precision", "f32"))
+        self._select_precision(c.get("precision", "f64"))
         self._sync_precision_buttons()
         self._refresh_title()
         self._update_mi_label()
@@ -2190,7 +2228,7 @@ class MandelbrotApp:
         bars = list(BENCH_REF)
         # v5.8.1: la run corrente mostra solo il metodo (backend); il nome
         # hardware NON e' nel grafico -> mostrato sotto dal dialog chiamante.
-        bars.append((backend() + " \u2014 questa run",
+        bars.append((backend() + " \u2014 " + _("b.thisrun"),
                       float(rps)))
         raw_max = max(v for _, v in bars)
         # step "nice" per ~5 divisioni (serie 1/2/5 x 10^n); l'asse termina
@@ -2437,9 +2475,7 @@ class MandelbrotApp:
             t0 = time.perf_counter()
             r = render()
             if time.perf_counter() - t0 > rlimit:
-                raise RuntimeError(
-                    "rendering singolo oltre %d s (GPU/CPU bloccata?)"
-                    % rlimit)
+                raise RuntimeError(_("b.renderlimit") % rlimit)
             return r
         # v7.2.0: pre-warmup PRIMA della finestra di misura (bounded: <=50
         # rendering e <=0.7 s): clock GPU, buffer pinned, kernel esatto —
@@ -2485,7 +2521,7 @@ class MandelbrotApp:
                 break
         count = best
         if count == 0 and err is None:
-            err = "nessun rendering completato"
+            err = _("b.norender")
         if count == 0:
             self._bench_log("benchmark completato a 0 rendering "
                             "(err=%r)" % (err,))

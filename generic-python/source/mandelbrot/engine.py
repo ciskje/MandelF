@@ -19,7 +19,9 @@ def _backend_ok(name):
     return name in S._BACKENDS_OK
 
 def _default_backend():
-    return S._BACKENDS_OK[0]
+    # SPEC §5.2/§5.10: engine di default = CPU (la GPU si attiva/installa
+    # solo su scelta esplicita o da config salvata).
+    return "cpu" if _backend_ok("cpu") else S._BACKENDS_OK[0]
 
 S._ACTIVE = _default_backend()
 S._GPU = S._ACTIVE != "cpu"

@@ -48,6 +48,7 @@ STRINGS = {
     "m.aa": _e("AA:", "AA :", "AA:", "AA:", "AA:"),
     "m.auto": _e("Auto", "Auto", "Auto", "Auto", "Auto"),
     "m.bench": _e("Benchmark", "Benchmark", "Benchmark", "Benchmark", "Benchmark"),
+    "m.home": _e("\u21a9 Home", "\u21a9 Accueil", "\u21a9 Home", "\u21a9 Start", "\u21a9 Inicio"),
     "m.reset": _e("Reset", "Réinitialiser", "Reset", "Zurücksetzen", "Restablecer"),
     "m.gpu": _e("GPU:", "GPU :", "GPU:", "GPU:", "GPU:"),
     "m.ricalcola": _e("Recalculate", "Recalculer", "Ricalcola", "Neu berechnen", "Recalcular"),
@@ -62,8 +63,8 @@ STRINGS = {
                      "MI inválidas: entero entre 50 y 50000"),
     # menus
     "m.file": _e("File", "Fichier", "File", "Datei", "Archivo"),
-    "m.saveimg": _e("Save image... (Ctrl+S)", "Enregistrer image... (Ctrl+S)", "Salva immagine... (Ctrl+S)",
-                    "Bild speichern... (Strg+S)", "Guardar imagen... (Ctrl+S)"),
+    "m.saveimg": _e("Save image...", "Enregistrer image...", "Salva immagine...",
+                    "Bild speichern...", "Guardar imagen..."),
     "m.loadzone": _e("Load zone...", "Charger zone...", "Carica zona...", "Zone laden...", "Cargar zona..."),
     "m.savezone": _e("Save zone", "Enregistrer zone", "Salva zona", "Zone speichern", "Guardar zona"),
     "m.savezoneas": _e("Save zone as...", "Enregistrer zone sous...", "Salva zona con nome...",
@@ -79,8 +80,10 @@ STRINGS = {
     "m.view": _e("View", "Vue", "Visualizza", "Ansicht", "Vista"),
     "m.back": _e("Back", "Retour", "Indietro", "Zurück", "Atrás"),
     "m.forward": _e("Forward", "Avant", "Avanti", "Vor", "Adelante"),
-    "m.julia": _e("Julia mode (Ctrl+J)", "Mode Julia (Ctrl+J)", "Modalità Julia (Ctrl+J)",
-                  "Julia-Modus (Strg+J)", "Modo Julia (Ctrl+J)"),
+    "m.julia": _e("Julia mode", "Mode Julia", "Modalità Julia",
+                  "Julia-Modus", "Modo Julia"),
+    "m.aspect": _e("Match screen aspect", "Adapter à l'écran", "Adatta allo schermo",
+                   "Seitenverhältnis anpassen", "Ajustar a la pantalla"),
     "m.frame": _e("Screenshot frame", "Cadre de capture", "Frame screenshot",
                   "Screenshot-Rahmen", "Marco de captura"),
     "m.frameoff": _e("Off", "Désactivé", "Disattivato", "Aus", "Desactivado"),
@@ -162,46 +165,46 @@ STRINGS = {
                  "Insieme di Mandelbrot — istruzioni", "Mandelbrot-Menge — Anleitung",
                  "Conjunto de Mandelbrot — instrucciones"),
     "h.body": _e(
-        "Navigation: wheel to zoom at cursor (x1.25 / x0.8), click for 2x zoom at cursor, "
+        "Navigation: wheel to zoom at cursor (x0.7 / x1.43), click for 2x zoom at cursor, "
         "right click (two fingers on trackpad) for 0.5x zoom at cursor, drag to pan, "
-        "+ / - keys for 2x / 0.5x zoom at center (always work, except while typing), r to reset.\n\n"
+        "+ / - keys to step iterations by 50 (except while typing), r to reset.\n\n"
         "Engine and precision: Engine toolbar (CPU / CUDA / Metal / Vulkan) and Precision "
-        "(f32 / f64); unavailable backends stay grey. With multiple GPUs, the GPU dropdown "
+        "(32 / 64); unavailable backends stay grey. With multiple GPUs, the GPU dropdown "
         "chooses the engine device/adapter, or Both to split rendering over 2 CUDA cards "
         "(auto-calibrated ratio; the benchmark stays on the selected single). CUDA needs "
         "NVIDIA driver + runtime; Vulkan works out-of-the-box.\n\n"
         "Iterations: Auto computes mi from zoom; manual sets the value (Enter) or changes "
-        "it by ±1000.\n\n"
+        "it by ±50.\n\n"
         "Palette, files, photo and benchmark: palette from registry (default Fire); File menu "
         "to save PNG (Ctrl+S) and JSON zones; Recalculate + 1x1 scale (default, current view) / "
         "2x2 / 4x4 / 8x8: the selection recalculates immediately and stays active; NxN "
         "recalculates at N times per side with antialiasing. Benchmark runs the standardized "
         "8 s test (Standard), or 3 x 8 s runs keeping the best (Expert).",
-        "Navigation : molette pour zoomer au curseur (x1.25 / x0.8), clic pour zoom x2 au curseur, "
-        "clic droit (deux doigts) pour zoom x0.5, glisser pour déplacer, touches + / - pour zoom "
-        "x2 / x0.5 au centre (toujours actives, sauf en saisie), r pour réinitialiser.\n\n"
-        "Moteur et précision : barre Moteur (CPU / CUDA / Metal / Vulkan) et Précision (f32 / f64) ; "
+        "Navigation : molette pour zoomer au curseur (x0.7 / x1.43), clic pour zoom x2 au curseur, "
+        "clic droit (deux doigts) pour zoom x0.5, glisser pour déplacer, touches + / - pour "
+        "changer les itérations par 50 (sauf en saisie), r pour réinitialiser.\n\n"
+        "Moteur et précision : barre Moteur (CPU / CUDA / Metal / Vulkan) et Précision (32 / 64) ; "
         "les backends indisponibles restent grisés. Avec plusieurs GPU, le menu GPU choisit "
         "l'appareil, ou Les deux pour partager le rendu sur 2 cartes CUDA (ratio auto-calibré ; "
         "le benchmark reste sur la carte choisie). CUDA exige pilote NVIDIA + runtime ; Vulkan "
         "fonctionne directement.\n\n"
-        "Itérations : Auto calcule mi depuis le zoom ; en manuel, valeur (Entrée) ou ±1000.\n\n"
+        "Itérations : Auto calcule mi depuis le zoom ; en manuel, valeur (Entrée) ou ±50.\n\n"
         "Palette, fichiers, photo et benchmark : palette du registre (défaut Fire) ; menu Fichier "
         "pour PNG (Ctrl+S) et zones JSON ; Recalculer + échelle 1x1 (défaut) / 2x2 / 4x4 / 8x8. "
         "Benchmark : test standardisé de 8 s (Standard), ou 3 x 8 s en gardant le meilleur (Expert).",
-        "Navigazione: rotella per zoomare al cursore (x1.25 / x0.8), "
+        "Navigazione: rotella per zoomare al cursore (x0.7 / x1.43), "
         "click per zoom x2 al cursore, click destro (due dita sul trackpad) "
         "per zoom x0.5 al cursore, trascinamento per spostare la vista, "
-        "tasti + / - per zoom x2 / x0.5 al centro (funzionano sempre, "
-        "tranne mentre si scrive nelle caselle), r per il reset.\n\n"
+        "tasti + / - per variare le iterazioni di 50 "
+        "(tranne mentre si scrive), r per il reset.\n\n"
         "Motore e precisione: toolbar Motore (CPU / CUDA / Metal / Vulkan) "
-        "e Precisione (f32 / f64); i backend non disponibili restano grigi. "
+        "e Precisione (32 / 64); i backend non disponibili restano grigi. "
         "Con piu' GPU, il dropdown GPU sceglie device/adapter del motore, "
         "o Entrambe per spartire il render sulle 2 CUDA (rapporto "
         "auto-calibrato; il benchmark resta sulla singola selezionata). "
         "CUDA richiede driver NVIDIA + runtime; Vulkan funziona out-of-the-box.\n\n"
         "Iterazioni: Auto calcola mi dallo zoom; in manuale si imposta il "
-        "valore (Invio) o lo si cambia di ±1000.\n\n"
+        "valore (Invio) o lo si cambia di ±50.\n\n"
         "Palette, file, foto e benchmark: palette dal registro (default fuoco); "
         "menu File per salvare PNG (Ctrl+S) e zone JSON; Ricalcola + scala "
         "1x1 (default, vista corrente) / 2x2 / 4x4 / 8x8: la selezione "
@@ -209,27 +212,27 @@ STRINGS = {
         "antialiasing. Benchmark esegue "
         "il test standardizzato di 8 s (Standard), "
         "oppure 3 prove da 8 s di cui vale la migliore (Esperta).",
-        "Navigation: Rad zum Zoomen am Cursor (x1.25 / x0.8), Klick für 2x-Zoom am Cursor, "
+        "Navigation: Rad zum Zoomen am Cursor (x0.7 / x1.43), Klick für 2x-Zoom am Cursor, "
         "Rechtsklick (zwei Finger) für 0.5x-Zoom, Ziehen zum Schwenken, Tasten + / - für "
-        "2x / 0.5x-Zoom in der Mitte (immer aktiv, außer bei Eingabe), r zum Zurücksetzen.\n\n"
+        "Iterationen ±50 (außer bei Eingabe), r zum Zurücksetzen.\n\n"
         "Engine und Präzision: Engine-Leiste (CPU / CUDA / Metal / Vulkan) und Präzision "
-        "(f32 / f64); unverfügbare Backends bleiben grau. Bei mehreren GPUs wählt das GPU-Menü "
+        "(32 / 64); unverfügbare Backends bleiben grau. Bei mehreren GPUs wählt das GPU-Menü "
         "das Gerät, oder Beide für Split-Rendering auf 2 CUDA-Karten (auto-kalibriertes "
         "Verhältnis; der Benchmark bleibt auf der gewählten Karte). CUDA braucht NVIDIA-Treiber "
         "+ Runtime; Vulkan funktioniert direkt.\n\n"
-        "Iterationen: Auto berechnet mi aus dem Zoom; manuell per Wert (Enter) oder ±1000.\n\n"
+        "Iterationen: Auto berechnet mi aus dem Zoom; manuell per Wert (Enter) oder ±50.\n\n"
         "Palette, Dateien, Foto und Benchmark: Palette aus Registry (Standard Fire); Menü Datei "
         "für PNG (Strg+S) und JSON-Zonen; Neu berechnen + 1x1 (Standard) / 2x2 / 4x4 / 8x8. "
         "Benchmark: standardisierter 8-s-Test (Standard) oder 3 x 8 s mit Bestwert (Experte).",
-        "Navegación: rueda para zoom en el cursor (x1.25 / x0.8), clic para zoom 2x en el cursor, "
-        "clic derecho (dos dedos) para zoom 0.5x, arrastrar para desplazar, teclas + / - para zoom "
-        "2x / 0.5x en el centro (siempre activas, salvo escribiendo), r para restablecer.\n\n"
-        "Motor y precisión: barra Motor (CPU / CUDA / Metal / Vulkan) y Precisión (f32 / f64); "
+        "Navegación: rueda para zoom en el cursor (x0.7 / x1.43), clic para zoom 2x en el cursor, "
+        "clic derecho (dos dedos) para zoom 0.5x, arrastrar para desplazar, teclas + / - para "
+        "cambiar las iteraciones en 50 (salvo escribiendo), r para restablecer.\n\n"
+        "Motor y precisión: barra Motor (CPU / CUDA / Metal / Vulkan) y Precisión (32 / 64); "
         "los backends no disponibles quedan grises. Con varias GPU, el menú GPU elige el "
         "dispositivo, o Ambas para repartir el render en 2 CUDA (proporción auto-calibrada; "
         "la prueba queda en la seleccionada). CUDA exige driver NVIDIA + runtime; Vulkan "
         "funciona directamente.\n\n"
-        "Iteraciones: Auto calcula mi desde el zoom; manual con valor (Enter) o ±1000.\n\n"
+        "Iteraciones: Auto calcula mi desde el zoom; manual con valor (Enter) o ±50.\n\n"
         "Paleta, archivos, foto y prueba: paleta del registro (defecto Fire); menú Archivo para "
         "PNG (Ctrl+S) y zonas JSON; Recalcular + escala 1x1 (defecto) / 2x2 / 4x4 / 8x8. "
         "Prueba: test estandarizado de 8 s (Estándar) o 3 x 8 s quedándose con la mejor (Experta)."),
@@ -310,6 +313,16 @@ STRINGS = {
                     "Confronto coi riferimenti storici (rendering/s):",
                     "Vergleich mit Referenzwerten (Renderings/s):",
                     "Comparación con referencias históricas (renderizados/s):"),
+    "b.thisrun": _e("this run", "cette session", "questa run",
+                    "diese Messung", "esta prueba"),
+    "b.renderlimit": _e("Single rendering over %d s (GPU/CPU hung?)",
+                        "Rendu unique > %d s (GPU/CPU bloqué ?)",
+                        "Rendering singolo oltre %d s (GPU/CPU bloccata?)",
+                        "Einzelrender über %d s (GPU/CPU hängt?)",
+                        "Renderizado único > %d s (¿GPU/CPU bloqueada?)"),
+    "b.norender": _e("No rendering completed", "Aucun rendu terminé",
+                     "Nessun rendering completato", "Kein Rendering abgeschlossen",
+                     "Ningún renderizado completado"),
     "b.failed": _e("BENCHMARK FAILED", "BENCHMARK ÉCHOUÉ", "BENCHMARK FALLITO",
                    "BENCHMARK FEHLGESCHLAGEN", "PRUEBA FALLIDA"),
     "b.cudabusy": _e("CUDA device busy or resetting: retry shortly or restart the app before relaunching.",
@@ -427,6 +440,11 @@ STRINGS = {
     "pal.desert": _e("Desert", "Désert", "Deserto", "Wüste", "Desierto"),
     "pal.forest": _e("Forest", "Forêt", "Foresta", "Wald", "Bosque"),
     # status bar tokens
+    "s.aspect": _e("Window resized to screen aspect.",
+                   "Fenêtre redimensionnée au format de l'écran.",
+                   "Finestra ridimensionata allo schermo.",
+                   "Fenster auf Bildschirmformat angepasst.",
+                   "Ventana ajustada a la pantalla."),
     "st.palette": _e("palette", "palette", "palette", "Palette", "paleta"),
     "st.render": _e("render", "rendu", "render", "Rendern", "render"),
     "st.single": _e(" · single-core: reason in {0} > {1}", " · single-core : motif dans {0} > {1}",
@@ -482,8 +500,8 @@ STRINGS = {
     "p.cancelled": _e("export cancelled", "export annulé", "esportazione annullata",
                       "Export abgebrochen", "exportación cancelada"),
     # file menu benchmark item (v7.6.0 menu parity with windows-c File menu)
-    "m.benchmark": _e("Benchmark... (Ctrl+B)", "Benchmark... (Ctrl+B)", "Benchmark... (Ctrl+B)",
-                      "Benchmark... (Strg+B)", "Benchmark... (Ctrl+B)"),
+    "m.benchmark": _e("Benchmark...", "Benchmark...", "Benchmark...",
+                      "Benchmark...", "Benchmark..."),
     # status hint (v7.6.0 SPEC §5.2 parity) + control tooltips (Tk has no
     # native tooltips; menu items cannot carry them — recorded deviation)
     "m.hint": _e("Left/Right click: zoom | Wheel: zoom | Drag/arrows: pan | R: reset | S: save",
@@ -491,6 +509,11 @@ STRINGS = {
                  "Click sinistro/destro: zoom | Rotella: zoom | Trascina/frecce: pan | R: reset | S: salva",
                  "Links-/Rechtsklick: Zoom | Rad: Zoom | Ziehen/Pfeile: Schwenken | R: Reset | S: Speichern",
                  "Clic izq/der: zoom | Rueda: zoom | Arrastrar/flechas: desplazar | R: restablecer | S: guardar"),
+    "t.home": _e("Back to set with RealTime animation (Ctrl+Shift+R)",
+                 "Retour à l'ensemble avec animation temps réel (Ctrl+Maj+R)",
+                 "Torna all'insieme con animazione RealTime (Ctrl+Shift+R)",
+                 "Zurück zur Menge mit Echtzeit-Animation (Ctrl+Umschalt+R)",
+                 "Volver al conjunto con animación en tiempo real (Ctrl+Mayús+R)"),
     "t.reset": _e("Restore the initial set view (R key)",
                   "Restaurer la vue initiale (touche R)",
                   "Ripristina la vista iniziale (tasto R)",

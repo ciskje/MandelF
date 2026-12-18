@@ -7,7 +7,7 @@ import SwiftUI
 struct ExportSheet: View {
     @ObservedObject var model: ViewerModel
     @Environment(\.dismiss) private var dismiss
-    @State private var preset = 3
+    @State private var preset = 0 // Generate→Screenshot opens at Screen Proportions (§6.2)
     @State private var customW = "3840"
     @State private var customH = "2160"
     @State private var seedingCustom = false
@@ -75,6 +75,10 @@ struct ExportSheet: View {
             Picker(L10n.tr("ex.precision"), selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
+            Text(String(format: L10n.tr("ex.info"), model.engineLabel(),
+                      model.julia ? String(format: L10n.tr("st.julia"), model.jcx, model.jcy) : "Mandelbrot",
+                      Palette.names[model.palette], model.effIter))
+                .font(.caption).foregroundStyle(.secondary)
             if let (w, h) = size {
                 Text(String(format: L10n.tr("ex.samples"),
                             w, h, Double(w * h) / 1e6, aa,
@@ -93,7 +97,7 @@ struct ExportSheet: View {
         }
         .padding()
         .frame(width: 420)
-        .onAppear { seedCustomFields() }
+        .onAppear { seedCustomFields(); useDouble = model.useDouble }
     }
 
     /// Prefill the custom boxes from the remembered size (settings),
@@ -206,6 +210,9 @@ struct VideoSheet: View {
                 Text(L10n.tr("ex.asview")).tag(0); Text("1x").tag(1)
                 Text("2x").tag(2); Text("4x").tag(3); Text("8x").tag(4)
             }.pickerStyle(.segmented)
+            Picker(L10n.tr("ex.precision"), selection: $useDouble) {
+                Text("32").tag(false); Text("64").tag(true)
+            }.pickerStyle(.segmented)
             if !progress.isEmpty { Text(progress).font(.caption) }
             if let keptDir {
                 Button(L10n.tr("vi.keep")) {
@@ -223,6 +230,7 @@ struct VideoSheet: View {
         }
         .padding()
         .frame(width: 400)
+        .onAppear { useDouble = model.useDouble }
     }
 
     private func start() {
@@ -265,7 +273,8 @@ struct VideoSheet: View {
                 let p = RenderParams(width: w, height: h, centerX: f.centerX,
                                      centerY: f.centerY, scale: f.scale,
                                      maxIter: f.maxIter, palette: pal, aa: k,
-                                     useDouble: dbl)
+                                     useDouble: dbl, julia: z.julia,
+                                     jcx: z.jcx, jcy: z.jcy)
                 let (fr, _) = ViewerModel.renderOn(eng, p)
                 if let px = fr {
                     let url = dir.appendingPathComponent(String(format: "f%04d.png", i))
@@ -318,7 +327,7 @@ struct BenchmarkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(format: L10n.tr("be.info"), model.engineSel == .gpu
-                ? L10n.tr("m.gpu") + " 32-bit"
+                ? L10n.tr("m.gpu") + " " + (model.useDouble ? "64-bit" : "32-bit")
                 : L10n.tr("m.cpu") + " " + (model.useDouble ? "64-bit" : "32-bit")))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
@@ -509,7 +518,7 @@ struct LogSheet: View {
         }
         s += "\n" + L10n.tr("lg.gpusel") + "\ndevice=" +
             (model.gpuChoice.isEmpty ? L10n.tr("tb.autochoice") : model.gpuChoice) + " " +
-            "precision=\(model.engineSel == .gpu ? "32" : (model.useDouble ? "64" : "32"))\n\n"
+            "precision=\(model.useDouble ? "64" : "32")\n\n"
         let cur = Store.load()
         s += L10n.tr("lg.saved") + "\nengine=\(cur.engine) palette=\(cur.palette) " +
             "aa=\(cur.aaIndex) iter=\(cur.maxIter)\(cur.iterAuto ? " (\(L10n.tr("st.auto")))" : "") " +

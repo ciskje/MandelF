@@ -179,7 +179,9 @@ struct ContentView: View {
 
     private var toolbarRow0: some View {
         HStack(spacing: 8) {
-            Button(L10n.tr("tb.home")) { model.backToSet() }
+            Button(L10n.tr("tb.home")) {
+                if model.backToSetRunning { model.cancelBackToSet() } else { model.backToSet() }
+            }
                 .help(L10n.tr("tip.home"))
             Button(L10n.tr("tb.reset")) {
                 model.reset()
@@ -191,6 +193,7 @@ struct ContentView: View {
             Text(L10n.tr("tb.iter"))
             TextField("", value: $model.maxIterManual, format: .number)
                 .frame(width: 70)
+                .disabled(model.iterAuto)
                 .help(L10n.tr("tip.iter"))
                 .onSubmit {
                     model.maxIterManual = Spec.clampIter(model.maxIterManual)
@@ -243,18 +246,6 @@ struct ContentView: View {
             .frame(width: 130)
             .help(L10n.tr("tip.engine"))
             .onChange(of: model.engineSel) { model.selectEngine(model.engineSel) }
-            if model.engineSel == .gpu {
-                Text(L10n.tr("tb.gpulabel"))
-                Picker("", selection: $model.gpuChoice) {
-                    Text(L10n.tr("tb.autochoice")).tag("")
-                    ForEach(MetalEngine.adapterNames(), id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-                .frame(width: 200)
-                .help(L10n.tr("tip.gpu"))
-                .onChange(of: model.gpuChoice) { model.selectDevice(model.gpuChoice) }
-            }
             Text(L10n.tr("tb.precision"))
             Picker("", selection: $model.useDouble) {
                 Text("32").tag(false)
@@ -266,6 +257,18 @@ struct ContentView: View {
             .onChange(of: model.useDouble) {
                 model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                     preview: false)
+            }
+            if model.engineSel == .gpu {
+                Text(L10n.tr("tb.gpulabel"))
+                Picker("", selection: $model.gpuChoice) {
+                    Text(L10n.tr("tb.autochoice")).tag("")
+                    ForEach(MetalEngine.adapterNames(), id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .frame(width: 200)
+                .help(L10n.tr("tip.gpu"))
+                .onChange(of: model.gpuChoice) { model.selectDevice(model.gpuChoice) }
             }
             if model.julia {
                 Text(String(format: L10n.tr("st.julia"), model.jcx, model.jcy))

@@ -1,5 +1,18 @@
 # CHANGELOG — macos-swift
 
+## v7.11.2
+
+- UI parity alignment (root AGENTS §1.6): toolbar row 1 order now
+  Engine → Precision → GPU; Home button stops a running back-to-set;
+  iterations field disabled in Auto; Generate→Screenshot opens at
+  Screen Proportions (preset 0); export sheet gains the
+  engine/mode/palette/iterations info line and syncs precision from
+  the main window; zoom-video sheet gains the precision picker and
+  forwards Julia state; benchmark/log GPU precision texts fixed (were
+  hardcoded 32-bit after DS); About lists the real ⌘[ / ⌘] history
+  shortcuts; missing `st.favinside` translation added.
+- Verified: swift build + SelfCheck.
+
 ## v7.11.1
 
 - GPU 64-bit on Apple Silicon via double-single (DS) emulation in Metal:

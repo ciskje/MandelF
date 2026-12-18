@@ -62,6 +62,14 @@ the tables headlessly (key count × 5 langs, fallback, locale mapping).
   submenus (same behavior: files stay inside `zone/`, case-insensitive
   order); worker/terminal/log-dump lines stay English (diagnostic surface,
   like the CLI).
+- UI parity audit 2026-12-18 (root AGENTS §1.6): further known gaps
+  tracked in root TODO.md — no tooltips anywhere; no Zoom Video dialog
+  (fixed 120f/30fps/view-AA via zenity picker); Log via zenity
+  text-info (no LogForm window, missing Engine/GPU/settings sections);
+  About is an in-window overlay without the SPEC command list; Export
+  AA dropdown lacks 2x (has 16x) and has no precision radios; window
+  title carries the build and flips format after first render; several
+  hardcoded English titles/fragments outside the log exemption above.
 
 ## Persistence
 

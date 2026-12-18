@@ -16,7 +16,7 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 
 ## Versioning
 
-- `7.11.1` (lockstep, see root AGENTS.md). Single source:
+- `7.11.2` (lockstep, see root AGENTS.md). Single source:
   `source/MandelCore/AppVersion.swift`.
 - Tag `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg` (build
   stamped inside the app; `.app` bundle + Applications symlink, ad-hoc
@@ -42,6 +42,17 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 - CLI: `--diag-gpu` / `--bench-gpu` work headless; `--bench-cpu` unchanged.
 - Measured (MacBookAir M1): CPU double 0.3 Mpixel/s, GPU float 9.3 Mpixel/s
   (pipelined 16 in-flight; chaotic-zone kernel is divergence-bound).
+- Deviations: UI parity audit 2026-12-18 (root AGENTS §1.6) — fixed in
+  7.11.2: toolbar row order (Engine → Precision → GPU), Home stops a
+  running animation, iterations disabled in Auto, Generate→Screenshot
+  preset, export info line + precision sync, zoom precision picker +
+  Julia forwarding, stale DS texts, `st.favinside` key. Remaining gaps:
+  segmented pickers instead of radios/dropdowns in sheets; iterations
+  is a plain field (no stepper); GPU segment stays enabled after a
+  failed init; extra Julia `c=` caption in the toolbar; no alert
+  dialogs anywhere (errors are status text); keyboard shortcuts are
+  view-local (focus-dependent); About omits some commands (⌘⇧S, ⌘T,
+  frame, Julia-click, Esc, F1). Alignment tracked in root TODO.md.
 - Deviations: window bounds not restored (SwiftUI default 1152x720);
   benchmark chart shows session runs only (SPEC examples are other
   machines' values); no busy cursor (status text shows progress instead);

@@ -13,6 +13,18 @@ Struttura in ordine di costruzione (§1→§12): stack → matematica → palett
 backend → implementazione (§6.1–§6.4) → pipeline → UI → file → benchmark →
 build → gotchas (§12.1–§12.6).
 
+**Parità UI tra env (root `AGENTS.md` §1.6, vincolante):** tutte le
+versioni (windows-c, windows-python, macos-swift, macos-python, linux-c)
+devono avere la stessa UI visibile: stesse finestre/dialoghi, stessi
+controlli nello stesso ordine con stessi pulsanti, label, tooltip,
+default e regole di abilitazione, stessi menu/scorciatoie (mappate alla
+piattaforma), stessi formati di stato/risultato e stesse traduzioni
+EFIGS in 5 lingue. Le dimensioni possono seguire chrome/font di
+piattaforma, l'inventario dei controlli e i testi no. Deviazioni
+ammesse solo se forzate dalla piattaforma e registrate negli `AGENTS.md`
+di env (qui: §6/deviazioni documentate). Un controllo mancante,
+extra o rinominato è un bug verso la SPEC.
+
 ## 1. Stack e architettura
 - Pacchetto Python 3.14 `mandelbrot/` + shim `mandel.py`: GUI `tkinter`,
   rendering su 1 di 4 backend selezionabili — CPU (numpy/Numba), CUDA (CuPy
@@ -135,13 +147,20 @@ da qui. Default `fuoco`. Stops a t = 0, .25, .5, .75, 1 (valori 0-255):
   high-performance); cambio via `VulkanBackend.select_adapter()` (ricrea
   risorse device-bound sotto lock); warmup 64x64 in background sul nuovo
   device/adapter se il motore è attivo.
-- Precisione = settaggio globale unico (default f32). Bottone f64 dinamico
+- Precisione = settaggio globale unico (default f64 dal v7.11.4, parità
+  SPEC §5.2; motore di default CPU). Bottone f64 dinamico
   (`_sync_precision_buttons`, chiamato in `_build_toolbar`/`set_backend`/`reset`;
   `load_config` passa da `_select_backend`/`_select_precision` + sync):
   abilitato solo se il backend corrente supporta f64; passando a backend
   f32-only con f64 attiva si torna a f32; `set_prec` rifiuta f64 non
   supportata. La precisione è applicata dopo il motore al load (vincolo
   d'ordine).
+- Allineamento parità UI (v7.11.4, audit 2026-12-18): pulsante Home in
+  toolbar, voce View→Match screen aspect (Ctrl+T), acceleratori menu e
+  binding Alt+Left/Right, Ctrl+D, Ctrl+Shift+S/E/V/R (Ctrl+S = Save
+  zone); default CPU/f64/Auto off (MI manuale 256); reset = sola vista
+  iniziale (+c Julia); titolo e status finale in formato SPEC §5.1/§5.4;
+  cursore a croce sul canvas; log a sezioni Engine/GPU/selezione/settings.
 - Nota misurata: f32 non accelera il loop di escape (latency-bound); guadagno
   solo sui passi memory-bound (geometria/prefiltro/coloring): 1.6–1.7x
   esterno, 1.07x deep-zoom.
