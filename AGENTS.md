@@ -117,13 +117,10 @@ intents the code does not have).
   build-only changes never bump alone; they ride along with the next
   feature bump.
 - Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.4` on
-  generic-python, `7.11.0.1` on macos-swift (a lagging env's release waits,
+  generic-python, `7.11.2.6` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
-  macos-swift source is 7.11.2 and macos-python shares the generic-python
-  source (7.11.4) with the Metal DS 64-bit emulation and the 2026-12-18
-  UI-parity alignment; verified locally on this Mac with release pending
-  (latest published macos-python release is `7.11.2.2`, tag
-  `macos-python-v7.11.2.2`, build 2).
+  macos-python shares the generic-python source (7.11.4), released as
+  `7.11.4.5` on macos-python (tag `macos-python-v7.11.4.5`, build 5).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
