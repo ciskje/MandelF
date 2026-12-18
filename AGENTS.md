@@ -116,11 +116,13 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.2` on
+- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.3` on
   generic-python, `7.11.0.1` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
-  macos-python shares the generic-python source (7.11.2), released as
-  `7.11.2.2` on macos-python (tag `macos-python-v7.11.2.2`, build 2).
+  macos-swift source is 7.11.1 and macos-python shares the generic-python
+  source (7.11.3) with the Metal DS 64-bit emulation; both are built and
+  verified locally on this Mac with release pending (latest published
+  macos-python release is `7.11.2.2`, tag `macos-python-v7.11.2.2`, build 2).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
@@ -507,6 +509,13 @@ The GPU float render path may also run the same test in float.
   Mandelbrot and Julia) and is less precise at deep zoom by user choice.
   (A GPU implementation that only supports float may expose 64-bit as
   unavailable, but the contract above still applies to the 32-bit path.)
+  Where the GPU API has no FP64 (Metal on Apple Silicon), the 64-bit
+  variant may instead be a **double-single emulation**: hi/lo float pairs
+  with Dekker/Knuth error-free transformations compiled with safe math
+  (fast-math reassociation/FMA contraction destroys the error terms),
+  ≈48-bit mantissa; engine labels still read double, and the
+  `[beyond float!]` marker below applies only when the GPU is actually
+  rendering in float.
 - `WantsDouble(scale) = scale < 1e-3`: when true and the GPU engine is in
   use, the main-window status bar appends ` [beyond float!]` — float
   precision is insufficient and CPU/GPU double is recommended.

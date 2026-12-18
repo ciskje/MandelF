@@ -270,7 +270,7 @@ class MandelbrotApp:
         self.f64_btn.pack(side="left", padx=2, pady=3)
         self._tip(self.f64_btn, "t.prec")
         # v5.4.0: la disponibilita' di f64 dipende dallo slot GPU corrente
-        # (Metal e' f32-only; CUDA senza kernel f64). Stato dinamico: si
+        # (Metal fa f64 via DS; CUDA senza kernel f64 no). Stato dinamico: si
         # aggiorna a ogni cambio di motore (vedi _sync_precision_buttons).
         self._sync_precision_buttons()
         # v5.9.0/v5.9.2: dropdown scelta GPU: contenuto per motore attivo
@@ -1044,7 +1044,7 @@ class MandelbrotApp:
 
     def _sync_precision_buttons(self):
         # v5.4.0: la disponibilita' di f64 dipende dallo slot GPU corrente:
-        # Metal e' f32-only, CUDA senza kernel f64 non fa f64. Con CPU f32/f64
+        # Metal fa f64 via DS, CUDA senza kernel f64 non fa f64. Con CPU f32/f64
         # sono sempre selezionabili. Se la precisione corrente non e' piu'
         # disponibile si torna a f32; il bottone selezionato riflette S._PREC.
         f64_ok = (S._ACTIVE == "cpu") or _gpu_supports_f64()

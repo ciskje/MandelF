@@ -262,10 +262,8 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .frame(width: 90)
-            .disabled(model.engineSel == .gpu) // GPU backend is 32-bit only on this platform
-            .help(L10n.tr(model.engineSel == .gpu ? "tip.precgpu" : "tip.prec"))
+            .help(L10n.tr("tip.prec"))
             .onChange(of: model.useDouble) {
-                if model.engineSel == .gpu { model.useDouble = false }
                 model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
                                     preview: false)
             }

@@ -164,7 +164,6 @@ public enum EngineSel: Hashable {
             if eng.tryInitialize(deviceName: gpuChoice.isEmpty ? nil : gpuChoice) {
                 metal = eng
                 engineSel = .gpu
-                useDouble = false // float-only GPU (§2.6, §4)
                 status = String(format: L10n.tr("st.gpuready"),
                                           eng.deviceShortName)
             } else {
@@ -222,6 +221,7 @@ public enum EngineSel: Hashable {
 
     func engineLabel() -> String {
         if engineSel == .gpu, let m = metal {
+            if useDouble { return L10n.tr("m.gpu") + "-double \(m.deviceShortName)" }
             return L10n.tr("m.gpu") + "-float \(m.deviceShortName)"
                 + (MetalEngine.wantsDouble(scale: scale) ? " " + L10n.tr("st.beyond") : "")
         }

@@ -75,7 +75,6 @@ struct ExportSheet: View {
             Picker(L10n.tr("ex.precision"), selection: $useDouble) {
                 Text("32").tag(false); Text("64").tag(true)
             }.pickerStyle(.segmented)
-            .disabled(model.engineSel == .gpu) // GPU backend is 32-bit only
             if let (w, h) = size {
                 Text(String(format: L10n.tr("ex.samples"),
                             w, h, Double(w * h) / 1e6, aa,
@@ -117,7 +116,7 @@ struct ExportSheet: View {
         progress = base
         let z = model.zone()
         let pal = model.palette, k = aa, it = model.effIter
-        let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
+        let dbl = useDouble
         let eng = model.activeMetal()
         let flag = cancel
         flag.value = false
@@ -237,7 +236,7 @@ struct VideoSheet: View {
         let k = aaSel == 0 ? model.aa : 1 << (aaSel - 1)
         let z = model.zone()
         let pal = model.palette
-        let dbl = model.engineSel == .gpu ? false : useDouble // GPU is float-only
+        let dbl = useDouble
         let eng = model.activeMetal()
         let hasFfmpeg = Video.findFFmpeg() != nil
         var outURL: URL?
@@ -421,7 +420,7 @@ struct BenchmarkSheet: View {
         let p = RenderParams(width: 320, height: 180,
                              centerX: Benchmark.centerX, centerY: Benchmark.centerY,
                              scale: Benchmark.scale, maxIter: Benchmark.maxIter,
-                             palette: 0, aa: 1, useDouble: eng == nil)
+                             palette: 0, aa: 1, useDouble: model.useDouble)
         if let px = (eng != nil ? eng?.render(p) : Fractal.render(p)),
            let cg = Png.cgImage(rgba: px, width: 320, height: 180) {
             preview = NSImage(cgImage: cg, size: NSSize(width: 320, height: 180))
@@ -445,7 +444,7 @@ struct BenchmarkSheet: View {
         }
         Task.detached(priority: .userInitiated) {
             let out: (frames: Int, seconds: Double)? = if let eng {
-                eng.bench(maxIter: Benchmark.maxIter, tick: report, isCancelled: { flag.value })
+                eng.bench(maxIter: Benchmark.maxIter, useDouble: dbl, tick: report, isCancelled: { flag.value })
                     .map { ($0.frames, $0.seconds) }
             } else {
                 Benchmark.run(useDouble: dbl, tick: report).map { ($0.frames, $0.seconds) }
@@ -479,7 +478,7 @@ struct BenchmarkSheet: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let isGPU = model.engineSel == .gpu
         let dev = isGPU ? (model.metal?.deviceShortName ?? "GPU") : Diagnostics.cpuName()
-        let prec = isGPU ? "32-bit" : (model.useDouble ? "64-bit" : "32-bit")
+        let prec = model.useDouble ? "64-bit" : "32-bit"
         for (i, run) in runs.enumerated() {
             let mpix = Double(run.frames * Benchmark.samples) / run.seconds / 1e6
             try? Benchmark.csvAppend(to: url, engine: isGPU ? "GPU" : "CPU",

@@ -1,5 +1,16 @@
 # CHANGELOG — macos-swift
 
+## v7.11.1
+
+- GPU 64-bit on Apple Silicon via double-single (DS) emulation in Metal:
+  hi/lo float pairs with Dekker/Knuth error-free transformations, compiled
+  with safe math (fast-math destroys the error terms; probed exact lo).
+  The precision picker is now enabled for the GPU engine; the status
+  reads GPU-double and `[beyond float!]` only shows in float mode.
+  Measured on M1 at the standard workload: DS 1.42 MPixel/s vs CPU double
+  0.67 (scalar+early-out) / 0.3 (SIMD4 bench).
+- Verified: build 0 warnings, SelfCheck 51/51 (incl. DS vs CPU double).
+
 ## v7.11.0
 
 - Catch-up to windows-c 7.11.0: export sheet always shows editable W×H

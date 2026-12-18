@@ -110,7 +110,7 @@ da qui. Default `fuoco`. Stops a t = 0, .25, .5, .75, 1 (valori 0-255):
 |---|---|---|
 | cpu | sì | sì, sempre (anche fallback numpy, senza check Numba) |
 | cuda | sì | sì, solo se il kernel f64 compila (`_KERNEL_F64 is not None`) |
-| metal | sì | mai (f32-only) |
+| metal | sì | sì via DS (double-single) se il kernel DS compila (`_METAL_DS_OK`) |
 | vulkan | sì | mai (f32-only) |
 
 - GPU multipla: dropdown `GPU:` nella 2a riga toolbar, contenuto per motore
@@ -194,7 +194,7 @@ Sotto solo scarti + gotcha API.
 - Warmup all'avvio in daemon: render 64x64 f32 (+ f64 se supportata) → context,
   module load e prime allocazioni fuori dal primo render.
 
-### 6.3 Metal (pyobjc, f32-only)
+### 6.3 Metal (pyobjc, f32 + DS)
 - Kernel MSL `mandel`, threadgroup 16x16 (256, sotto max 1024 di M1),
   grid `(ceil(w/16), ceil(h/16))`.
 - Parametri `(cx,cy,half,w,h,mi,pal)` in uno `struct` via `[[buffer(1)]]`
@@ -202,6 +202,11 @@ Sotto solo scarti + gotcha API.
 - H2D/D2H: `buf.contents().as_buffer(N)` (memoryview C-level, circa 0.01 ms;
   la varlist non è bytes-like).
 - Deterministico (2 run bit-identici). Misurato 12–30x la CPU su M1.
+- Kernel `mandelDS` (v7.11.3): 64-bit emulato double-single (Apple Silicon
+  senza FP64) — coppie hi/lo con termini d'errore di Dekker, libreria
+  compilata con fast-math disattivata (`setFastMathEnabled_(False)`, senza
+  i termini `lo` collassano a 0); parametri DS via `[[buffer(1)]]` separato.
+  Disponibilità: `S._METAL_DS_OK` (pipeline compilata) → `_gpu_supports_f64`.
 - Gotcha: `fmin/fmax/pow/sqrt/log2/log` (senza `f`); `half` è tipo riservato →
   campo `hs`; puntatori con address space esplicito (`device`/`constant`);
    `setBuffer:offset:atIndex:` = `(buffer, offset, index)` → `(pbuf, 0, 1)`;

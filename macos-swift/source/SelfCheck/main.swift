@@ -165,5 +165,21 @@ if let gpu {
     let frac = Double(diff) / Double(64 * 48)
     check(frac < 0.02, "GPU near-identical to CPU float (\(diff) px)")
 }
+// DS (64-bit emulation): render must succeed and match CPU double closely.
+var gpDS = gp
+gpDS.useDouble = true
+let cpuD = Fractal.render(gpDS)!
+let gpuDS = eng.render(gpDS)
+check(gpuDS != nil && gpuDS!.count == cpuD.count, "GPU DS render ok")
+if let gpuDS {
+    var diff = 0
+    for i in stride(from: 0, to: gpuDS.count, by: 4) {
+        if abs(Int(gpuDS[i]) - Int(cpuD[i])) > 1
+            || abs(Int(gpuDS[i + 1]) - Int(cpuD[i + 1])) > 1
+            || abs(Int(gpuDS[i + 2]) - Int(cpuD[i + 2])) > 1 { diff += 1 }
+    }
+    let frac = Double(diff) / Double(64 * 48)
+    check(frac < 0.02, "GPU DS near-identical to CPU double (\(diff) px)")
+}
 
 print("SelfCheck passed")

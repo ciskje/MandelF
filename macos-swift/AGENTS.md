@@ -16,7 +16,7 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 
 ## Versioning
 
-- `7.11.0` (lockstep, see root AGENTS.md). Single source:
+- `7.11.1` (lockstep, see root AGENTS.md). Single source:
   `source/MandelCore/AppVersion.swift`.
 - Tag `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg` (build
   stamped inside the app; `.app` bundle + Applications symlink, ad-hoc
@@ -34,7 +34,9 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
   about, CLI subset.
 - Metal GPU engine (§4.1): float render + float bench MSL, 88-byte params,
   LUT texture (linear), 32xN autotune with 1.5% margin, single gate,
-  CPU fallback. No FP64 on Apple Silicon: GPU mode forces 32-bit.
+  CPU fallback. No FP64 on Apple Silicon: the 64-bit GPU variant is a
+  double-single (DS) emulation compiled with safe math (§2.6); ~48-bit
+  mantissa, measured 1.42 MPixel/s at the standard workload on M1.
 - UI: engine row CPU/GPU + device combo (Auto + adapters), GPU status
   (+ `[beyond float!]`), benchmark/export/video run on the active engine.
 - CLI: `--diag-gpu` / `--bench-gpu` work headless; `--bench-cpu` unchanged.

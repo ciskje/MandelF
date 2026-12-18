@@ -30,6 +30,8 @@ def _backend_fg():
     return BACKEND_FG.get(S._ACTIVE, "#1f6feb")
 
 def _gpu_supports_f64():
+    if S._ACTIVE == "metal":
+        return getattr(S, "_METAL_DS_OK", False)
     return S._ACTIVE == "cuda" and S._KERNEL_F64 is not None
 
 def set_prec(p):

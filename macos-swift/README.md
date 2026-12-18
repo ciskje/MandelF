@@ -2,7 +2,7 @@
 
 Native SwiftUI port of the Mandelbrot viewer: Swift 6, macOS 14+, Apple Silicon.
 Implements the shared contracts in `../AGENTS.md` (§1–§8): CPU engine
-(4 SIMD paths, LUT, SSAA, tiles, Julia), Metal GPU engine (float, §4.1),
+(4 SIMD paths, LUT, SSAA, tiles, Julia), Metal GPU engine (float + emulated double (DS), §4.1),
 history, zones/favorites, settings, export, benchmark+CSV, zoom video,
 back-to-set, log, about, headless CLI.
 

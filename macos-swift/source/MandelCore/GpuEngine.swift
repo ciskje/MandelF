@@ -63,6 +63,36 @@ public struct GpuViewParamsF {
     }
 }
 
+/// Double-single mirror for the DS kernels: each host Double field is
+/// split into (hi, lo) floats here; the MSL structs mirror this layout.
+public struct GpuViewParamsDS {
+    public var originXHi: Float; public var originXLo: Float
+    public var topYHi: Float; public var topYLo: Float
+    public var pixHi: Float; public var pixLo: Float
+    public var jcxHi: Float; public var jcxLo: Float
+    public var jcyHi: Float; public var jcyLo: Float
+    public var w: Int32; public var h: Int32; public var maxIter: Int32
+    public var supersample: Int32; public var juliaOn: Int32
+    public var fullW: Int32; public var fullH: Int32
+    public var offsetX: Int32; public var offsetY: Int32
+
+    public init(_ p: GpuViewParams) {
+        func split(_ x: Double) -> (Float, Float) {
+            let hi = Float(x); return (hi, Float(x - Double(hi)))
+        }
+        let fw = p.fullW == 0 ? p.w : p.fullW
+        let originX = p.centerX - Double(fw * p.supersample) * 0.5 * p.pixelSize
+        (originXHi, originXLo) = split(originX)
+        (topYHi, topYLo) = split(p.topY)
+        (pixHi, pixLo) = split(p.pixelSize)
+        (jcxHi, jcxLo) = split(p.jcx)
+        (jcyHi, jcyLo) = split(p.jcy)
+        w = p.w; h = p.h; maxIter = p.maxIter; supersample = p.supersample
+        juliaOn = p.juliaOn; fullW = p.fullW; fullH = p.fullH
+        offsetX = p.offsetX; offsetY = p.offsetY
+    }
+}
+
 let mslSource = """
 #include <metal_stdlib>
 using namespace metal;
@@ -145,13 +175,116 @@ kernel void mandelBenchF(device uint *counts [[buffer(1)]],
 }
 """
 
-/// SPEC §4.1 host interface over Metal. Float programs only: Apple Silicon
-/// has no FP64 in Metal, so 64-bit is exposed as unavailable (§2.6, §4).
+/// Double-single (hi/lo float pairs) programs: the 64-bit GPU variant on
+/// Metal, which has no FP64. MUST be compiled with safe math: fast-math
+/// reassociation/FMA contraction destroys the Dekker/Knuth error terms
+/// (probed on M1: lo collapses to 0 with fast math, exact without).
+let mslSourceDS = """
+#include <metal_stdlib>
+using namespace metal;
+struct DS { float hi; float lo; };
+struct ParamsDS {
+    DS OriginX; DS TopY; DS Pix; DS Jcx; DS Jcy;
+    int W; int H; int MaxIter; int Supersample; int JuliaOn;
+    int FullW; int FullH; int OffsetX; int OffsetY;
+};
+inline bool interiorBulbDS(float px, float py) {
+    float q = (px - 0.25f) * (px - 0.25f) + py * py;
+    if (q * (q + (px - 0.25f)) <= 0.25f * py * py) return true;
+    float dx = px + 1.0f;
+    return dx * dx + py * py <= 0.0625f;
+}
+DS quickNorm(float a, float b) { float s = a + b; float e = b - (s - a); return {s, e}; }
+DS twoSum(float a, float b) {
+    float s = a + b; float bb = s - a; float e = (a - (s - bb)) + (b - bb); return {s, e};
+}
+float twoProdErr(float a, float b, float p) {
+    const float C = 4097.0f;
+    float ca = C * a; float ahi = ca - (ca - a); float alo = a - ahi;
+    float cb = C * b; float bhi = cb - (cb - b); float blo = b - bhi;
+    return ((ahi * bhi - p) + ahi * blo + alo * bhi) + alo * blo;
+}
+DS dsAdd(DS a, DS b) { DS s = twoSum(a.hi, b.hi); float e = s.lo + (a.lo + b.lo); return quickNorm(s.hi, e); }
+DS dsMul(DS a, DS b) {
+    float p = a.hi * b.hi; float e = twoProdErr(a.hi, b.hi, p);
+    e += a.hi * b.lo; e += a.lo * b.hi; return quickNorm(p, e);
+}
+kernel void mandelRenderDS(texture2d<float, access::write> outTex [[texture(0)]],
+                           constant ParamsDS &P [[buffer(0)]],
+                           texture1d<float, access::sample> lutTex [[texture(1)]],
+                           sampler lutSmp [[sampler(0)]],
+                           uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= (uint)P.W || gid.y >= (uint)P.H) return;
+    int k = P.Supersample;
+    float invMax = 1.0f / (float)P.MaxIter;
+    uint r = 0, g = 0, b = 0;
+    for (int sy = 0; sy < k; sy++) for (int sx = 0; sx < k; sx++) {
+        int gbx = (P.OffsetX + (int)gid.x) * k + sx;
+        int gby = (P.OffsetY + (int)gid.y) * k + sy;
+        DS px = dsAdd(P.OriginX, dsMul({(float)gbx, 0.0f}, P.Pix));
+        DS py = dsAdd(P.TopY, dsMul({(float)gby, 0.0f}, P.Pix));
+        DS zx, zy, ccx, ccy;
+        if (P.JuliaOn != 0) { zx = px; zy = py; ccx = P.Jcx; ccy = P.Jcy; }
+        else { zx = {0.0f, 0.0f}; zy = {0.0f, 0.0f}; ccx = px; ccy = py; }
+        bool black = false;
+        if (P.JuliaOn == 0 && interiorBulbDS(px.hi, py.hi)) black = true;
+        else {
+            int iter = 0;
+            float mag = 0.0f;
+            DS zx2 = {0.0f, 0.0f}, zy2 = {0.0f, 0.0f};
+            while (iter < P.MaxIter) {
+                zx2 = dsMul(zx, zx); zy2 = dsMul(zy, zy);
+                mag = (zx2.hi + zx2.lo) + (zy2.hi + zy2.lo);
+                if (mag > 4.0f) break;
+                DS pr = dsMul(zx, zy);
+                DS nzy = dsAdd({pr.hi * 2.0f, pr.lo * 2.0f}, ccy);
+                DS nzx = dsAdd(dsAdd(zx2, {-zy2.hi, -zy2.lo}), ccx);
+                zx = nzx; zy = nzy; iter++;
+            }
+            if (iter < P.MaxIter) {
+                float mod = max(mag, 4.0f);
+                float smooth = (float)iter + 1.0f - log2(0.5f * log(mod));
+                float3 c = lutTex.sample(lutSmp, clamp(smooth * invMax, 0.0f, 1.0f)).rgb;
+                r += (uint)(c.r * 255.0f); g += (uint)(c.g * 255.0f); b += (uint)(c.b * 255.0f);
+            } else black = true;
+        }
+        (void)black;
+    }
+    uint n = (uint)(k * k);
+    outTex.write(float4((float)(r / n) / 255.0f, (float)(g / n) / 255.0f,
+                         (float)(b / n) / 255.0f, 1.0f), gid);
+}
+kernel void mandelBenchDS(device uint *counts [[buffer(1)]],
+                          constant ParamsDS &P [[buffer(0)]],
+                          uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= (uint)P.W || gid.y >= (uint)P.H) return;
+    DS cx = dsAdd(P.OriginX, dsMul({(float)gid.x, 0.0f}, P.Pix));
+    DS cy = dsAdd(P.TopY, dsMul({(float)gid.y, 0.0f}, P.Pix));
+    DS zx = {0.0f, 0.0f}, zy = {0.0f, 0.0f};
+    int iter = 0;
+    while (iter < P.MaxIter) {
+        DS zx2 = dsMul(zx, zx); DS zy2 = dsMul(zy, zy);
+        float mag = (zx2.hi + zx2.lo) + (zy2.hi + zy2.lo);
+        if (mag > 4.0f) break;
+        DS pr = dsMul(zx, zy);
+        DS nzy = dsAdd({pr.hi * 2.0f, pr.lo * 2.0f}, cy);
+        DS nzx = dsAdd(dsAdd(zx2, {-zy2.hi, -zy2.lo}), cx);
+        zx = nzx; zy = nzy; iter++;
+    }
+    counts[gid.y * (uint)P.W + gid.x] = (uint)iter;
+}
+"""
+
+/// SPEC §4.1 host interface over Metal. Float programs plus DS (double-
+/// single) 64-bit programs: Apple Silicon
+/// has no FP64 in Metal, so the double variant is DS emulation (§2.6, §4).
 public final class MetalEngine {
     private var device: MTLDevice?
     private var queue: MTLCommandQueue?
     private var renderPipe: MTLComputePipelineState?
     private var benchPipe: MTLComputePipelineState?
+    private var renderPipeDS: MTLComputePipelineState?
+    private var benchPipeDS: MTLComputePipelineState?
     private var sampler: MTLSamplerState?
     private var lutKey = ""
     private var lutTex: MTLTexture?
@@ -220,6 +353,19 @@ public final class MetalEngine {
             }
             renderPipe = try dev.makeComputePipelineState(function: rf)
             benchPipe = try dev.makeComputePipelineState(function: bf)
+            // DS programs need safe math (fast-math kills Dekker error
+            // terms); best-effort: failure leaves the engine float-only.
+            do {
+                let dsOpts = MTLCompileOptions()
+                if #available(macOS 15.0, *) { dsOpts.mathMode = .safe }
+                else { dsOpts.fastMathEnabled = false }
+                let dsLib = try dev.makeLibrary(source: mslSourceDS, options: dsOpts)
+                if let drf = dsLib.makeFunction(name: "mandelRenderDS"),
+                   let dbf = dsLib.makeFunction(name: "mandelBenchDS") {
+                    renderPipeDS = try dev.makeComputePipelineState(function: drf)
+                    benchPipeDS = try dev.makeComputePipelineState(function: dbf)
+                }
+            } catch { /* float-only: 64-bit GPU requests fall back to CPU */ }
             let desc = MTLSamplerDescriptor()
             desc.minFilter = .linear; desc.magFilter = .linear
             desc.sAddressMode = .clampToEdge
@@ -234,7 +380,7 @@ public final class MetalEngine {
             deviceShortName = Self.shortName(dev.name)
             tuneBlocks()
             let mem = dev.recommendedMaxWorkingSetSize / 1_000_000
-            details = "mem \(mem) MB, block \(blockW)x\(blockH) float-only, unified"
+            details = "mem \(mem) MB, block \(blockW)x\(blockH) \(renderPipeDS != nil ? "float+DS" : "float-only"), unified"
             AppLog.shared.add("GPU on '\(deviceShortName)' ready (\(details))")
             return true
         } catch {
@@ -355,12 +501,17 @@ public final class MetalEngine {
     public func render(_ p: RenderParams) -> [UInt8]? {
         gate.lock()
         defer { gate.unlock() }
-        guard let dev = device, let queue, let renderPipe, let sampler else {
+        guard let dev = device, let queue, let sampler else {
             lastError = "engine not initialized"
             return nil
         }
-        if p.useDouble {
-            lastError = "double precision not supported on this GPU (float-only)"
+        let useDS = p.useDouble && renderPipeDS != nil
+        if p.useDouble && !useDS {
+            lastError = "DS (double-single) programs unavailable on this GPU"
+            return nil
+        }
+        guard useDS || renderPipe != nil else {
+            lastError = "engine not initialized"
             return nil
         }
         ensureLut(palette: p.palette, maxIter: p.maxIter)
@@ -392,9 +543,15 @@ public final class MetalEngine {
         }
         let params = GpuViewParams(p)
         var fparams = GpuViewParamsF(params)
-        enc.setComputePipelineState(renderPipe)
         enc.setTexture(out, index: 0)
-        enc.setBytes(&fparams, length: MemoryLayout<GpuViewParamsF>.size, index: 0)
+        if useDS {
+            var dsparams = GpuViewParamsDS(params)
+            enc.setComputePipelineState(renderPipeDS!)
+            enc.setBytes(&dsparams, length: MemoryLayout<GpuViewParamsDS>.size, index: 0)
+        } else {
+            enc.setComputePipelineState(renderPipe!)
+            enc.setBytes(&fparams, length: MemoryLayout<GpuViewParamsF>.size, index: 0)
+        }
         enc.setTexture(lut, index: 1)
         enc.setSamplerState(sampler, index: 0)
         enc.dispatchThreads(MTLSize(width: p.width, height: p.height, depth: 1),
@@ -418,11 +575,12 @@ public final class MetalEngine {
     /// Standardized iterations-only benchmark, 8 s budget (§4.8 offscreen:
     /// no present, CPU clock, in-flight ring 4..256, ≤0.8 s queued work).
     /// Nil if cancelled.
-    public func bench(maxIter: Int, tick: (Double, Int) -> Bool,
+    public func bench(maxIter: Int, useDouble: Bool = false,
+                      tick: (Double, Int) -> Bool,
                       isCancelled: () -> Bool) -> (seconds: Double, frames: Int)? {
         gate.lock()
         defer { gate.unlock() }
-        guard device != nil, benchPipe != nil else {
+        guard device != nil, useDouble ? benchPipeDS != nil : benchPipe != nil else {
             lastError = "engine not initialized"
             return nil
         }
@@ -441,7 +599,9 @@ public final class MetalEngine {
                                                 maxIter: maxIter, palette: 0,
                                                 aa: 1, useDouble: false))
         var fparams = GpuViewParamsF(params)
-        guard let queue, let benchPipe else { return nil }
+        var dsparams = GpuViewParamsDS(params)
+        guard let queue else { return nil }
+        let pipe = (useDouble ? benchPipeDS : benchPipe)!
         let slots = 16 // in-flight ring (§4.8: 4..256)
         let sema = DispatchSemaphore(value: slots)
         var bufs: [MTLBuffer] = []
@@ -469,8 +629,12 @@ public final class MetalEngine {
                 sema.signal()
                 break
             }
-            enc.setComputePipelineState(benchPipe)
-            enc.setBytes(&fparams, length: MemoryLayout<GpuViewParamsF>.size, index: 0)
+            enc.setComputePipelineState(pipe)
+            if useDouble {
+                enc.setBytes(&dsparams, length: MemoryLayout<GpuViewParamsDS>.size, index: 0)
+            } else {
+                enc.setBytes(&fparams, length: MemoryLayout<GpuViewParamsF>.size, index: 0)
+            }
             enc.setBuffer(bufs[slot], offset: 0, index: 1)
             slot = (slot + 1) % slots
             enc.dispatchThreads(MTLSize(width: w, height: h, depth: 1),
@@ -512,6 +676,8 @@ public final class MetalEngine {
         lutTex = nil
         renderPipe = nil
         benchPipe = nil
+        renderPipeDS = nil
+        benchPipeDS = nil
         queue = nil
         device = nil
     }

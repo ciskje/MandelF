@@ -15,7 +15,7 @@ optional CUDA (NVIDIA + CuPy) / Vulkan (wgpu) when present, else CPU.
 
 ## Versioning
 
-`7.11.2` (lockstep, see root AGENTS.md). Single source:
+`7.11.3` (lockstep, see root AGENTS.md). Single source:
 `../generic-python/source/mandelbrot/__init__.py` (`VERSION`) +
 `../generic-python/source/mandel.py` header (must match).
 
