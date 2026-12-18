@@ -335,17 +335,19 @@ struct ContentView: View {
             }
             .help(L10n.tr("tip.engine"))
             Text(L10n.tr("tb.precision"))
-            Picker("", selection: $model.useDouble) {
-                Text("32").tag(false)
-                Text("64").tag(true)
+            HStack(spacing: 2) {
+                engineButton("32", selected: !model.useDouble) {
+                    model.useDouble = false
+                    model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
+                                        preview: false)
+                }
+                engineButton("64", selected: model.useDouble) {
+                    model.useDouble = true
+                    model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
+                                        preview: false)
+                }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 90)
             .help(L10n.tr("tip.prec"))
-            .onChange(of: model.useDouble) {
-                model.requestRender(w: Int(model.viewW), h: Int(model.viewH),
-                                    preview: false)
-            }
             if model.engineSel == .gpu {
                 Text(L10n.tr("tb.gpulabel"))
                 Picker("", selection: $model.gpuChoice) {
