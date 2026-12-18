@@ -310,6 +310,7 @@ STRINGS = {
                     "Experta: 3 pasadas de 8 s, vale la mejor"),
     "b.cancel": _e("Cancel", "Annuler", "Annulla", "Abbrechen", "Cancelar"),
     "b.go": _e("Start", "Démarrer", "Avvia", "Start", "Iniciar"),
+    "b.apply": _e("Apply", "Appliquer", "Applica", "Übernehmen", "Aplicar"),
     "b.result": _e("Result", "Résultat", "Risultato", "Ergebnis", "Resultado"),
     "b.rps": _e("renderings / second", "rendus / seconde", "rendering / secondo",
                 "Renderings / Sekunde", "renderizados / segundo"),

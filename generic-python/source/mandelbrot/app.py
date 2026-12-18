@@ -1946,15 +1946,64 @@ class MandelbrotApp:
         out.append((_("p.custom"), 0, 0))
         return out
 
+    def _ask_frame_custom(self):
+        """Prompt the W×H for the Custom frame (integers 320..16384).
+
+        The frame exists to take measures BEFORE the shot, so the Custom
+        entry must accept the size directly instead of only reusing the
+        last export size. Returns (w, h) or None (cancelled); an accepted
+        size is remembered (and persisted) like an export custom size."""
+        cw, ch = self.canvas_size()
+        dw = self._exp_custom_w or max(320, cw)
+        dh = self._exp_custom_h or max(320, ch)
+        win, body = self._dialog(_("m.frame"), _("p.custom"))
+        row = tk.Frame(body)
+        row.pack(fill="x", pady=(8, 0))
+        tk.Label(row, text=_("p.size")).pack(side="left")
+        we = tk.Entry(row, width=8)
+        we.pack(side="left")
+        tk.Label(row, text="\u00d7").pack(side="left")
+        he = tk.Entry(row, width=8)
+        he.pack(side="left")
+        we.insert(0, str(dw))
+        he.insert(0, str(dh))
+        we.select_range(0, "end")
+        hint = tk.Label(body, text="")
+        hint.pack(fill="x", pady=(4, 0))
+        btns = tk.Frame(win)
+        btns.pack(fill="x", padx=26, pady=(0, 18))
+        out = {}
+
+        def go(_e=None):
+            parsed = parse_custom_size(we.get(), he.get())
+            if parsed is None:
+                hint.config(text=_("p.custommsg"), foreground=ERR_FG)
+                return
+            out["wh"] = parsed
+            win.destroy()
+
+        def cancel(_e=None):
+            win.destroy()
+
+        tk.Button(btns, text=_("b.cancel"), command=cancel).pack(side="right")
+        tk.Button(btns, text=_("b.apply"), command=go).pack(side="right", padx=(0, 10))
+        win.bind("<Return>", go)
+        we.focus_set()
+        self._modal(win)
+        return out.get("wh")
+
     def _set_frame_choice(self, label):
         """Screenshot frame guide (View menu): same sizes/orientations as
         the export presets, drawn over the view for precise framing."""
         if not label:
             self._frame_w = self._frame_h = 0
         elif label == _("p.custom"):
-            cw, ch = self.canvas_size()
-            self._frame_w = self._exp_custom_w or max(320, cw)
-            self._frame_h = self._exp_custom_h or max(240, ch)
+            asked = self._ask_frame_custom()
+            if asked is None:
+                return  # cancelled: keep the previous frame
+            self._exp_custom_w, self._exp_custom_h = asked
+            self._cfg_dirty = True  # remembered like an export custom size
+            self._frame_w, self._frame_h = asked
         else:
             for lab, w, h in self._size_choices():
                 if lab == label:
