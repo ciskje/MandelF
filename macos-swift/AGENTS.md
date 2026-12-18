@@ -16,7 +16,7 @@ swift run --scratch-path "$SCRATCH" MandelF    # opens the viewer window
 
 ## Versioning
 
-- `7.11.2` (lockstep, see root AGENTS.md). Single source:
+- `7.12.0` (lockstep, see root AGENTS.md). Single source:
   `source/MandelCore/AppVersion.swift`.
 - Tag `macos-swift-vX.Y.Z.B` + `MandelF-swift-X.Y.Z-arm64.dmg` (build
   stamped inside the app; `.app` bundle + Applications symlink, ad-hoc

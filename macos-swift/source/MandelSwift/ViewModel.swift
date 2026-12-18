@@ -41,6 +41,11 @@ public enum EngineSel: Hashable {
     @Published var backToSetRunning = false
 
     var history = History()
+    // Undo/redo image snapshots: compressed PNG + engine label per zone,
+    // capped (oldest evicted), in-memory only (§5.8).
+    private var snapStore: [String: (Data, String)] = [:]
+    private var snapOrder: [String] = []
+    private let snapCap = 32
     @Published private(set) var canBack = false
     @Published private(set) var canForward = false
     private var token = 0
@@ -146,20 +151,56 @@ public enum EngineSel: Hashable {
     }
 
     func pushHistory(_ z: ViewZone) {
+        captureSnapshot(for: z)
         history.push(z)
         syncNav()
     }
 
     func doBack() -> ViewZone? {
+        captureSnapshot(for: zone())
         let r = history.goBack(from: zone())
         syncNav()
         return r
     }
 
     func doForward() -> ViewZone? {
+        captureSnapshot(for: zone())
         let r = history.goForward(from: zone())
         syncNav()
         return r
+    }
+
+    private func zoneKey(_ z: ViewZone) -> String {
+        "\(z.centerX)|\(z.centerY)|\(z.scale)|\(z.maxIter)|\(z.julia)|\(z.jcx)|\(z.jcy)"
+    }
+
+    private func captureSnapshot(for z: ViewZone) {
+        guard let img = image, let tiff = img.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let k = zoneKey(z)
+        if snapStore[k] != nil { snapOrder.removeAll { $0 == k } }
+        snapStore[k] = (png, engineLabel())
+        snapOrder.append(k)
+        while snapOrder.count > snapCap {
+            snapStore.removeValue(forKey: snapOrder.removeFirst())
+        }
+    }
+
+    /// Apply a history zone: restore its image snapshot when present
+    /// (instant, engine-comparable), else re-render (§5.8).
+    func applyHistoryZone(_ z: ViewZone) {
+        centerX = z.centerX; centerY = z.centerY; scale = z.scale
+        maxIterManual = Spec.clampIter(z.maxIter); iterAuto = false
+        julia = z.julia; jcx = z.jcx; jcy = z.jcy
+        if let (png, label) = snapStore[zoneKey(z)], let img = NSImage(data: png) {
+            token += 1; tokenMirror.value = token
+            image = img
+            status = statusText(w: Int(viewW), h: Int(viewH), auto: iterAuto, preview: false)
+                + " · \(label)"
+        } else {
+            requestRender(w: Int(viewW), h: Int(viewH), preview: false)
+        }
     }
 
     private func syncNav() {

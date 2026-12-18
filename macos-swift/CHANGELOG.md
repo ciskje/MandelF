@@ -1,5 +1,15 @@
 # CHANGELOG — macos-swift
 
+## v7.12.0
+
+- Undo/Redo with image snapshots (SPEC §5.8): View menu Undo/Redo
+  (Cmd+Z / Cmd+Shift+Z) alias Back/Forward; history entries keep a
+  compressed PNG snapshot of the rendered image plus its
+  engine/precision label (max 32, memory-only), restored instantly
+  without re-rendering so CPU/GPU 64-bit renders of a zone can be
+  compared side by side by toggling undo/redo.
+- Verified: swift build 0 warnings, SelfCheck 51/51.
+
 ## v7.11.2
 
 - UI parity alignment (root AGENTS §1.6): toolbar row 1 order now

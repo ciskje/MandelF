@@ -1,7 +1,7 @@
 public enum AppVersion {
     public static let major = 7
-    public static let minor = 11
-    public static let patch = 2
+    public static let minor = 12
+    public static let patch = 0
     // Build component (X.Y.Z.B): bumped by packaging/make-app-dmg.sh at
     // every release build (local .build-counter is the source of truth,
     // this constant is stamped from it).

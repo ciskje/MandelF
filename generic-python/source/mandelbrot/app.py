@@ -10,6 +10,7 @@ import math
 import os
 import sys
 import json
+import io
 import tempfile
 import time
 import csv
@@ -131,6 +132,7 @@ class MandelbrotApp:
         # push azzera forward) + animazione back-to-set in corso.
         self._back = []
         self._fwd = []
+        self._snapshots = {}  # zone_key -> (PNG bytes, engine label), cap 32
         self._anim = None
         self._build_toolbar()
         self._build_canvas_status()
@@ -333,6 +335,8 @@ class MandelbrotApp:
         self.mview = tk.Menu(self.menu, tearoff=0)
         self.mview.add_command(label=L("m.back"), command=self.go_back, accelerator="Alt+Left")
         self.mview.add_command(label=L("m.forward"), command=self.go_forward, accelerator="Alt+Right")
+        self.mview.add_command(label=L("m.undo"), command=self.go_back, accelerator=ACC("Ctrl+Z"))
+        self.mview.add_command(label=L("m.redo"), command=self.go_forward, accelerator=ACC("Ctrl+Shift+Z"))
         self.mview.add_separator()
         self.julia_var = tk.BooleanVar(value=S._JULIA)
         self.mview.add_checkbutton(label=L("m.julia"), variable=self.julia_var,
@@ -420,8 +424,51 @@ class MandelbrotApp:
         self._refresh_nav_state()
         self.request_render(msg)
 
+    def _zone_key(self, z):
+        return tuple(z.get(k) for k in ("cx", "cy", "half", "mi", "mi_auto",
+                                        "julia", "jcx", "jcy"))
+
+    def _capture_snapshot(self, z):
+        # Snapshot PNG dell'immagine mostrata (cap 32, solo memoria):
+        # Undo/Redo e Back/Forward la ripristinano senza re-render,
+        # utile per confrontare motori/precisioni a parita' di zona.
+        img = getattr(self, "pil", None)
+        if img is None:
+            return
+        try:
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+        except Exception:
+            return
+        self._snapshots[self._zone_key(z)] = (buf.getvalue(), backend())
+        while len(self._snapshots) > 32:
+            del self._snapshots[next(iter(self._snapshots))]
+
+    def _restore_snapshot(self, z):
+        snap = self._snapshots.get(self._zone_key(z))
+        if not snap:
+            return False
+        png, label = snap
+        if self._full_timer is not None:
+            try:
+                self.root.after_cancel(self._full_timer)
+            except Exception:
+                pass
+            self._full_timer = None
+        self._gen += 1
+        S._GEN[0] = self._gen
+        try:
+            img = Image.open(io.BytesIO(png)).convert("RGB")
+        except Exception:
+            return False
+        self._show(img, _("q.back"))
+        self.status.config(text=self.status.cget("text") + f" \u00b7 {label}")
+        return True
+
     def push_history(self):
-        self._back.append(self._zone())
+        _z = self._zone()
+        self._capture_snapshot(_z)
+        self._back.append(_z)
         if len(self._back) > 200:
             del self._back[0]
         self._fwd.clear()
@@ -430,14 +477,20 @@ class MandelbrotApp:
     def go_back(self):
         if not self._back:
             return
+        self._capture_snapshot(self._zone())
         self._fwd.append(self._zone())
-        self._apply_zone(self._back.pop(), _("q.back"))
+        _z = self._back.pop()
+        self._apply_zone(_z, _("q.back"))
+        self._restore_snapshot(_z)
 
     def go_forward(self):
         if not self._fwd:
             return
+        self._capture_snapshot(self._zone())
         self._back.append(self._zone())
-        self._apply_zone(self._fwd.pop(), _("q.fwd"))
+        _z = self._fwd.pop()
+        self._apply_zone(_z, _("q.fwd"))
+        self._restore_snapshot(_z)
 
     def match_screen_aspect(self):
         # SPEC §5.3 (Ctrl+T): ridimensiona la finestra all'aspect dello
@@ -456,6 +509,8 @@ class MandelbrotApp:
         try:
             self.mview.entryconfig(0, state="normal" if self._back else "disabled")
             self.mview.entryconfig(1, state="normal" if self._fwd else "disabled")
+            self.mview.entryconfig(2, state="normal" if self._back else "disabled")
+            self.mview.entryconfig(3, state="normal" if self._fwd else "disabled")
         except Exception:
             pass
 
@@ -1009,6 +1064,8 @@ class MandelbrotApp:
         self.root.bind("<Control-o>", lambda e: self.load_zone_as())
         self.root.bind("<Control-t>", lambda e: self.match_screen_aspect())
         self.root.bind("<Control-d>", lambda e: self.save_favorite())
+        self.root.bind("<Control-z>", lambda e: self.go_back())
+        self.root.bind("<Control-Shift-z>", lambda e: self.go_forward())
         self.root.bind("<Alt-Left>", lambda e: self.go_back())
         self.root.bind("<Alt-Right>", lambda e: self.go_forward())
         self.root.bind("<Control-Shift-s>", lambda e: self.save_image_direct())
@@ -1023,6 +1080,8 @@ class MandelbrotApp:
             self.root.bind("<Command-j>", lambda e: self.toggle_julia())
             self.root.bind("<Command-t>", lambda e: self.match_screen_aspect())
             self.root.bind("<Command-d>", lambda e: self.save_favorite())
+            self.root.bind("<Command-z>", lambda e: self.go_back())
+            self.root.bind("<Command-Shift-z>", lambda e: self.go_forward())
             self.root.bind("<Command-Shift-s>", lambda e: self.save_image_direct())
             self.root.bind("<Command-Shift-e>", lambda e: self.save_png())
             self.root.bind("<Command-Shift-v>", lambda e: self.zoom_video())
@@ -1669,7 +1728,7 @@ class MandelbrotApp:
                 if not _pending:
                     self.root.after(0, self._busy_off)
                 continue  # obsoleto (vista cambiata): scarto il frame parziale
-            self._frames.put((img, self._last_msg, rt))
+            self._frames.put((img, self._last_msg, rt, gen))
 
     def _poll(self):
         frame = None
@@ -1678,7 +1737,7 @@ class MandelbrotApp:
                 frame = self._frames.get_nowait()
         except queue.Empty:
             pass
-        if frame is not None:
+        if frame is not None and (len(frame) < 4 or frame[3] == S._GEN[0]):
             self._show(frame[0], frame[1], frame[2])
         if self._bench_finished:
             self._bench_finished = False

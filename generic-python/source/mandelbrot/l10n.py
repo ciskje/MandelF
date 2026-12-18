@@ -78,6 +78,8 @@ STRINGS = {
     "m.about": _e("About...", "À propos...", "Informazioni...", "Über...", "Acerca de..."),
     # v7.7.0 fase 2: View / Generate / favorites / log
     "m.view": _e("View", "Vue", "Visualizza", "Ansicht", "Vista"),
+    "m.undo": _e("Undo", "Annuler", "Annulla", "Rückgängig", "Deshacer"),
+    "m.redo": _e("Redo", "Rétablir", "Ripeti", "Wiederholen", "Rehacer"),
     "m.back": _e("Back", "Retour", "Indietro", "Zurück", "Atrás"),
     "m.forward": _e("Forward", "Avant", "Avanti", "Vor", "Adelante"),
     "m.julia": _e("Julia mode", "Mode Julia", "Modalità Julia",

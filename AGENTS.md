@@ -116,11 +116,13 @@ intents the code does not have).
   refactors, internal optimizations with identical output, docs-only and
   build-only changes never bump alone; they ride along with the next
   feature bump.
-- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.11.4` on
+- Current: mixed — `7.11.4.8` on windows-c, `7.9.1` on linux-c, `7.12.0` on
   generic-python, `7.11.2.6` on macos-swift (a lagging env's release waits,
   per the rule above; see each env's CHANGELOG for its intent set).
-  macos-python shares the generic-python source (7.11.4), released as
-  `7.11.4.5` on macos-python (tag `macos-python-v7.11.4.5`, build 5).
+  macos-swift source is 7.12.0 (Undo/Redo image snapshots, release
+  pending); macos-python shares the generic-python source (7.12.0),
+  latest published release `7.11.4.5` (tag `macos-python-v7.11.4.5`,
+  build 5).
 - Single source per environment: `<Version>` in its `.csproj`
   (`windows-c` also mirrors it into `AppVersion.cs`; the two must match).
   `macos-swift` uses `source/MandelCore/AppVersion.swift`.
@@ -987,7 +989,8 @@ as tooltip):
 as... (Ctrl+Shift+S) | — | Bench&mark... (Ctrl+B) | — | E&xit (platform close).
 
 **View** (inserted at position 1, built in code — dynamic favorites):
-Back (Alt+Left) | Forward (Alt+Right) | — | &Julia mode (Ctrl+J, checkable item,
+Back (Alt+Left) | Forward (Alt+Right) | Undo (Ctrl+Z) | Redo
+(Ctrl+Shift+Z) | — | &Julia mode (Ctrl+J, checkable item,
 checked state persisted) | Match screen aspect (Ctrl+T) | Screenshot frame
 (submenu: Off + the export presets, checkable; draws the dashed framing guide
 over the view at that size/orientation) | — | Save favorite zone… (Ctrl+D) |
@@ -1049,6 +1052,8 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
 - `Esc` cancels the running back-to-set animation (only).
 - Ctrl/Alt combinations are ignored (they belong to menus).
 - `R` reset | `S` save PNG | `+`/`-` iterations ±50 (clamped to 50...50000).
+- `Ctrl+Z` / `Ctrl+Shift+Z` (platform primary-modifier equivalents)
+  undo/redo navigation — same stacks as Back/Forward (§5.8).
 - Arrow keys pan by **1/10 of the view** (Shift: **1/100**), pushed to
   history; **ignored while the iterations control has focus** (arrows adjust
   the numeric there).
@@ -1074,6 +1079,14 @@ Back to set (&RealTime) (Ctrl+Shift+R; while running the text switches to
 - A zone record is `(CenterX, CenterY, Scale, MaxIter, Julia, Jcx, Jcy)`
   (JSON-serializable; Julia fields have defaults so old files load as
   Mandelbrot).
+- **Image snapshots (Undo/Redo compare):** entries may retain a
+  compressed in-memory snapshot of the-as-rendered image plus its
+  engine/precision label (never persisted to zone files; capped —
+  at most 32 snapshots kept, oldest evicted). Back/Forward and
+  Undo/Redo restore the snapshot image directly when present (no
+  re-render, in-flight renders invalidated) so renders from different
+  engines/precisions of the same zone can be compared instantly;
+  entries without a snapshot re-render normally.
 
 ### 5.9 Zones and favorites
 
@@ -1384,6 +1397,11 @@ machine):
 - [ ] `R` resets to the initial view (and Julia c to -0.7+0.27015i); `S`
       saves a PNG; `Alt+Left/Right` navigate history (≤ 200 back entries,
       forward cleared on new navigation).
+- [ ] Undo/Redo (Ctrl+Z / Ctrl+Shift+Z, platform primary modifier)
+      navigate the same stacks and restore the stored image snapshot
+      (labelled with its engine/precision) without re-rendering when
+      present, so CPU/GPU 64-bit renders of a zone can be compared;
+      snapshots are memory-only and capped (§5.8).
 - [ ] AA 2x/4x/8x average a k×k grid on-chip; output pixel-identical between
       tiled (512×512) and whole-image renders of the same view/AA.
 - [ ] Julia mode (Ctrl+J): left click sets c to the clicked point; render is

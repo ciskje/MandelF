@@ -59,6 +59,8 @@ public enum L10n {
                             "Guardar imagen como..."),
         "menu.benchmark": e("Benchmark...", "Benchmark...", "Benchmark...",
                             "Benchmark...", "Benchmark..."),
+        "menu.undo": e("Undo", "Annuler", "Annulla", "Rückgängig", "Deshacer"),
+        "menu.redo": e("Redo", "Rétablir", "Ripeti", "Wiederholen", "Rehacer"),
         "menu.back": e("Back", "Retour", "Indietro", "Zurück", "Atrás"),
         "menu.forward": e("Forward", "Avant", "Avanti", "Vor", "Adelante"),
         "menu.julia": e("Julia mode", "Mode Julia", "Modalità Julia",

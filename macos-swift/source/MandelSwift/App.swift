@@ -106,6 +106,10 @@ struct MandelApp: App {
                     .disabled(!model.canBack)
                 Button(L10n.tr("menu.forward")) { goForward() }.keyboardShortcut("]", modifiers: .command)
                     .disabled(!model.canForward)
+                Button(L10n.tr("menu.undo")) { goBack() }.keyboardShortcut("z", modifiers: .command)
+                    .disabled(!model.canBack)
+                Button(L10n.tr("menu.redo")) { goForward() }.keyboardShortcut("Z", modifiers: [.command, .shift])
+                    .disabled(!model.canForward)
                 Divider()
                 Button((model.julia ? "✓ " : "") + L10n.tr("menu.julia")) { toggleJulia() }
                     .keyboardShortcut("j", modifiers: .command)
@@ -160,11 +164,11 @@ struct MandelApp: App {
     }
 
     private func goBack() {
-        if let z = model.doBack() { model.apply(z, push: false) }
+        if let z = model.doBack() { model.applyHistoryZone(z) }
     }
 
     private func goForward() {
-        if let z = model.doForward() { model.apply(z, push: false) }
+        if let z = model.doForward() { model.applyHistoryZone(z) }
     }
 
     private func toggleJulia() {
