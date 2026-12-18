@@ -29,6 +29,10 @@
   focus); zoom-video sheet gains the engine/mode/size info line; engine
   selector is two buttons so the GPU segment disables alone after a
   failed init.
+- Engine selection is now filled accent on the active CPU/GPU button
+  (obvious at a glance); benchmark sheet shows one always-visible
+  Start/Cancel button like windows-c (Start idle, Cancel running),
+  with Export CSV and a separate Close (disabled while running).
 - Verified: swift build 0 warnings, SelfCheck 51/51.
 
 ## v7.11.1

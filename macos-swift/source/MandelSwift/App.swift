@@ -303,19 +303,35 @@ struct ContentView: View {
         .padding(.vertical, 4)
     }
 
+    private func engineButton(_ title: String, selected: Bool, disabled: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(title) { action() }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(selected ? Color.accentColor : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .foregroundStyle(selected ? .white : .primary)
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.secondary.opacity(selected ? 0 : 0.5)))
+            .disabled(disabled)
+            .opacity(disabled ? 0.45 : 1)
+    }
+
     private var toolbarRow1: some View {
         HStack(spacing: 8) {
             Text(L10n.tr("tb.engine"))
             // Two buttons instead of a segmented Picker so the GPU
-            // segment can be disabled alone after a failed init (§4.9).
+            // segment can be disabled alone after a failed init (§4.9);
+            // the selected one is filled accent so it reads at a glance.
             HStack(spacing: 2) {
-                Button(L10n.tr("tb.cpu")) { model.selectEngine(.cpu) }
-                    .buttonStyle(.bordered)
-                    .tint(model.engineSel == .cpu ? .accentColor : .secondary)
-                Button(L10n.tr("tb.gpu")) { model.selectEngine(.gpu) }
-                    .buttonStyle(.bordered)
-                    .tint(model.engineSel == .gpu ? .accentColor : .secondary)
-                    .disabled(model.gpuInitFailed)
+                engineButton(L10n.tr("tb.cpu"), selected: model.engineSel == .cpu) {
+                    model.selectEngine(.cpu)
+                }
+                engineButton(L10n.tr("tb.gpu"), selected: model.engineSel == .gpu,
+                             disabled: model.gpuInitFailed) {
+                    model.selectEngine(.gpu)
+                }
             }
             .help(L10n.tr("tip.engine"))
             Text(L10n.tr("tb.precision"))

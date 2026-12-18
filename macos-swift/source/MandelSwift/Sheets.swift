@@ -354,17 +354,21 @@ struct BenchmarkSheet: View {
             chart
             HStack {
                 Spacer()
-                if !running {
-                    Button(L10n.tr("be.start")) { start() }
+                // Single Start/Cancel button, always visible (windows-c
+                // pattern): Start when idle, Cancel while running.
+                Button(running ? L10n.tr("d.cancel") : L10n.tr("be.start")) {
+                    if running { cancel.value = true } else { start() }
                 }
                 Button(L10n.tr("be.csv")) { exportCSV() }.disabled(runs.isEmpty)
-                Button(running ? L10n.tr("d.cancel") : L10n.tr("d.close")) {
-                    if running { cancel.value = true } else { dismiss() }
-                }.keyboardShortcut(.cancelAction)
+                Button(L10n.tr("d.close")) { dismiss() }.disabled(running)
             }
         }
         .padding()
         .frame(width: 640)
+        .onKeyPress(.escape) {
+            if running { cancel.value = true } else { dismiss() }
+            return .handled
+        }
         .onAppear { start() }
     }
 
