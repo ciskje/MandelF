@@ -8,6 +8,12 @@
   engine/precision label (max 32, memory-only), restored instantly
   without re-rendering so CPU/GPU 64-bit renders of a zone can be
   compared side by side by toggling undo/redo.
+- Fix: Back/Forward/Undo/Redo menu items stayed permanently disabled
+  (SwiftUI commands read the model without observing it); commands now
+  live in a dedicated Commands struct observing the model, and Cmd+Z /
+  Cmd+Shift+Z are also handled by the global key monitor. Verified by
+  accessibility automation: items enable after a history push and
+  Undo/Redo toggle correctly.
 - Verified: swift build 0 warnings, SelfCheck 51/51.
 
 ## v7.11.2

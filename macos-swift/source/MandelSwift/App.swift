@@ -39,6 +39,19 @@ struct MandelApp: App {
                                 Task { @MainActor in model.stopBackToSet() }
                                 return nil
                             }
+                            if flags.contains(.command), !flags.contains(.control),
+                               !flags.contains(.option),
+                               (e.charactersIgnoringModifiers ?? "").lowercased() == "z" {
+                                let redo = flags.contains(.shift)
+                                Task { @MainActor in
+                                    if redo {
+                                        if let en = model.doForward() { model.applyHistoryZone(en) }
+                                    } else if let en = model.doBack() {
+                                        model.applyHistoryZone(en)
+                                    }
+                                }
+                                return nil
+                            }
                             guard flags.isDisjoint(with: [.command, .control, .option]) else { return e }
                             let render = { model.requestRender(w: Int(model.viewW), h: Int(model.viewH), preview: false) }
                             switch (e.charactersIgnoringModifiers ?? "").lowercased() {
@@ -81,7 +94,19 @@ struct MandelApp: App {
                 }
         }
         .defaultSize(width: 1152, height: 720)
-        .commands {
+        .commands { MainCommands(model: model, sheet: $sheet) }
+    }
+}
+
+/// Menu commands as a dedicated Commands struct so @FocusedValue
+/// tracks live nav state (canBack/canForward) for menu enablement.
+struct MainCommands: Commands {
+    // @ObservedObject here (not @StateObject in App) so menu enablement
+    // re-evaluates on canBack/canForward changes.
+    @ObservedObject var model: ViewerModel
+    @Binding var sheet: MandelApp.Sheet?
+
+    var body: some Commands {
             CommandGroup(replacing: .appInfo) {
                 Button(L10n.tr("menu.about")) { sheet = .about }
                     .keyboardShortcut(KeyEquivalent("\u{F704}"), modifiers: []) // F1
@@ -160,7 +185,6 @@ struct MandelApp: App {
             CommandGroup(replacing: .help) {
                 Button(L10n.tr("menu.showlog")) { sheet = .log }
             }
-        }
     }
 
     private func goBack() {
